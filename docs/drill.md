@@ -13,7 +13,7 @@ The Drill finds bugs your repository has already fixed, brings each one back int
 1. **Finds likely bug fixes** in your main branch's history, from commit messages, linked issues and what changed. It leaves out fixes that only touch types, comments or docs, because no test could notice them.
 2. **Installs today's code once** in Docker. After that, every run gets a fresh copy with no network.
 3. **Runs your tests twice.** Only tests that pass both times can count as noticing anything.
-4. **Breaks a file on purpose.** If no test notices, your tests aren't running against this copy, and the drill stops instead of giving you a wrong answer.
+4. **Breaks a file on purpose.** If no test notices, your tests aren't running against this copy, and the drill stops instead of giving you a wrong answer. Projects that build before testing need the build in `--install`.
 5. **Undoes one fix at a time**, with the data, templates and scripts it changed, keeping every later change. Then it runs your tests and type checker. A failure must repeat to count, and the same tests must pass without the bug at that moment. One that only says new code is missing doesn't count.
 
 ## What the results mean

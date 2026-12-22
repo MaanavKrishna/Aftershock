@@ -84,7 +84,7 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
     const paths = new Set([...(await o.repo.files(o.head)), ...likely.flatMap((c) => c.tests)]);
     const unusable = second.cases.filter((t) => !steady.has(caseKey(t)));
     const bench: Bench = { o, ws, open, steady, unusable, paths, checker: typed, typesBefore: typesBefore ?? [] };
-    if (!(await control(bench, picked))) return done("Breaking your code on purpose made no test fail, so the tests aren't running against this copy of the code.");
+    if (!(await control(bench, picked))) return done("Breaking your code on purpose made no test fail, so the tests aren't running against this copy of the code. If they need a build first, add it to the install command with --install.");
 
     o.say(`${steady.size} steady tests. Bringing back ${picked.length} old bugs, one at a time…`);
     const until = o.minutes ? started + o.minutes * 60_000 : Infinity;
