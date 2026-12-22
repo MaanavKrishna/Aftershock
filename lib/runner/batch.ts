@@ -170,7 +170,8 @@ export class DockerWorkspace implements Workspace {
   }
 }
 
-const lastLine = (s: string) => s.trim().split("\n").at(-1)?.slice(0, 300) ?? "";
+/** The last line that says something: npm ends every error with where its log is. */
+const lastLine = (s: string) => s.split("\n").map((l) => l.trim()).filter((l) => l && !/A complete log of this run|_logs\//.test(l)).at(-1)?.slice(0, 300) ?? "";
 function tempDir(kind: string): string {
   const root = process.env.AFTERSHOCK_WORK_DIR ?? path.join(os.homedir(), ".cache", "aftershock", "runs");
   fs.mkdirSync(root, { recursive: true });

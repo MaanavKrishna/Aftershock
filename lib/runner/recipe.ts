@@ -27,7 +27,8 @@ async function firstOf(read: Read, files: string[]): Promise<string | null> {
 
 // ---- Node ----
 
-type PackageJson = { packageManager?: string; engines?: { node?: string }; scripts?: Record<string, string>; dependencies?: object; devDependencies?: object };
+type NodeTool = { name: string; version?: string };
+type PackageJson = { packageManager?: string; engines?: { node?: string }; devEngines?: { runtime?: NodeTool | NodeTool[] }; scripts?: Record<string, string>; dependencies?: object; devDependencies?: object };
 
 /** Corepack supplies pnpm and yarn at the version the repository pins, without needing root. */
 const corepack = (cmd: string) => `export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH="$HOME/.aftershock-bin:$PATH" && mkdir -p "$HOME/.aftershock-bin" && corepack enable --install-directory "$HOME/.aftershock-bin" && ${cmd}`;
@@ -49,7 +50,9 @@ const NODE_DEFAULT = 22;
 export async function nodeRuntime(read: Read, pkg: PackageJson): Promise<string | undefined> {
   const pinned = ((await read(".nvmrc")) ?? (await read(".node-version")) ?? "").trim().match(/^v?(\d+)/)?.[1];
   if (pinned) return Number(pinned) >= 18 && Number(pinned) !== NODE_DEFAULT ? pinned : undefined;
-  const range = pkg.engines?.node;
+  // What contributors are told to use comes before what users may use.
+  const dev = [pkg.devEngines?.runtime ?? []].flat().find((r) => r.name === "node")?.version;
+  const range = dev ?? pkg.engines?.node;
   if (!range) return undefined;
   // Any alternative that allows the default is enough; otherwise take the newest lower bound it names.
   const majors = range.split("||").map((alt) => {

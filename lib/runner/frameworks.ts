@@ -77,6 +77,9 @@ const pytest: FrameworkDef = {
   lockfiles: ["requirements.txt", "requirements-dev.txt", "pyproject.toml", "poetry.lock", "uv.lock", "Pipfile.lock", "setup.py", "setup.cfg"],
 };
 
+/** The project's own tools, here or higher up in a monorepo. Not npx: npm refuses to run in projects that ask for another package manager. */
+export const BIN = `export PATH="${["", "/..", "/../..", "/../../.."].map((up) => `$PWD${up}/node_modules/.bin`).join(":")}:$PATH"`;
+
 const js = (id: "vitest" | "jest"): FrameworkDef => ({
   id,
   label: id,
@@ -86,18 +89,18 @@ const js = (id: "vitest" | "jest"): FrameworkDef => ({
   setup: (install) => (id === "jest" ? `${install} && npm install --no-save --no-audit --no-fund jest-junit` : install),
   command: (t, j) =>
     id === "vitest"
-      ? `npx vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}`
-      : `JEST_JUNIT_OUTPUT_FILE=${q(j)} npx jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+      ? `${BIN} && vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}`
+      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
   inPlaceCommand: (t, j) =>
     id === "vitest"
-      ? `npx vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}`
-      : `JEST_JUNIT_OUTPUT_FILE=${q(j)} npx jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+      ? `${BIN} && vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}`
+      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
   findsRelated: true,
   suite: (j, { files = [], related = [], args = "" }) => {
     const paths = (related.length ? related : files).map(q).join(" ");
     return id === "vitest"
-      ? `npx vitest ${related.length ? "related --run" : "run"} --reporter=junit --outputFile=${q(j)} --coverage.enabled=false --bail=0 ${args} ${paths}`
-      : `JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true npx jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
+      ? `${BIN} && vitest ${related.length ? "related --run" : "run"} --reporter=junit --outputFile=${q(j)} --coverage.enabled=false --bail=0 ${args} ${paths}`
+      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
   },
   isTestFile: (p) => /(^|[./])(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),

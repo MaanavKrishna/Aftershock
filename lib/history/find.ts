@@ -7,7 +7,7 @@ export type Candidate = { sha: string; parent: string; date: string; title: stri
 const FIX = /\b(fix(e[sd])?|bug|regression|hotfix|crash(es|ed)?|incorrect(ly)?|wrong(ly)?|broken|prevent|race condition|deadlock|leak(s|ed)?|off[- ]by[- ]one|infinite loop|fail(s|ed)? to|no longer)\b/i;
 const NOT_A_BUG = /\b(typos?|docs?|documentation|readme|lint(ing)?|format(ting)?|prettier|eslint|ruff|black|isort|mypy|pyright|typing|type (hints?|annotations?|ignored?|checking)|changelog|ci|workflows?|pre-commit|flaky|tests? only|bump|release|version|spelling|grammar|comment)\b/i;
 const SOURCE = /\.(py|[cm]?[jt]sx?|vue|svelte)$/;
-const NOT_SOURCE = /(^|\/)(docs?|examples?|benchmarks?|scripts|\.github|fixtures?|__mocks__|node_modules|dist|build|vendor|migrations?)\/|\.d\.ts$|\.config\.[cm]?[jt]s$|(^|\/)(setup|conftest|noxfile|tasks)\.py$/;
+const NOT_SOURCE = /(^|\/)(docs?|examples?|benchmarks?|scripts|\.github|fixtures?|__mocks__|node_modules|flow-typed|dist|build|vendor|migrations?)\/|\.d\.ts$|\.config\.[cm]?[jt]s$|(^|\/)(setup|conftest|noxfile|tasks)\.py$/;
 
 /** Files a program reads or runs, besides its main source. */
 const CARRIES_BEHAVIOUR = /\.(json|ya?ml|toml|ini|cfg|csv|tsv|txt|sql|graphql|proto|html?|j2|jinja2?|tmpl|ejs|hbs|xml|sh|py|[cm]?[jt]sx?|vue|svelte)$/;

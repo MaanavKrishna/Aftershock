@@ -24,6 +24,10 @@ describe("Node", () => {
   ])("version: %j with engines %s → %s", async (files, node, expected) => {
     expect(await nodeRuntime(reader(files as Record<string, string>), { engines: { node } })).toBe(expected);
   });
+  test("the version contributors are told to use comes before the range users may use", async () => {
+    expect(await nodeRuntime(reader({}), { engines: { node: ">=20" }, devEngines: { runtime: { name: "node", version: "^24" } } })).toBe("24");
+    expect(await nodeRuntime(reader({}), { engines: { node: ">=20" }, devEngines: { runtime: [{ name: "bun", version: "1" }] } })).toBeUndefined();
+  });
 });
 
 describe("Python", () => {

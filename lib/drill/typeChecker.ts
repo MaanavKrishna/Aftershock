@@ -1,10 +1,11 @@
 import type { Change, Workspace } from "@/lib/runner/batch";
+import { BIN } from "@/lib/runner/frameworks";
 
 /** The repository's own type checker, when it has one that runs clean enough to compare. */
 export type TypeChecker = { name: string; command: string };
 
 export async function findTypeChecker(read: (path: string) => Promise<string | null>): Promise<TypeChecker | null> {
-  if ((await read("tsconfig.json")) !== null && /"typescript"/.test((await read("package.json")) ?? "")) return { name: "TypeScript", command: `npx tsc ${onlyReferences(await read("tsconfig.json"))} --pretty false` };
+  if ((await read("tsconfig.json")) !== null && /"typescript"/.test((await read("package.json")) ?? "")) return { name: "TypeScript", command: `${BIN} && tsc ${onlyReferences(await read("tsconfig.json"))} --pretty false` };
   if ((await read("mypy.ini")) !== null || /^\s*\[tool\.mypy\]/m.test((await read("pyproject.toml")) ?? "") || /^\[mypy\]/m.test((await read("setup.cfg")) ?? "")) return { name: "mypy", command: ". .venv/bin/activate && python -m mypy --no-error-summary --hide-error-context --no-pretty" };
   return null;
 }

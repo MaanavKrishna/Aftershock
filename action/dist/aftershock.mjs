@@ -50,6 +50,7 @@ var pytest = {
   defaultTestDir: "tests/aftershock",
   lockfiles: ["requirements.txt", "requirements-dev.txt", "pyproject.toml", "poetry.lock", "uv.lock", "Pipfile.lock", "setup.py", "setup.cfg"]
 };
+var BIN = `export PATH="${["", "/..", "/../..", "/../../.."].map((up) => `$PWD${up}/node_modules/.bin`).join(":")}:$PATH"`;
 var js = (id) => ({
   id,
   label: id,
@@ -57,12 +58,12 @@ var js = (id) => ({
   dockerImage: "node:22-slim",
   sandboxImage: "vercel/sandbox/node:22",
   setup: (install) => id === "jest" ? `${install} && npm install --no-save --no-audit --no-fund jest-junit` : install,
-  command: (t, j) => id === "vitest" ? `npx vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}` : `JEST_JUNIT_OUTPUT_FILE=${q(j)} npx jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
-  inPlaceCommand: (t, j) => id === "vitest" ? `npx vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}` : `JEST_JUNIT_OUTPUT_FILE=${q(j)} npx jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+  command: (t, j) => id === "vitest" ? `${BIN} && vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}` : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+  inPlaceCommand: (t, j) => id === "vitest" ? `${BIN} && vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}` : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
   findsRelated: true,
   suite: (j, { files = [], related = [], args = "" }) => {
     const paths = (related.length ? related : files).map(q).join(" ");
-    return id === "vitest" ? `npx vitest ${related.length ? "related --run" : "run"} --reporter=junit --outputFile=${q(j)} --coverage.enabled=false --bail=0 ${args} ${paths}` : `JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true npx jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
+    return id === "vitest" ? `${BIN} && vitest ${related.length ? "related --run" : "run"} --reporter=junit --outputFile=${q(j)} --coverage.enabled=false --bail=0 ${args} ${paths}` : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
   },
   isTestFile: (p) => /(^|[./])(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),
@@ -560,7 +561,8 @@ var NODE_DEFAULT = 22;
 async function nodeRuntime(read, pkg) {
   const pinned = (await read(".nvmrc") ?? await read(".node-version") ?? "").trim().match(/^v?(\d+)/)?.[1];
   if (pinned) return Number(pinned) >= 18 && Number(pinned) !== NODE_DEFAULT ? pinned : void 0;
-  const range = pkg.engines?.node;
+  const dev = [pkg.devEngines?.runtime ?? []].flat().find((r) => r.name === "node")?.version;
+  const range = dev ?? pkg.engines?.node;
   if (!range) return void 0;
   const majors = range.split("||").map((alt) => {
     const low = Number(alt.match(/(?:>=|\^|~)?\s*v?(\d+)/)?.[1] ?? 0);
