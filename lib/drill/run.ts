@@ -195,7 +195,7 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
  * Proves a bug at the time of its fix: its own test fails just before the fix and passes on it. Tried in
  * today's installation first, which needs no new install, then in one made for that commit.
  */
-async function withProof<T>(b: Bench, fix: Candidate, use: (proof: Proof) => Promise<T>): Promise<T | null> {
+export async function withProof<T>(b: Bench, fix: Candidate, use: (proof: Proof) => Promise<T>): Promise<T | null> {
   const { o } = b;
   const { own, tests, diff } = await ownOf(o, fix);
   const present = tests.flatMap((t) => (t.fix === null ? [] : [{ path: t.path, content: t.fix }]));
