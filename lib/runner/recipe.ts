@@ -80,7 +80,7 @@ async function nodeRecipe(read: Read, raw: string): Promise<Recipe> {
   }
   const framework: Framework = deps.vitest && !(runs("jest") && !runs("vitest")) ? "vitest" : "jest";
   const config = scripts.filter((s) => s.includes(framework)).map((s) => s.match(/(?:--config|-c)[= ]([\w./-]+)/)?.[1]).find(Boolean);
-  const other = !deps.vitest && !deps.jest && !runs("jest") ? OTHER_RUNNERS.find(([d]) => deps[d])?.[1] : undefined;
+  const other = !deps.vitest && !deps.jest && !runs("jest") ? (OTHER_RUNNERS.find(([d]) => deps[d])?.[1] ?? "a tool Aftershock doesn't recognise") : undefined;
   return { framework, ...base, ...(config ? { testArgs: `--config ${config}` } : {}), ...(other ? { unsupported: other } : {}) };
 }
 
@@ -107,6 +107,24 @@ export function tomlKeys(toml: string, table: string): string[] {
     depth += (code.match(/\[/g)?.length ?? 0) - (code.match(/\]/g)?.length ?? 0);
   }
   return keys;
+}
+
+/** Names of the extras in setup.cfg's `[options.extras_require]` or a literal `extras_require={…}` in setup.py. */
+export function setupExtras(cfg: string, py: string): string[] {
+  const section = cfg.match(/^\[options\.extras_require\]\s*\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m)?.[1] ?? "";
+  const fromCfg = [...section.matchAll(/^([\w.-]+)\s*=/gm)].map((m) => m[1]);
+  const at = py.search(/extras_require\s*=\s*\{/);
+  if (at < 0) return fromCfg;
+  const keys: string[] = [];
+  let depth = 0;
+  // Keys are the strings followed by a colon directly inside the outer braces.
+  for (const m of py.slice(py.indexOf("{", at)).matchAll(/#.*|(["'])((?:(?!\1).)*)\1(\s*:)?|[[\]{}()]/g)) {
+    if (/^[[{(]$/.test(m[0])) depth++;
+    else if (/^[\]})]$/.test(m[0])) {
+      if (--depth === 0) break;
+    } else if (m[3] && depth === 1) keys.push(m[2]);
+  }
+  return [...fromCfg, ...keys];
 }
 
 export function pythonRuntime(constraint: string | undefined, pin: string | null): string | undefined {
@@ -148,7 +166,8 @@ async function pythonRecipe(read: Read): Promise<Recipe | null> {
     steps.push("python -m venv .aftershock-tools && .aftershock-tools/bin/pip install -q poetry", "(.aftershock-tools/bin/poetry install -q --no-interaction --all-extras --all-groups || .aftershock-tools/bin/poetry install -q --no-interaction)");
     return { ...base, runtime, install: steps.join(" && ") };
   }
-  const extras = toml ? tomlKeys(toml, "project.optional-dependencies").filter((k) => TEST_GROUP.test(k)) : [];
+  const declared = [...(toml ? tomlKeys(toml, "project.optional-dependencies") : []), ...setupExtras((await read("setup.cfg")) ?? "", (await read("setup.py")) ?? "")];
+  const extras = [...new Set(declared)].filter((k) => TEST_GROUP.test(k));
   const groups = toml ? tomlKeys(toml, "dependency-groups").filter((k) => TEST_GROUP.test(k)) : [];
   if (await has(read, "requirements.txt")) steps.push("pip install -r requirements.txt");
   if (packaged) steps.push(`pip install -e ${extras.length ? `'.[${extras.join(",")}]'` : "."}`);

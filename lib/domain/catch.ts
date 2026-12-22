@@ -7,10 +7,9 @@ import type { TestCase } from "@/lib/runner/junit";
  * - own-test: only the tests written for this very bug failed
  * - through: nothing failed, although the bug is proven
  * - lead: nothing failed and nothing proves it was a bug yet
- * - moved-on: the code has changed too much to undo the fix
  * - unclear: the run doesn't say, with the reason
  */
-export type Outcome = "tests" | "types" | "own-test" | "through" | "lead" | "moved-on" | "unclear";
+export type Outcome = "tests" | "types" | "own-test" | "through" | "lead" | "unclear";
 
 export const caseKey = (t: { file: string; name: string }) => `${t.file}::${t.name}`;
 
@@ -47,15 +46,13 @@ export type Evidence = {
   typeErrors: string[];
   /** The fix's own test failed before the fix and passed on it, at that point in history. */
   provenInHistory: boolean;
-  /** Set when the fix can't be undone, or the run can't be trusted. */
-  movedOn?: string;
+  /** Set when the run can't be trusted. */
   unclear?: string;
 };
 export type Judged = { outcome: Outcome; proven: boolean; provenBy?: "own test" | "other tests"; by: string[]; reason: string };
 
 export function judge(e: Evidence): Judged {
   const none = (outcome: Outcome, reason: string): Judged => ({ outcome, proven: e.provenInHistory, ...(e.provenInHistory ? { provenBy: "own test" as const } : {}), by: [], reason });
-  if (e.movedOn) return none("moved-on", e.movedOn);
   if (e.unclear) return none("unclear", e.unclear);
   const real = e.broken.filter((t) => !e.onlyMissingCode(t));
   const others = real.filter((t) => !e.isOwn(t));

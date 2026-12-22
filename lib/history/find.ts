@@ -39,7 +39,7 @@ const RECORD = "\x1e";
 const FIELD = "\x1f";
 
 /** Likely fixes on the main line up to `head`, best first. Reads git only; `within` limits it to one folder. */
-export async function findFixes(repo: string, head: string, framework: Framework, o: { commits?: number; limit?: number; within?: string } = {}): Promise<{ found: Candidate[]; searched: number; shallow: boolean }> {
+export async function findFixes(repo: string, head: string, framework: Framework, o: { commits?: number; limit?: number; within?: string } = {}): Promise<{ found: Candidate[]; total: number; searched: number; shallow: boolean }> {
   const git = async (...a: string[]) => {
     const r = await exec("git", ["-C", repo, "-c", "core.quotePath=false", ...a], { timeoutMs: 120_000, tail: 64_000_000 });
     if (r.code !== 0) throw new Error(`git ${a[0]} failed: ${r.out.trim().split("\n").at(-1)}`);
@@ -70,5 +70,5 @@ export async function findFixes(repo: string, head: string, framework: Framework
   });
   found.sort((a, b) => b.score - a.score);
   const shallow = (await git("rev-parse", "--is-shallow-repository")).trim() === "true";
-  return { found: found.slice(0, o.limit ?? 30), searched: parsed.length, shallow };
+  return { found: found.slice(0, o.limit ?? found.length), total: found.length, searched: parsed.length, shallow };
 }

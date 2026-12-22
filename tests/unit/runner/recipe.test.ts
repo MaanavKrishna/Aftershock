@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { detectRecipe, imageForRecipe, nodeRuntime, pythonRuntime, tomlKeys } from "@/lib/runner/recipe";
+import { detectRecipe, imageForRecipe, nodeRuntime, pythonRuntime, tomlKeys, setupExtras } from "@/lib/runner/recipe";
 
 const reader = (files: Record<string, string>) => async (f: string) => files[f] ?? null;
 const pkg = (o: object) => JSON.stringify({ devDependencies: { vitest: "3" }, ...o });
@@ -56,4 +56,15 @@ describe("Python", () => {
 test("the image follows the version the repository asks for", () => {
   expect(imageForRecipe({ framework: "pytest", runtime: "3.10" }, "python:3.12-slim")).toBe("python:3.10-slim");
   expect(imageForRecipe({ framework: "vitest" }, "node:22-slim")).toBe("node:22-slim");
+});
+
+describe("extras declared in setup.cfg or setup.py", () => {
+  test("setup.cfg", () => {
+    expect(setupExtras("[options]\nzip_safe = no\n\n[options.extras_require]\ntest =\n    pytest\n    responses>=1\ndev =\n    flake8\n\n[tool:pytest]\naddopts = -q\n", "")).toEqual(["test", "dev"]);
+    expect(setupExtras("[options.extras_require]\ntests = pytest\n", "")).toEqual(["tests"]);
+  });
+  test("setup.py, reading only the outer keys", () => {
+    expect(setupExtras("", "setup(\n  extras_require={\n    'test': ['pytest', 'x; python_version<\"3\"'],  # 'no': 1\n    \"docs\": [\"sphinx\"],\n  },\n  entry_points={'a': 1},\n)")).toEqual(["test", "docs"]);
+    expect(setupExtras("", "setup(extras_require=EXTRAS)")).toEqual([]);
+  });
 });

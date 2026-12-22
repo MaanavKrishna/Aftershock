@@ -10,7 +10,7 @@ export type DrillReport = {
   framework: string;
   startedAt: string;
   minutes: number;
-  searched: { commits: number; fixes: number; shallow: boolean };
+  searched: { commits: number; /** Commits that look like bug fixes. */ fixes: number; /** Looked at, but rewritten since, so they can't be brought back. */ movedOn: number; shallow: boolean };
   suite: { tests: number; steady: number; seconds: number; types: string | null };
   /** Set when the drill can't be trusted; there are no results then. */
   invalid?: string;

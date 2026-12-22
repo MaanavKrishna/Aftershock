@@ -1,32 +1,31 @@
-import { MIN_FOR_RATE, type Outcome } from "@/lib/domain/catch";
+import type { Outcome } from "@/lib/domain/catch";
 import type { DrillReport, DrillResult } from "./types";
 
 const GROUPS: [Outcome, string, string][] = [
   ["through", "Got through", "Proven bugs that nothing noticed when they came back"],
-  ["own-test", "Protected only by its own test", "Caught, but only by the test written for that bug"],
+  ["lead", "Unproven leads", "Nothing failed when these fixes were undone. They may be gaps, or may not have been bugs"],
+  ["own-test", "Protected by one test", "Only the test written for that bug noticed. Removing or weakening it would let the bug back in"],
   ["tests", "Caught by your other tests", ""],
   ["types", "Caught by your type checker", ""],
-  ["lead", "Unproven leads", "Nothing failed when these fixes were undone. They may be gaps, or may not have been bugs"],
   ["unclear", "Can't tell", ""],
-  ["moved-on", "Code has moved on", "The fixed lines have been rewritten since, so these can't be replayed"],
 ];
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-/** The one-paragraph answer. States counts, never a promise that anything is safe. */
+/**
+ * The answer in a few lines. Counts only, never a promise that anything is safe. A bug that shipped had
+ * already slipped past the tests of its day, so a low share caught by other tests is normal and is not
+ * presented as a score.
+ */
 export function headline(r: DrillReport): string {
   if (r.invalid) return `The drill could not run: ${r.invalid}`;
-  const n = (o: Outcome) => r.results.filter((x) => x.outcome === o).length;
-  const proven = r.results.filter((x) => x.proven).length;
-  const lines = [`${plural(proven, "past bug")} proven by running them, from ${plural(r.results.length, "likely fix", "likely fixes")}.`];
-  if (r.rate.total) {
-    const range = r.rate.range ? ` (95% range ${pct(r.rate.range[0])} to ${pct(r.rate.range[1])})` : "";
-    lines.push(`Without the test written for it, your checks would catch ${r.rate.caught} of ${r.rate.total}${range}.`);
-    if (!r.rate.range) lines.push(`Under ${MIN_FOR_RATE} proven bugs is not enough evidence for a rate, so read the list instead.`);
-  }
+  const n = (...o: Outcome[]) => r.results.filter((x) => o.includes(x.outcome)).length;
+  const lines = [`Brought back ${plural(r.results.length, "past fix's bug", "past fixes' bugs")}, one at a time.`];
   if (n("through")) lines.push(`${plural(n("through"), "proven bug")} got past everything we ran.`);
-  if (n("lead")) lines.push(`${plural(n("lead"), "more fix", "more fixes")} could be undone without anything failing. Those are leads, not proven gaps.`);
+  if (n("lead")) lines.push(`${plural(n("lead"), "fix", "fixes")} could be undone without anything failing. These are leads, not proven bugs.`);
+  if (n("own-test")) lines.push(`${plural(n("own-test"), "bug")} would be caught, but only by the test written for ${n("own-test") === 1 ? "it" : "them"}.`);
+  if (n("tests", "types")) lines.push(`${plural(n("tests", "types"), "bug")} would be caught by your other checks.`);
+  if (n("unclear")) lines.push(`${n("unclear")} could not be judged.`);
   return lines.join("\n");
 }
 
@@ -43,10 +42,11 @@ export function renderDrill(r: DrillReport): string {
     for (const x of rows) {
       out.push(line(x));
       if (outcome === "tests" || outcome === "types") out.push(`             ${x.by[0].replace("::", " · ").slice(0, 110)}${x.by.length > 1 ? ` and ${x.by.length - 1} more` : ""}`);
-      if (outcome === "unclear" || outcome === "moved-on") out.push(`             ${x.reason}`);
+      if (outcome === "unclear") out.push(`             ${x.reason}`);
     }
   }
   out.push("", `${plural(r.suite.steady, "steady test")} of ${r.suite.tests}${r.suite.types ? `, plus ${r.suite.types}` : ""} · ${r.searched.commits} commits searched · ${r.minutes} minutes`);
+  if (r.searched.movedOn) out.push(`${plural(r.searched.movedOn, "better-ranked fix", "better-ranked fixes")} had been rewritten since and couldn't be brought back.`);
   if (r.searched.shallow) out.push("This is a shallow clone, so older fixes were not searched.");
   return out.join("\n");
 }

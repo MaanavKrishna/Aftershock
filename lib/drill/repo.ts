@@ -10,6 +10,7 @@ export class RepoReader {
   }
   file = (sha: string, path: string) => this.git("show", `${sha}:${path}`);
   diff = async (from: string, to: string) => (await this.git("diff", "--unified=3", from, to)) ?? "";
+  files = async (sha: string) => new Set(((await this.git("ls-tree", "-r", "--name-only", sha)) ?? "").split("\n").filter(Boolean));
   resolve = async (ref: string) => (await this.git("rev-parse", "--verify", "--quiet", `${ref}^{commit}`))?.trim() ?? null;
   reader = (sha: string, within = "") => (f: string) => this.file(sha, within ? `${within}/${f}` : f);
 }

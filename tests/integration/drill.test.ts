@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { RepoReader } from "@/lib/drill/repo";
 import { headline, renderDrill } from "@/lib/drill/render";
+import { undoFix } from "@/lib/drill/undo";
 import { drill, type OpenWorkspace } from "@/lib/drill/run";
 import { DockerWorkspace, type Change, type Workspace } from "@/lib/runner/batch";
 import type { TestCase } from "@/lib/runner/junit";
@@ -72,13 +73,27 @@ describe("drill", () => {
     ["only its own test does", ownOnly, { outcome: "own-test", proven: true }],
     ["its test is gone and nothing else notices", gotThrough, { outcome: "through", proven: true }],
     ["there was never a test", lead, { outcome: "lead", proven: false }],
-    ["the code has been rewritten", movedOn, { outcome: "moved-on" }],
   ])("%s", async (_n, make, expected) => {
     const h = make();
     const r = await run(h, fakeOpen(h.dir));
     expect(r.invalid).toBeUndefined();
     expect(r.results).toHaveLength(1);
     expect(r.results[0]).toMatchObject(expected);
+  });
+
+  test("a fix whose lines were rewritten is counted, not replayed", async () => {
+    const h = movedOn();
+    const r = await run(h, fakeOpen(h.dir));
+    expect(r.searched).toMatchObject({ fixes: 1, movedOn: 1 });
+    expect(r.invalid).toMatch(/rewritten since/);
+  });
+
+  test("a fix is undone where its file lives today, keeping later edits beside it", async () => {
+    const h = history(["feat: cart", base], ["Fix negative total", { "shop/cart.py": CART(true) }], ["refactor: move", { "shop/cart.py": null, "src/shop/cart.py": CART(true).replace("return [1] * n", "return [2] * n") }]);
+    const repo = new RepoReader(h.dir);
+    const sha = h.git("rev-parse", "HEAD~1");
+    const u = await undoFix(repo, h.head, await repo.files(h.head), { sha, parent: h.git("rev-parse", "HEAD~2"), sources: ["shop/cart.py"] });
+    expect(u).toMatchObject({ ok: true, changes: [{ path: "src/shop/cart.py", content: CART(false).replace("return [1] * n", "return [2] * n") }] });
   });
 
   test("a failure that doesn't repeat is not a catch", async () => {
@@ -95,12 +110,22 @@ describe("drill", () => {
     expect(renderDrill(r)).toMatch(/could not run/);
   });
 
-  test("the report gives counts, never a promise, and no rate from too little evidence", async () => {
+  test("half the fixes picked have no test of their own, where gaps hide", async () => {
+    const steps: [string, Files][] = [["feat: cart", base]];
+    for (let i = 0; i < 4; i++) steps.push([`Fix wrong value ${i}`, { [`shop/m${i}.py`]: `x = ${i}\n`, [`tests/test_m${i}.py`]: `def test_m${i}():\n    assert True\n` }]);
+    steps.push(["Fix wrong tax rate", { "shop/cart.py": CART(false, true) }]);
+    const h = history(...steps);
+    const r = await drill({ dir: h.dir, name: "shop", repo: new RepoReader(h.dir), head: h.head, recipe: { framework: "pytest", install: "true", language: "Python" }, limit: 2, parallel: 1, say: () => undefined, open: fakeOpen(h.dir) });
+    expect(r.results.map((x) => x.fix.title)).toEqual([expect.stringMatching(/^Fix wrong value/), "Fix wrong tax rate"]);
+  });
+
+  test("the report gives counts, never a promise or a score", async () => {
     const h = caughtByAnother();
     const text = headline(await run(h, fakeOpen(h.dir)));
-    expect(text).toMatch(/1 of 1/);
-    expect(text).toMatch(/not enough evidence for a rate/);
-    expect(text).not.toMatch(/safe|100%/i);
+    expect(text).toMatch(/1 bug would be caught by your other checks/);
+    expect(text).not.toMatch(/safe|%/i);
+    const gap = history(["feat: cart", base], ["Fix wrong tax rate", { "shop/cart.py": CART(false, true) }]);
+    expect(headline(await run(gap, fakeOpen(gap.dir)))).toMatch(/leads, not proven bugs/);
   });
 });
 

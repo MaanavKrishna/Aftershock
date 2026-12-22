@@ -32,7 +32,7 @@ describe("what caught it", () => {
     ["nothing, but history proves it", { provenInHistory: true }, { outcome: "through", proven: true }],
     ["nothing at all", {}, { outcome: "lead", proven: false }],
     ["only code that newer code needs is gone", { broken: [t("other", "failed", undefined, "gone")] }, { outcome: "unclear", proven: false }],
-    ["the fix can't be undone", { movedOn: "changed", broken: [t("other", "failed")] }, { outcome: "moved-on", proven: false }],
+    ["the run can't be trusted", { unclear: "timed out", broken: [t("other", "failed")] }, { outcome: "unclear", proven: false }],
   ])("%s", (_n, e, expected) => {
     expect(judge(evidence(e))).toMatchObject(expected);
   });
@@ -41,7 +41,7 @@ describe("what caught it", () => {
 describe("the rate", () => {
   const r = (outcome: Judged["outcome"], provenBy?: Judged["provenBy"]): Judged => ({ outcome, proven: Boolean(provenBy), ...(provenBy ? { provenBy } : {}), by: [], reason: "" });
   test("never scores a bug that is only known because another test caught it, nor leads", () => {
-    expect(testRate([r("tests", "own test"), r("own-test", "own test"), r("tests", "other tests"), r("lead"), r("moved-on", "own test")])).toEqual({ caught: 1, total: 2 });
+    expect(testRate([r("tests", "own test"), r("own-test", "own test"), r("tests", "other tests"), r("lead"), r("unclear", "own test")])).toEqual({ caught: 1, total: 2 });
   });
   test("has a range only from ten bugs up", () => {
     const ten = Array.from({ length: 10 }, (_, i) => r(i < 9 ? "tests" : "through", "own test"));
