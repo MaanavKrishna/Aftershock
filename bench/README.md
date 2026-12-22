@@ -15,7 +15,7 @@ Five other projects (click, httpie, hono, datasette, excalidraw) were used while
 
 ## How each one is run
 
-`aftershock drill --limit 20`, on the machine and time limits recorded in the result. Half of the fixes have a test of their own and half don't. If a repository doesn't run, it may get **one** line of configuration (`--install`, `--dir` or `--framework`), and that is recorded. A repository that still doesn't run counts as a failure. Nothing is swapped out.
+`aftershock drill --limit 20 --parallel 3 --minutes 20`, one repository at a time, on 4 CPUs and 15 GB of memory. After 20 minutes no new replay starts. Half of the fixes have a test of their own and half don't. If a repository doesn't run, it may get **one** line of configuration (`--install`, `--dir` or `--framework`), and that is recorded. A repository that still doesn't run counts as a failure. Nothing is swapped out.
 
 ## Questions and pass marks
 

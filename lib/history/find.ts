@@ -5,7 +5,7 @@ import { frameworkDef, type Framework } from "@/lib/runner/frameworks";
 export type Candidate = { sha: string; parent: string; date: string; title: string; pr?: number; sources: string[]; tests: string[]; /** Other files that can change what the program does: data, queries, templates, scripts. */ others: string[]; score: number };
 
 const FIX = /\b(fix(e[sd])?|bug|regression|hotfix|crash(es|ed)?|incorrect(ly)?|wrong(ly)?|broken|prevent|race condition|deadlock|leak(s|ed)?|off[- ]by[- ]one|infinite loop|fail(s|ed)? to|no longer)\b/i;
-const NOT_A_BUG = /\b(typos?|docs?|documentation|readme|lint(ing)?|format(ting)?|prettier|eslint|ruff|black|isort|mypy|typing|type (hints?|annotations?)|changelog|ci|workflows?|pre-commit|flaky|tests? only|bump|release|version|spelling|grammar|comment)\b/i;
+const NOT_A_BUG = /\b(typos?|docs?|documentation|readme|lint(ing)?|format(ting)?|prettier|eslint|ruff|black|isort|mypy|pyright|typing|type (hints?|annotations?|ignored?|checking)|changelog|ci|workflows?|pre-commit|flaky|tests? only|bump|release|version|spelling|grammar|comment)\b/i;
 const SOURCE = /\.(py|[cm]?[jt]sx?|vue|svelte)$/;
 const NOT_SOURCE = /(^|\/)(docs?|examples?|benchmarks?|scripts|\.github|fixtures?|__mocks__|node_modules|dist|build|vendor|migrations?)\/|\.d\.ts$|\.config\.[cm]?[jt]s$|(^|\/)(setup|conftest|noxfile|tasks)\.py$/;
 

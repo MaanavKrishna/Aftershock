@@ -1,0 +1,142 @@
+[
+  {
+    "name": "flask",
+    "kind": "library",
+    "url": "https://github.com/pallets/flask",
+    "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+    "date": "2026-10-30"
+  },
+  {
+    "name": "requests",
+    "kind": "library",
+    "url": "https://github.com/psf/requests",
+    "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+    "date": "2026-12-03"
+  },
+  {
+    "name": "httpx",
+    "kind": "library",
+    "url": "https://github.com/encode/httpx",
+    "commit": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+    "date": "2026-11-26"
+  },
+  {
+    "name": "marshmallow",
+    "kind": "library",
+    "url": "https://github.com/marshmallow-code/marshmallow",
+    "commit": "91094c2c2ce05ac4a1a3f8d4748843e6c928d3a4",
+    "date": "2026-12-19"
+  },
+  {
+    "name": "rich",
+    "kind": "library",
+    "url": "https://github.com/Textualize/rich",
+    "commit": "7d1483398facc2a90e7dd247cf5a355980fb2d97",
+    "date": "2026-12-14"
+  },
+  {
+    "name": "zod",
+    "kind": "library",
+    "url": "https://github.com/colinhacks/zod",
+    "commit": "a68a1aee7b3b4c189bac19680dd6f0a1ac9e9e9f",
+    "date": "2026-12-19"
+  },
+  {
+    "name": "date-fns",
+    "kind": "library",
+    "url": "https://github.com/date-fns/date-fns",
+    "commit": "a9739fb3e5384a810e90d7376446f6d84ecc5029",
+    "date": "2026-10-24"
+  },
+  {
+    "name": "h3",
+    "kind": "library",
+    "url": "https://github.com/unjs/h3",
+    "commit": "238aa8ae9ec53ed0a70d37df9f0e525daaf62b1e",
+    "date": "2026-12-18"
+  },
+  {
+    "name": "redux",
+    "kind": "library",
+    "url": "https://github.com/reduxjs/redux",
+    "commit": "82edd722b27385c2a42713d4ce4b30c8cf512b5b",
+    "date": "2026-12-14"
+  },
+  {
+    "name": "immer",
+    "kind": "library",
+    "url": "https://github.com/immerjs/immer",
+    "commit": "d279d5d74cdf0f6ddf24761dcc3914130b3594dd",
+    "date": "2026-12-21"
+  },
+  {
+    "name": "cookiecutter",
+    "kind": "application",
+    "url": "https://github.com/cookiecutter/cookiecutter",
+    "commit": "c88fbe921c97c58b65f1883ba90a0ab53cc91b34",
+    "date": "2026-03-04"
+  },
+  {
+    "name": "pre-commit",
+    "kind": "application",
+    "url": "https://github.com/pre-commit/pre-commit",
+    "commit": "e2d26b6868e6eeb7cced42d72e49efb5530876d4",
+    "date": "2026-12-21"
+  },
+  {
+    "name": "commitizen",
+    "kind": "application",
+    "url": "https://github.com/commitizen-tools/commitizen",
+    "commit": "de23329692ce69f3ef37922ffe9a28be3d08a861",
+    "date": "2026-12-22"
+  },
+  {
+    "name": "mkdocs",
+    "kind": "application",
+    "url": "https://github.com/mkdocs/mkdocs",
+    "commit": "2862536793b3c67d9d83c33e0dd6d50a791928f8",
+    "date": "2025-10-20"
+  },
+  {
+    "name": "sqlite-utils",
+    "kind": "application",
+    "url": "https://github.com/simonw/sqlite-utils",
+    "commit": "ede1f8ff4d8b0c3de3559bebe92ee57c2d2bc564",
+    "date": "2026-12-14"
+  },
+  {
+    "name": "actual",
+    "kind": "application",
+    "url": "https://github.com/actualbudget/actual",
+    "commit": "079d936af60b3eb696c945b2979de41e2694444a",
+    "date": "2026-12-21"
+  },
+  {
+    "name": "umami",
+    "kind": "application",
+    "url": "https://github.com/umami-software/umami",
+    "commit": "71b7be542490e6b7b342e4cf6873af592fbc1833",
+    "date": "2026-12-02"
+  },
+  {
+    "name": "prettier",
+    "kind": "application",
+    "url": "https://github.com/prettier/prettier",
+    "commit": "0bf0ad5287d8a3af4cb03f9d87b3419f05924fbd",
+    "date": "2026-12-21"
+  },
+  {
+    "name": "mermaid",
+    "kind": "application",
+    "url": "https://github.com/mermaid-js/mermaid",
+    "commit": "2f2a6fdd30225608769b899227a0a6f866261087",
+    "date": "2026-12-22"
+  },
+  {
+    "name": "slidev",
+    "kind": "application",
+    "url": "https://github.com/slidevjs/slidev",
+    "commit": "d6246eaf5087668cffa4756c9efa723a64fe4e96",
+    "date": "2026-12-21"
+  }
+]
