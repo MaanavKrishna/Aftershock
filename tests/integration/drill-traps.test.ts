@@ -57,6 +57,13 @@ describe.runIf(pytestAvailable())("bringing the whole bug back (pytest)", () => 
     expect(await only(h)).toMatchObject({ outcome: "own-test", proven: true });
   });
 
+  test("a bug whose own test can't run here isn't called a gap", async () => {
+    // Like a test that needs git in a container without it: it fails with and without the bug.
+    const broken = T_CLAMP.replace("    assert", "    open('/nowhere/tool')\n    assert");
+    const h = history(["feat", { ...plainSource, "tests/test_ok.py": "def test_ok():\n    import shop.cart\n" }], ["Fix negative total", { "shop/cart.py": cart(true), "tests/test_aclamp.py": broken }]);
+    expect(await only(h)).toMatchObject({ outcome: "unclear", proven: false, reason: expect.stringContaining("couldn't notice") });
+  });
+
   test("files keep their mode, and ones that aren't UTF-8 are left alone", async () => {
     const tool = (quiet: boolean) => `#!/usr/bin/env python3\nQUIET = ${quiet ? "True" : "False"}\nprint("hello")\n`;
     const latin = (clamp: boolean) => Buffer.from(`# -*- coding: latin-1 -*-\nNAME = "Caf\xe9"\n${cart(clamp)}`, "latin1");

@@ -14,6 +14,8 @@ export type FrameworkDef = {
   language: string;
   /** Docker image for the local runner. */
   dockerImage: string;
+  /** For the Drill, which runs whole suites: tests often need git or a compiler, and one that can't run can't catch anything. */
+  fullImage?: string;
   /** Vercel Sandbox managed image. */
   sandboxImage: string;
   /** Install phase (network allowed), wrapping the repository's own install command. */
@@ -58,6 +60,7 @@ const pytest: FrameworkDef = {
   label: "pytest",
   language: "Python",
   dockerImage: "python:3.12-slim",
+  fullImage: "python:3.12",
   sandboxImage: "vercel/sandbox/python:3.14",
   setup: (install) => `${pythonVenv} && . .venv/bin/activate && ${install} && (python -c 'import pytest' 2>/dev/null || pip install -q pytest)`,
   command: (t, j) => `. .venv/bin/activate && python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
@@ -85,6 +88,7 @@ const js = (id: "vitest" | "jest"): FrameworkDef => ({
   label: id,
   language: "TypeScript",
   dockerImage: "node:22-slim",
+  fullImage: "node:22",
   sandboxImage: "vercel/sandbox/node:22",
   setup: (install) => (id === "jest" ? `${install} && npm install --no-save --no-audit --no-fund jest-junit` : install),
   command: (t, j) =>

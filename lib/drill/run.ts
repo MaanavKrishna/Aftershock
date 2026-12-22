@@ -82,7 +82,8 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
     if (typed) report.suite.types = typed.name;
 
     const paths = new Set([...(await o.repo.files(o.head)), ...likely.flatMap((c) => c.tests)]);
-    const bench: Bench = { o, ws, open, steady, paths, checker: typed, typesBefore: typesBefore ?? [] };
+    const unusable = second.cases.filter((t) => !steady.has(caseKey(t)));
+    const bench: Bench = { o, ws, open, steady, unusable, paths, checker: typed, typesBefore: typesBefore ?? [] };
     if (!(await control(bench, picked))) return done("Breaking your code on purpose made no test fail, so the tests aren't running against this copy of the code.");
 
     o.say(`${steady.size} steady tests. Bringing back ${picked.length} old bugs, one at a time…`);
@@ -149,7 +150,7 @@ async function replayable(o: DrillOptions, likely: Candidate[]): Promise<{ picke
   return { picked, movedOn };
 }
 
-type Bench = { o: DrillOptions; ws: Workspace; open: OpenWorkspace; steady: Set<string>; /** Every path today, and the tests of past fixes. */ paths: Set<string>; checker: TypeChecker | null; typesBefore: string[] };
+type Bench = { o: DrillOptions; ws: Workspace; open: OpenWorkspace; steady: Set<string>; /** Tests that exist today but don't pass here even on healthy code. */ unusable: { file: string; name: string }[]; /** Every path today, and the tests of past fixes. */ paths: Set<string>; checker: TypeChecker | null; typesBefore: string[] };
 
 /** Makes a file unusable. If no test notices for any of the busiest files, the tests are not testing this code. */
 async function control({ o, ws, steady }: Bench, picked: Picked[]): Promise<boolean> {
@@ -201,6 +202,7 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
       if (!evidence.broken.length) return judge({ ...evidence, unclear: "The tests that failed then failed without the bug too" });
     }
   }
+  if (!evidence.broken.length && b.unusable.some((t) => evidence.isOwn(t))) return judge({ ...evidence, unclear: "Its own test exists today but can't pass in this copy even on healthy code, so it couldn't notice" });
   if (b.checker) {
     const after = await checkTypes(b.ws, b.checker, undone.changes);
     const isNewCode = (e: string) => [...e.matchAll(/['"`]([\w$.]+)['"`]/g)].some((m) => addedByFix(m[1], diff, [...c.sources, ...c.tests])) || (ARITY.test(e) && changesSignature(diff));

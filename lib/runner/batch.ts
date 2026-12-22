@@ -72,7 +72,7 @@ export class DockerWorkspace implements Workspace {
       const work = path.join(base, "w");
       await exportCommit(o.repo, o.sha, undefined, work);
       const dir = o.workdir ? `/w/${safeTestPath(o.workdir)}` : "/w";
-      const created = await exec("docker", ["create", "--name", name, ...LIMITS, "-w", dir, imageForRecipe(o.recipe, def.dockerImage), "sh", "-c", `${def.setup(command)} && mkdir -p ${OUT}`], { timeoutMs: 10 * 60_000 });
+      const created = await exec("docker", ["create", "--name", name, ...LIMITS, "-w", dir, imageForRecipe(o.recipe, def.fullImage ?? def.dockerImage), "sh", "-c", `${def.setup(command)} && mkdir -p ${OUT}`], { timeoutMs: 10 * 60_000 });
       if (created.code !== 0) return { error: `Docker could not start: ${lastLine(created.out)}`, log: created.out };
       const copied = await exec("docker", ["cp", `${work}/.`, `${name}:/w`], { timeoutMs: 5 * 60_000 });
       if (copied.code !== 0) return { error: `The code could not be copied into Docker: ${lastLine(copied.out)}`, log: copied.out };

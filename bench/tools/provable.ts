@@ -26,7 +26,7 @@ const open = installer({ dir, repo, head: commit, recipe, workdir: values.dir })
 const today = await open(commit);
 if ("error" in today) throw new Error(today.error);
 const o = { dir, name: dir, repo, head: commit, recipe, workdir: values.dir, limit: 1, parallel: 1, trace: true, say: () => undefined };
-const bench = { o, ws: today.workspace, open, steady: new Set<string>(), paths: new Set([...(await repo.files(commit)), ...found.flatMap((c) => c.tests)]), checker: null, typesBefore: [] };
+const bench = { o, ws: today.workspace, open, steady: new Set<string>(), unusable: [], paths: new Set([...(await repo.files(commit)), ...found.flatMap((c) => c.tests)]), checker: null, typesBefore: [] };
 
 const rows: { sha: string; title: string; proven: boolean; introduced?: unknown; seconds: number; error?: string }[] = [];
 const queue = found.filter((c) => c.tests.some(isTest));
