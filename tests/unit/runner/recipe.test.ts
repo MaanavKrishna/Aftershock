@@ -1,10 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { detectRecipe, imageForRecipe, nodeRuntime, pythonRuntime, tomlKeys, setupExtras } from "@/lib/runner/recipe";
+import { detectRecipe, imageForRecipe, withoutScripts, nodeRuntime, pythonRuntime, tomlKeys, setupExtras } from "@/lib/runner/recipe";
 
 const reader = (files: Record<string, string>) => async (f: string) => files[f] ?? null;
 const pkg = (o: object) => JSON.stringify({ devDependencies: { vitest: "3" }, ...o });
 
 describe("Node", () => {
+  test.each([
+    ["npm ci", "npm ci --ignore-scripts"], ["x && pnpm install --frozen-lockfile", "x && pnpm install --frozen-lockfile --ignore-scripts"],
+    ["yarn install --immutable", "yarn install --immutable --mode=skip-build"], ["make deps", undefined],
+  ])("%s without setup scripts", (install, plain) => expect(withoutScripts(install)).toBe(plain));
   test.each([
     ["pnpm lock", { "package.json": pkg({}), "pnpm-lock.yaml": "" }, /pnpm install --frozen-lockfile$/],
     ["the pnpm version the project insists on", { "package.json": pkg({ engines: { pnpm: "12.3.4" } }), "pnpm-lock.yaml": "" }, /corepack prepare 'pnpm@12\.3\.4' --activate && pnpm install --frozen-lockfile$/],

@@ -8,6 +8,8 @@ export type Recipe = {
   framework: Framework;
   /** Install command, run with the network on. */
   install: string;
+  /** The same install without the packages' and project's own setup scripts, tried when the first one fails. */
+  installPlain?: string;
   language: string;
   testDir?: string;
   /** Major (Node) or major.minor (Python) version the repository asks for, when the default would not do. */
@@ -32,8 +34,8 @@ async function firstOf(read: Read, files: string[]): Promise<string | null> {
 type NodeTool = { name: string; version?: string };
 type PackageJson = { packageManager?: string; engines?: { node?: string; pnpm?: string; yarn?: string }; devEngines?: { runtime?: NodeTool | NodeTool[] }; scripts?: Record<string, string>; dependencies?: object; devDependencies?: object };
 
-/** Corepack supplies pnpm and yarn at the version the repository pins, without needing root. */
-const corepack = (cmd: string) => `export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH="$HOME/.aftershock-bin:$PATH" && mkdir -p "$HOME/.aftershock-bin" && corepack enable --install-directory "$HOME/.aftershock-bin" && ${cmd}`;
+/** Corepack supplies pnpm and yarn at the version the repository pins, without needing root. Node 25 and later come without it. */
+const corepack = (cmd: string) => `export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH="$HOME/.aftershock-bin:$HOME/.aftershock-npm/bin:$PATH" && mkdir -p "$HOME/.aftershock-bin" && (command -v corepack >/dev/null || (cd "$HOME" && npm install -g --prefix "$HOME/.aftershock-npm" corepack)) && corepack enable --install-directory "$HOME/.aftershock-bin" && ${cmd}`;
 
 /** Without `packageManager`, corepack takes the newest version, which a project that names one in `engines` refuses. */
 const wanted = (pkg: PackageJson, pm: "pnpm" | "yarn") => {
@@ -52,6 +54,12 @@ export async function nodeInstall(read: Read, pkg: PackageJson): Promise<string>
   }
   if (pm === "bun" || (await firstOf(read, ["bun.lock", "bun.lockb"]))) return "npx --yes bun install --frozen-lockfile";
   return (await firstOf(read, ["package-lock.json", "npm-shrinkwrap.json"])) ? "npm ci" : "npm install";
+}
+
+/** Setup scripts can need git, a browser download or a terminal, which tests often don't. */
+export function withoutScripts(install: string): string | undefined {
+  const flag = install.endsWith("yarn install --immutable") ? "--mode=skip-build" : /(npm ci|npm install|--frozen-lockfile)$/.test(install) ? "--ignore-scripts" : undefined;
+  return flag && `${install} ${flag}`;
 }
 
 const NODE_DEFAULT = 22;
@@ -86,7 +94,8 @@ async function nodeRecipe(read: Read, raw: string): Promise<Recipe> {
   const deps: Record<string, unknown> = { ...pkg.dependencies, ...pkg.devDependencies };
   const scripts = Object.entries(pkg.scripts ?? {}).filter(([k]) => /^(test|unit)/.test(k)).sort(([a], [b]) => MAIN_SCRIPTS.indexOf(b) - MAIN_SCRIPTS.indexOf(a)).map(([, v]) => v);
   const runs = (tool: string) => scripts.some((s) => new RegExp(`\\b${tool}\\b`).test(s));
-  const base = { install: await nodeInstall(read, pkg), language: "TypeScript", runtime: await nodeRuntime(read, pkg) };
+  const install = await nodeInstall(read, pkg);
+  const base = { install, installPlain: withoutScripts(install), language: "TypeScript", runtime: await nodeRuntime(read, pkg) };
   if (deps["@playwright/test"] && !deps.vitest && !deps.jest) {
     // Playwright only finds tests inside its configured testDir, so drafts go there.
     const cfg = (await read("playwright.config.ts")) ?? (await read("playwright.config.js")) ?? "";

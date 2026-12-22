@@ -11,8 +11,8 @@ test("the registry knows every framework and rejects others", () => {
 });
 
 test("detection reads the repository's manifests", async () => {
-  expect(await detectRecipe(reader({ "package.json": JSON.stringify({ devDependencies: { vitest: "3" } }), "package-lock.json": "{}" }))).toEqual({ framework: "vitest", install: "npm ci", language: "TypeScript" });
-  expect(await detectRecipe(reader({ "package.json": JSON.stringify({ devDependencies: { jest: "29" } }) }))).toEqual({ framework: "jest", install: "npm install", language: "TypeScript" });
+  expect(await detectRecipe(reader({ "package.json": JSON.stringify({ devDependencies: { vitest: "3" } }), "package-lock.json": "{}" }))).toEqual({ framework: "vitest", install: "npm ci", installPlain: "npm ci --ignore-scripts", language: "TypeScript" });
+  expect(await detectRecipe(reader({ "package.json": JSON.stringify({ devDependencies: { jest: "29" } }) }))).toEqual({ framework: "jest", install: "npm install", installPlain: "npm install --ignore-scripts", language: "TypeScript" });
   expect(await detectRecipe(reader({ "requirements.txt": "pytest" }))).toEqual({ framework: "pytest", install: "pip install -r requirements.txt", language: "Python" });
   expect(await detectRecipe(reader({ "pyproject.toml": "[project]" }))).toEqual({ framework: "pytest", install: "pip install -e .", language: "Python" });
 });
@@ -56,8 +56,8 @@ test("Playwright: flagged, junit output, drafts are .spec.ts files", () => {
 
 test("Playwright is detected when it is the only JavaScript test runner, with drafts under its testDir", async () => {
   const pkg = JSON.stringify({ devDependencies: { "@playwright/test": "1.55.0" } });
-  expect(await detectRecipe(reader({ "package.json": pkg, "playwright.config.ts": "export default defineConfig({ testDir: './tests/e2e', webServer: {} })" }))).toEqual({ framework: "playwright", install: "npm install", language: "TypeScript", testDir: "tests/e2e/aftershock" });
-  expect(await detectRecipe(reader({ "package.json": pkg }))).toEqual({ framework: "playwright", install: "npm install", language: "TypeScript", testDir: "e2e/aftershock" });
+  expect(await detectRecipe(reader({ "package.json": pkg, "playwright.config.ts": "export default defineConfig({ testDir: './tests/e2e', webServer: {} })" }))).toEqual({ framework: "playwright", install: "npm install", installPlain: "npm install --ignore-scripts", language: "TypeScript", testDir: "tests/e2e/aftershock" });
+  expect(await detectRecipe(reader({ "package.json": pkg }))).toEqual({ framework: "playwright", install: "npm install", installPlain: "npm install --ignore-scripts", language: "TypeScript", testDir: "e2e/aftershock" });
   const both = JSON.stringify({ devDependencies: { "@playwright/test": "1", vitest: "3" } });
   expect((await detectRecipe(reader({ "package.json": both }))).framework).toBe("vitest");
 });
