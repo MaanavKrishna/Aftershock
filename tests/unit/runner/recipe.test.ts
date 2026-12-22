@@ -68,3 +68,14 @@ describe("extras declared in setup.cfg or setup.py", () => {
     expect(setupExtras("", "setup(extras_require=EXTRAS)")).toEqual([]);
   });
 });
+
+describe("which test script counts", () => {
+  const recipe = (scripts: Record<string, string>, extra = {}, files: Record<string, string> = {}) => detectRecipe(async (f) => (f === "package.json" ? JSON.stringify({ scripts, devDependencies: { vitest: "3" }, ...extra }) : (files[f] ?? null)));
+  test("the main one, not a build or performance variant", async () => {
+    expect((await recipe({ "test:build": "vitest run --config vitest.build.ts", test: "vitest run && yarn test:build" })).testArgs).toBeUndefined();
+    expect((await recipe({ "test:watch": "vitest", "test:compile": "vitest --config c.ts", "test:unit": "vitest --config unit.ts", test: "npm run test:unit" })).testArgs).toBe("--config unit.ts");
+  });
+  test("an unknown package manager is settled by the lockfile", async () => {
+    expect((await recipe({}, { packageManager: "nub@0.8.3" }, { "pnpm-lock.yaml": "" })).install).toContain("pnpm install --frozen-lockfile");
+  });
+});

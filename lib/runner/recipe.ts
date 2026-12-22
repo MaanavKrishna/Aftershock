@@ -33,7 +33,9 @@ type PackageJson = { packageManager?: string; engines?: { node?: string }; scrip
 const corepack = (cmd: string) => `export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH="$HOME/.aftershock-bin:$PATH" && mkdir -p "$HOME/.aftershock-bin" && corepack enable --install-directory "$HOME/.aftershock-bin" && ${cmd}`;
 
 export async function nodeInstall(read: Read, pkg: PackageJson): Promise<string> {
-  const pm = pkg.packageManager?.split("@")[0];
+  // A manager we don't know (or none) is settled by the lockfile.
+  const named = pkg.packageManager?.split("@")[0] ?? "";
+  const pm = ["pnpm", "yarn", "bun", "npm"].includes(named) ? named : undefined;
   if (pm === "pnpm" || (!pm && (await has(read, "pnpm-lock.yaml")))) return corepack("pnpm install --frozen-lockfile");
   if (pm === "yarn" || (!pm && (await has(read, "yarn.lock")))) {
     const berry = /^yarn@[2-9]/.test(pkg.packageManager ?? "") || (await has(read, ".yarnrc.yml"));
@@ -59,6 +61,8 @@ export async function nodeRuntime(read: Read, pkg: PackageJson): Promise<string 
   return String(Math.max(...majors.map((m) => m.low)));
 }
 
+/** Least to most telling; any other test script comes before these. */
+const MAIN_SCRIPTS = ["unit", "test:src", "test:unit", "test"];
 const OTHER_RUNNERS: [string, string][] = [["mocha", "Mocha"], ["ava", "AVA"], ["tap", "tap"], ["jasmine", "Jasmine"], ["uvu", "uvu"]];
 
 async function nodeRecipe(read: Read, raw: string): Promise<Recipe> {
@@ -69,7 +73,7 @@ async function nodeRecipe(read: Read, raw: string): Promise<Recipe> {
     // unreadable package.json: fall through to the defaults below
   }
   const deps: Record<string, unknown> = { ...pkg.dependencies, ...pkg.devDependencies };
-  const scripts = Object.entries(pkg.scripts ?? {}).filter(([k]) => /^(test|unit)/.test(k)).map(([, v]) => v);
+  const scripts = Object.entries(pkg.scripts ?? {}).filter(([k]) => /^(test|unit)/.test(k)).sort(([a], [b]) => MAIN_SCRIPTS.indexOf(b) - MAIN_SCRIPTS.indexOf(a)).map(([, v]) => v);
   const runs = (tool: string) => scripts.some((s) => new RegExp(`\\b${tool}\\b`).test(s));
   const base = { install: await nodeInstall(read, pkg), language: "TypeScript", runtime: await nodeRuntime(read, pkg) };
   if (deps["@playwright/test"] && !deps.vitest && !deps.jest) {
@@ -79,7 +83,9 @@ async function nodeRecipe(read: Read, raw: string): Promise<Recipe> {
     return { framework: "playwright", ...base, testDir: dir ? `${dir}/aftershock` : "e2e/aftershock" };
   }
   const framework: Framework = deps.vitest && !(runs("jest") && !runs("vitest")) ? "vitest" : "jest";
-  const config = scripts.filter((s) => s.includes(framework)).map((s) => s.match(/(?:--config|-c)[= ]([\w./-]+)/)?.[1]).find(Boolean);
+  // The main test script decides; others (test:perf, test:build) often test something else. In `a && b`, the part that runs the framework counts.
+  const main = scripts.find((s) => s.includes(framework)) ?? "";
+  const config = main.split(/&&|;/).find((s) => s.includes(framework))?.match(/(?:--config|-c)[= ]([\w./-]+)/)?.[1];
   const other = !deps.vitest && !deps.jest && !runs("jest") ? (OTHER_RUNNERS.find(([d]) => deps[d])?.[1] ?? "a tool Aftershock doesn't recognise") : undefined;
   return { framework, ...base, ...(config ? { testArgs: `--config ${config}` } : {}), ...(other ? { unsupported: other } : {}) };
 }

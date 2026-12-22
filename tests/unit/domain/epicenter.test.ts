@@ -20,9 +20,13 @@ test("when the search reaches the first commit, it says so instead of blaming ol
   expect(r).toEqual({ unavailable: "The test fails on every commit back to the repository's first, so no commit shows where the bug started." });
 });
 
-test("an environment error on an old commit stops the search honestly", async () => {
+test("when the test can't run just before the oldest failure, it says so instead of guessing", async () => {
   const r = await findEpicenter(chain(40), async (sha) => (sha === "c0" || sha === "c1" ? "fail" : "error"), 12);
-  expect("unavailable" in r && r.unavailable).toMatch(/could not run/);
+  expect("unavailable" in r && r.unavailable).toMatch(/already there at c1.*can't run on the commit before/);
+});
+test("very old commits that can't run don't hide a boundary that can", async () => {
+  const r = await findEpicenter(chain(200), async (sha) => { const n = Number(sha.slice(1)); return n <= 20 ? "fail" : n <= 40 ? "pass" : "error"; }, 20);
+  expect(r).toMatchObject({ sha: "c20" });
 });
 
 test("the bug introduced in the newest ancestor is found", async () => {
