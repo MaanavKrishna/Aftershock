@@ -24,7 +24,8 @@ async function world() {
   const check = (repoId: string, prNumber: number, status: "queued" | "running" | "done", createdAt: Date, extra: Partial<typeof s.prChecks.$inferInsert> = {}) =>
     db.insert(s.prChecks).values({ workspaceId: ws.id, repoId, prNumber, title: `PR ${prNumber}`, headSha: `head-${prNumber}`, baseSha: "base", status, verdict: status === "done" ? "safe" : null, createdAt, ...extra }).returning();
   await check(shop.id, 4, "done", ago(120), { headSha: "old-head" });
-  await check(shop.id, 4, "done", ago(10), { changedFiles: ["pay.py"], diff: "+x", filesChanged: 1, commentId: 555 });
+  await check(shop.id, 4, "done", ago(10), { changedFiles: ["pay.py"], diff: "+x", filesChanged: 1, commentId: 555, author: "octocat" });
+  await check(shop.id, 4, "done", ago(5), { mergeGroupRef: "gh-readonly-queue/main/pr-4-abc", headSha: "queue-head" }); // the merge queue's own commit
   await check(shop.id, 5, "done", ago(20)); // closed on GitHub
   await check(shop.id, 6, "done", ago(30));
   await check(shop.id, 6, "running", ago(5)); // already being checked
@@ -51,7 +52,7 @@ describe("retro-check", () => {
     const after = await w.checks();
     expect(after.length).toBe(before + 1);
     const copy = after.find((c) => c.status === "queued")!;
-    expect(copy).toMatchObject({ repoId: w.shop.id, prNumber: 4, headSha: "head-4", baseSha: "base", changedFiles: ["pay.py"], diff: "+x", filesChanged: 1, commentId: 555, checkRunId: 9001, verdict: null });
+    expect(copy).toMatchObject({ repoId: w.shop.id, prNumber: 4, headSha: "head-4", baseSha: "base", changedFiles: ["pay.py"], diff: "+x", filesChanged: 1, commentId: 555, checkRunId: 9001, verdict: null, author: "octocat", mergeGroupRef: null });
     expect(runs).toEqual(["head-4"]);
     expect(started).toEqual([["prCheck", copy.id]]);
   });

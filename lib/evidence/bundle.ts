@@ -39,8 +39,9 @@ export async function buildEvidence(workspaceId: string, number: number) {
     proof: runs.map((r) => ({
       attempt: r.attempt, status: r.status, reason: r.reason, runner: r.runner, model: r.model,
       testPath: r.testPath, testSha256: r.testCode ? sha256(r.testCode) : null,
-      beforeTheFix: { sha: inc.parentSha, ...results(r.beforeResults) },
-      onTheFix: { sha: inc.fixSha, ...results(r.fixResults) },
+      // Null when the attempt predates recorded commits: the incident's current fix may not be the one it ran on.
+      beforeTheFix: { sha: r.parentSha, ...results(r.beforeResults) },
+      onTheFix: { sha: r.fixSha, ...results(r.fixResults) },
       logSha256: r.log ? sha256(r.log) : null, logRetained: Boolean(r.log),
       startedAt: iso(r.createdAt), finishedAt: iso(r.finishedAt),
     })),

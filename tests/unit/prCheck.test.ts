@@ -110,7 +110,8 @@ test("an unexpected failure still finishes the GitHub check", async () => {
 });
 
 test("a failure caused by code missing from the branch is inconclusive with a rebase hint, never Recur", async () => {
-  const { db, check } = await world();
+  const { db, check, w } = await world();
+  await db.update(s.memoryTests).set({ code: "def test_count():\n    assert Cart().item_count() == 1\n" }).where(eq(s.memoryTests.incidentId, w.incident.id));
   const missing: Runner = { kind: "docker", run: async (spec) => ({ installOk: true, results: Array.from({ length: spec.runs }, () => ({ outcome: "failed" as const, durationMs: 3, message: "AttributeError: 'Cart' object has no attribute 'item_count'" })), log: "", cpuMs: 5, wallMs: 9 }) };
   setDeps({ runner: () => missing, drafter: () => ({ draft: async () => { throw new Error("unused"); } }), openBotPr: async () => null });
   await prCheck(check.id);
@@ -119,6 +120,36 @@ test("a failure caused by code missing from the branch is inconclusive with a re
   const [r] = await db.select().from(s.prCheckResults).where(eq(s.prCheckResults.checkId, check.id));
   expect(r.failureExcerpt).toMatch(/not on this branch/i);
   expect(comments[0]).toMatch(/Why: .*rebase/i);
+});
+
+test("a change too large for GitHub to list in full is never green", async () => {
+  const { db, check } = await world();
+  await db.update(s.prChecks).set({ filesTruncated: true }).where(eq(s.prChecks.id, check.id));
+  setDeps({ runner: () => runnerReturning("passed"), drafter: () => ({ draft: async () => { throw new Error("unused"); } }), openBotPr: async () => null });
+  await prCheck(check.id);
+  expect((await db.select().from(s.prChecks).where(eq(s.prChecks.id, check.id)))[0].verdict).toBe("inconclusive");
+  expect(completed).toEqual([{ conclusion: "neutral" }]);
+  expect(comments[0]).toMatch(/too large for GitHub/);
+});
+
+const failingWith = (message: string): Runner => ({ kind: "docker", run: async (spec) => ({ installOk: true, results: Array.from({ length: spec.runs }, () => ({ outcome: "failed" as const, durationMs: 3, message })), log: "", cpuMs: 5, wallMs: 9 }) });
+
+test.each(["AttributeError: 'NoneType' object has no attribute 'total'", "AttributeError: 'dict' object has no attribute 'total'", "NameError: name 'rate' is not defined"])("an application error that only looks like missing code still blocks: %s", async (message) => {
+  const { db, check } = await world();
+  setDeps({ runner: () => failingWith(message), drafter: () => ({ draft: async () => { throw new Error("unused"); } }), openBotPr: async () => null });
+  await prCheck(check.id);
+  expect((await db.select().from(s.prChecks).where(eq(s.prChecks.id, check.id)))[0].verdict).toBe("recur");
+  expect(completed).toEqual([{ conclusion: "failure" }]);
+});
+
+test("failing exactly as it did when it was proven is a recurrence, even when a name is missing", async () => {
+  const { db, check, w } = await world();
+  const message = "AttributeError: 'Cart' object has no attribute 'item_count'";
+  const [run] = await db.insert(s.timeTravelRuns).values({ incidentId: w.incident.id, attempt: 1, status: "proven", beforeResults: [{ outcome: "failed", durationMs: 1, message }] }).returning();
+  await db.update(s.memoryTests).set({ runId: run.id, code: "def test_count():\n    assert Cart().item_count() == 1\n" }).where(eq(s.memoryTests.incidentId, w.incident.id));
+  setDeps({ runner: () => failingWith(message), drafter: () => ({ draft: async () => { throw new Error("unused"); } }), openBotPr: async () => null });
+  await prCheck(check.id);
+  expect((await db.select().from(s.prChecks).where(eq(s.prChecks.id, check.id)))[0].verdict).toBe("recur");
 });
 
 test("a quarantined test is skipped with its reason when enforcement is on, and still runs when it is off", async () => {

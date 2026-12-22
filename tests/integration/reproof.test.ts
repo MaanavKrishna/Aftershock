@@ -9,7 +9,7 @@ import { setDeps } from "@/lib/timetravel/deps";
 import { setStartOverride } from "@/lib/workflows/start";
 import type { RunSpec } from "@/lib/runner/types";
 import { ledgerWorld } from "../support/world";
-import { LEDGER_TEST, dockerAvailable } from "../support/fixtureRepo";
+import { LEDGER_TEST, dockerAvailable, makeRepo } from "../support/fixtureRepo";
 
 afterEach(() => {
   setDeps({});
@@ -65,6 +65,21 @@ describe("re-proof", () => {
     expect(await runReproof(w.mem.id)).toBe("drifted");
     expect(seen).toEqual([]);
     expect((await w.reload()).guardDetail).toMatch(/ledger\.py/);
+  });
+  test("a test once proven only because the fix's new function was missing is marked for re-proof", async () => {
+    const repo = makeRepo({ "requirements.txt": "", "ledger.py": "def pay(x):\n    return 201\n" }, { "ledger.py": "def pay(x):\n    return 201\n\n\ndef is_duplicate(x):\n    return True\n" });
+    const w = await provenWorld("import ledger\n\ndef test_a():\n    assert ledger.is_duplicate(1)\n");
+    const db = await getDb();
+    await db.update(s.repositories).set({ cloneUrl: repo.dir }).where(eq(s.repositories.id, w.repo.id));
+    const failed = { outcome: "failed" as const, durationMs: 1, message: "AttributeError: module 'ledger' has no attribute 'is_duplicate'" };
+    const [run] = await db.insert(s.timeTravelRuns).values({ incidentId: w.incident.id, attempt: 1, parentSha: repo.parent, fixSha: repo.fix, status: "proven", beforeResults: [failed, failed, failed] }).returning();
+    await db.update(s.memoryTests).set({ runId: run.id }).where(eq(s.memoryTests.id, w.mem.id));
+    const seen: RunSpec[] = [];
+    fakeRunner("failed", seen);
+    const { runReproof } = await import("@/lib/workflows/reproof");
+    expect(await runReproof(w.mem.id)).toBe("reprove");
+    expect(seen).toEqual([]);
+    expect((await w.reload()).guardDetail).toContain("is_duplicate");
   });
   test("mixed or broken runs leave the status unchanged", async () => {
     const w = await provenWorld();

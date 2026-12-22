@@ -48,6 +48,19 @@ describe("HTTP API", () => {
     expect(after).toMatchObject({ status: "done", verdict: "recur", runner: "actions" });
   });
 
+  test("a pull request that deletes a memory test can't turn the check green", async () => {
+    const w = await tokenWorld();
+    const [inc] = await w.db.insert(s.incidents).values({ workspaceId: w.ws.id, repoId: w.repo.id, number: 1, title: "Retry charged twice", source: "form", status: "proven", watchedFiles: ["ledger.py"] }).returning();
+    await w.db.insert(s.memoryTests).values({ workspaceId: w.ws.id, incidentId: inc.id, repoId: w.repo.id, path: "tests/aftershock/test_inc_1.py", fn: "test_retry", code: LEDGER_TEST, botPrState: "merged" });
+    const send = async (pr: number, changedFiles: string[]) => {
+      await w.db.insert(s.prChecks).values({ workspaceId: w.ws.id, repoId: w.repo.id, prNumber: pr, title: "refactor", headSha: "abc1234", baseSha: "def5678", changedFiles, status: "running", runner: "actions" });
+      return (await report(new NextRequest("http://x/api/v1/checks/report", { method: "POST", headers: { ...w.auth, "content-type": "application/json" }, body: JSON.stringify({ repository: w.repo.fullName, pr, head: "abc1234", results: [] }) }))).json();
+    };
+    expect((await send(5, ["ledger.py", "tests/aftershock/test_inc_1.py"])).verdict).toBe("inconclusive");
+    expect((await send(6, ["ledger.py"])).verdict).toBe("inconclusive");
+    expect((await send(7, ["README.md"])).verdict).toBe("skipped");
+  });
+
   test("a report about another workspace's repository is refused", async () => {
     const w = await tokenWorld();
     const res = await report(new NextRequest("http://x/api/v1/checks/report", { method: "POST", headers: { ...w.auth, "content-type": "application/json" }, body: JSON.stringify({ repository: "someone/else", pr: 1, head: "abc1234", results: [] }) }));

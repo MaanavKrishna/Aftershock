@@ -7,12 +7,22 @@ import { handleMessage } from "@/lib/mcp/server";
 
 const MAX_BODY = 64 * 1024;
 
+/** Browsers send Origin; coding agents don't. A page on another site must never reach this endpoint (DNS rebinding, CSRF). */
+function foreignOrigin(req: NextRequest): boolean {
+  const origin = req.headers.get("origin");
+  if (!origin) return false;
+  const own = new Set([req.nextUrl.origin, process.env.APP_URL?.replace(/\/$/, "")]);
+  return !own.has(origin);
+}
+
 /** MCP over Streamable HTTP, stateless: each POST is one JSON-RPC message answered with JSON. */
 export async function POST(req: NextRequest) {
+  if (foreignOrigin(req)) return NextResponse.json({ error: "Requests from other websites are not accepted." }, { status: 403 });
   const tooMany = limited(req, "api");
   if (tooMany) return tooMany;
   const auth = await apiAuth(req);
-  if (!auth) return NextResponse.json({ error: "Missing or invalid token. Create one in Settings → API tokens." }, { status: 401, headers: { "www-authenticate": 'Bearer realm="aftershock"' } });
+  // Tokens only: a browser session has full access, which a coding agent should never inherit.
+  if (!auth?.tokenId) return NextResponse.json({ error: "Missing or invalid token. Create one in Settings → API tokens." }, { status: 401, headers: { "www-authenticate": 'Bearer realm="aftershock"' } });
   const ws = await scoped(auth.workspaceId).workspace();
   if (!flagEnabled("mcp", ws?.settings)) return NextResponse.json({ error: "The MCP server is in Labs. Turn it on in Settings → Labs." }, { status: 403 });
   const body = await req.text();

@@ -110,6 +110,9 @@ export const timeTravelRuns = pgTable("time_travel_runs", {
   id: id(),
   incidentId: text("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
   attempt: integer("attempt").notNull(),
+  /** The commits this attempt ran on. Null on attempts made before v0.2.3, which never recorded them. */
+  parentSha: text("parent_sha"),
+  fixSha: text("fix_sha"),
   status: text("status").$type<"running" | "proven" | "rejected" | "unproven">().notNull(),
   reason: text("reason"),
   feedback: text("feedback"),
@@ -160,8 +163,8 @@ export const memoryTests = pgTable("memory_tests", {
   strength: jsonb("strength").$type<import("@/lib/domain/mutation").Strength>(),
 }, (t) => [index("memory_tests_workspace").on(t.workspaceId), index("memory_tests_repo").on(t.repoId), index("memory_tests_incident").on(t.incidentId)]);
 
-/** guarding: fails with the fix undone. weak: passes anyway. drifted: the fix can no longer be undone on the current code. */
-export type GuardStatus = "guarding" | "weak" | "drifted";
+/** guarding: fails with the fix undone. weak: passes anyway. drifted: the fix can no longer be undone on the current code. reprove: the proof relied on code the fix added. */
+export type GuardStatus = "guarding" | "weak" | "drifted" | "reprove";
 
 export type CheckVerdict = "recur" | "safe" | "inconclusive" | "skipped";
 
@@ -185,6 +188,8 @@ export const prChecks = pgTable("pr_checks", {
   filesChanged: integer("files_changed").notNull().default(0),
   changedFiles: jsonb("changed_files").$type<string[]>().notNull().default([]),
   diff: text("diff").notNull().default(""),
+  /** GitHub stopped listing changed files at its limit, so tests may be missing from this check. */
+  filesTruncated: boolean("files_truncated").notNull().default(false),
   status: text("status").$type<"queued" | "running" | "done">().notNull(),
   verdict: text("verdict").$type<CheckVerdict>(),
   runner: text("runner"),

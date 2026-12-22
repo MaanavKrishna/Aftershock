@@ -69,7 +69,9 @@ async function prepare(incidentId: string): Promise<{ ok: true; ctx: TravelConte
   const [repo] = inc.repoId ? await db.select().from(s.repositories).where(eq(s.repositories.id, inc.repoId)) : [];
   const key = incidentKey(ws.incidentPrefix, inc.number);
   const fail = async (reason: string) => {
-    await db.update(s.incidents).set({ status: "awaiting_fix", statusReason: reason, updatedAt: new Date() }).where(eq(s.incidents.id, inc.id));
+    // A retry that can't start takes nothing away: tests already proven keep the incident proven.
+    const [proven] = await db.select({ id: s.memoryTests.id }).from(s.memoryTests).where(eq(s.memoryTests.incidentId, inc.id)).limit(1);
+    await db.update(s.incidents).set({ status: proven ? "proven" : "awaiting_fix", statusReason: proven ? null : reason, updatedAt: new Date() }).where(eq(s.incidents.id, inc.id));
     await (await import("@/lib/notify/outbox")).recordActivity({ workspaceId: inc.workspaceId, incidentId: inc.id, title: `${key} cannot time travel yet`, detail: reason, tone: "neutral" });
     return { ok: false as const };
   };
@@ -139,7 +141,7 @@ async function startAttempt(ctx: TravelContext, attempt: number): Promise<string
     { name: `fix diff ${ctx.fixSha.slice(0, 7)}`, note: `${ctx.changedFiles.length} file${ctx.changedFiles.length === 1 ? "" : "s"}` },
     ...ctx.context.map((c) => ({ name: c.name, note: c.note })),
   ];
-  const [run] = await db.insert(s.timeTravelRuns).values({ incidentId: ctx.incidentId, attempt, status: "running", steps, inputs }).returning();
+  const [run] = await db.insert(s.timeTravelRuns).values({ incidentId: ctx.incidentId, attempt, parentSha: ctx.parentSha, fixSha: ctx.fixSha, status: "running", steps, inputs }).returning();
   return run.id;
 }
 
@@ -282,10 +284,10 @@ async function markUnproven(ctx: TravelContext, reason: string, additional = fal
   const { getDb } = await import("@/lib/db/client");
   const s = await import("@/lib/db/schema");
   const db = await getDb();
-  if (additional && ctx.existingTests.length) {
-    // The incident stays proven by the tests it already has.
+  if (ctx.existingTests.length) {
+    // The incident stays proven by the tests it already has, whether this was a retry or an additional test.
     await db.update(s.incidents).set({ status: "proven", statusReason: null, updatedAt: new Date() }).where(eq(s.incidents.id, ctx.incidentId));
-    await (await import("@/lib/notify/outbox")).recordActivity({ workspaceId: ctx.workspaceId, incidentId: ctx.incidentId, title: `Additional test for ${ctx.key} not proven`, detail: reason, tone: "neutral" });
+    await (await import("@/lib/notify/outbox")).recordActivity({ workspaceId: ctx.workspaceId, incidentId: ctx.incidentId, title: `${additional ? "Additional" : "New"} test for ${ctx.key} not proven`, detail: reason, tone: "neutral" });
     return;
   }
   await db.update(s.incidents).set({ status: "unproven", statusReason: reason, updatedAt: new Date() }).where(eq(s.incidents.id, ctx.incidentId));
@@ -343,7 +345,8 @@ async function travel(incidentId: string, opts: TravelOptions): Promise<{ status
       continue;
     }
     const before = await runOn(runId, ctx, "before", draft);
-    const quick = decideAdmission(before.results, before.results.map(() => ({ outcome: "passed" as const, durationMs: 0 })), RUNS_PER_COMMIT);
+    const proof = { framework: ctx.framework, testCode: draft.code, diff: ctx.diff, changedFiles: ctx.changedFiles, incident: `${ctx.incident.title}\n${ctx.incident.trigger}\n${ctx.incident.observed}` };
+    const quick = decideAdmission(before.results, before.results.map(() => ({ outcome: "passed" as const, durationMs: 0 })), RUNS_PER_COMMIT, proof);
     if (quick.status !== "proven") {
       await finishAttempt(runId, quick.status, quick.reason, quick.feedback, before.log);
       lastReason = quick.reason;
@@ -353,7 +356,7 @@ async function travel(incidentId: string, opts: TravelOptions): Promise<{ status
       continue;
     }
     const fix = await runOn(runId, ctx, "fix", draft);
-    const decision = decideAdmission(before.results, fix.results, RUNS_PER_COMMIT);
+    const decision = decideAdmission(before.results, fix.results, RUNS_PER_COMMIT, proof);
     await finishAttempt(runId, decision.status, decision.reason, decision.feedback, `${before.log}\n\n${fix.log}`);
     if (decision.status === "proven") {
       const memoryTestId = await admit(runId, ctx, draft, additional);

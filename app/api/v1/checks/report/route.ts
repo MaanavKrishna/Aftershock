@@ -31,17 +31,23 @@ export async function POST(req: NextRequest) {
   const [w] = await db.select().from(s.workspaces).where(eq(s.workspaces.id, ws));
   let [check] = await db.select().from(s.prChecks).where(and(eq(s.prChecks.repoId, repo.id), eq(s.prChecks.prNumber, d.pr))).orderBy(desc(s.prChecks.createdAt)).limit(1);
   if (!check || check.status === "done" || !check.headSha.startsWith(d.head.slice(0, 7))) {
-    [check] = await db.insert(s.prChecks).values({ workspaceId: ws, repoId: repo.id, prNumber: d.pr, title: check?.title ?? `PR #${d.pr}`, headSha: d.head, baseSha: check?.baseSha ?? "", changedFiles: check?.changedFiles ?? [], status: "running", runner: "actions", checkRunId: check?.checkRunId ?? null, commentId: check?.commentId ?? null }).returning();
+    [check] = await db.insert(s.prChecks).values({ workspaceId: ws, repoId: repo.id, prNumber: d.pr, title: check?.title ?? `PR #${d.pr}`, headSha: d.head, baseSha: check?.baseSha ?? "", changedFiles: check?.changedFiles ?? [], filesChanged: check?.filesChanged ?? 0, filesTruncated: check?.filesTruncated ?? false, diff: check?.diff ?? "", author: check?.author ?? null, authorIsBot: check?.authorIsBot ?? false, status: "running", runner: "actions", checkRunId: check?.checkRunId ?? null, commentId: check?.commentId ?? null }).returning();
   }
   const tests = await db.select({ t: s.memoryTests, i: s.incidents }).from(s.memoryTests).innerJoin(s.incidents, eq(s.incidents.id, s.memoryTests.incidentId)).where(eq(s.memoryTests.repoId, repo.id));
   const byPath = new Map(tests.map((x) => [x.t.path, x]));
-  const results = d.results.flatMap((r) => {
-    const x = byPath.get(r.path);
-    if (!x) return [];
+  const entry = (x: (typeof tests)[number], runs: (typeof d.results)[number]["runs"]) => {
     const touched = check.changedFiles.find((f) => x.i.watchedFiles.includes(f));
-    return [{ selected: { memoryTestId: x.t.id, incidentId: x.i.id, key: incidentKey(w.incidentPrefix, x.i.number), title: x.i.title, path: x.t.path, code: x.t.code, selectedBy: "files" as const, why: touched ? `Touches ${touched}` : "Run on your GitHub Actions runner", workdir: x.t.workdir, framework: x.t.framework, install: x.t.installCmd }, runs: r.runs }];
-  });
+    return { selected: { memoryTestId: x.t.id, incidentId: x.i.id, key: incidentKey(w.incidentPrefix, x.i.number), title: x.i.title, path: x.t.path, code: x.t.code, selectedBy: "files" as const, why: touched ? `Touches ${touched}` : "Run on your GitHub Actions runner", workdir: x.t.workdir, framework: x.t.framework, install: x.t.installCmd }, runs };
+  };
+  const results = d.results.flatMap((r) => (byPath.has(r.path) ? [entry(byPath.get(r.path)!, r.runs)] : []));
   const reported = new Set(results.map((r) => r.selected.memoryTestId));
+  // The runner only sees test files on the branch, so deleting one would make it silently disappear from the check.
+  const changed = new Set(check.changedFiles);
+  const missing = tests.filter((x) => !reported.has(x.t.id) && (changed.has(x.t.path) || (x.t.botPrState === "merged" && x.i.watchedFiles.some((f) => changed.has(f)))));
+  for (const x of missing) {
+    reported.add(x.t.id);
+    results.push(entry(x, [{ outcome: "error", durationMs: 0, message: changed.has(x.t.path) ? `This pull request removes or renames ${x.t.path}, so the incident it guards was not checked.` : `${x.t.path} should have run for this change, but the runner did not report it.` }]));
+  }
   const skips = tests.filter((x) => !reported.has(x.t.id)).map((x) => ({ incidentId: x.i.id, reason: "Not part of this run" }));
   await finalizeCheck(check.id, results, skips, "actions", 0);
   const [after] = await db.select().from(s.prChecks).where(eq(s.prChecks.id, check.id));

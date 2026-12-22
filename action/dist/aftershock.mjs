@@ -43,7 +43,6 @@ var pytest = {
   testName: (code) => code.match(/def (test_\w+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/^(test_\w+|\w+_test)\.py$/.test(p.split("/").pop()) ? null : "pytest drafts must be test_*.py files"),
   draftHint: (dir) => `${dir}/test_<name>.py`,
-  missingCode: /collection failure|ImportError|ModuleNotFoundError|NameError|has no attribute/i,
   defaultTestDir: "tests/aftershock",
   lockfiles: ["requirements.txt", "requirements-dev.txt", "pyproject.toml", "poetry.lock", "uv.lock", "Pipfile.lock", "setup.py", "setup.cfg"]
 };
@@ -62,7 +61,6 @@ var js = (id) => ({
   testName: (code) => code.match(/\b(?:test|it)\(\s*["'`]([^"'`]+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/\.(test|spec)\.[cm]?[jt]sx?$/.test(p) ? null : `${id} drafts must be *.test.ts or *.test.js files`),
   draftHint: (dir) => `${dir}/<name>.test.ts`,
-  missingCode: /failed to load|Cannot find module|is not a function|is not exported|does not provide an export|is not defined/i,
   defaultTestDir: "tests/aftershock",
   lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", ".npmrc"]
 });
@@ -86,7 +84,6 @@ var go = {
   testName: (code) => code.match(/func\s+(TestAftershock\w*)/)?.[1],
   checkDraftPath: (p) => /(^|\/)aftershock_\w+_test\.go$/.test(p) ? null : "Go drafts must be aftershock_<name>_test.go files next to the package they test",
   draftHint: () => "<the package directory of the changed file>/aftershock_<name>_test.go, in the same package, with a test function named TestAftershock<Name>(t *testing.T)",
-  missingCode: /undefined: |no required module provides package|cannot find package|build failed|setup failed/i,
   lockfiles: ["go.mod", "go.sum"]
 };
 var JAVA_INSTALL = "command -v java >/dev/null 2>&1 || (sudo apt-get update -qq >/dev/null && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openjdk-21-jdk-headless maven >/dev/null)";
@@ -127,7 +124,6 @@ var junit = {
   testName: (code) => code.match(/class\s+(\w+)/)?.[1],
   checkDraftPath: (p) => /(^|\/)src\/test\/(java|kotlin)\/(.+\/)?Aftershock\w*Test\.(java|kt)$/.test(p) ? null : "Java and Kotlin drafts must be src/test/java/<package>/Aftershock<Name>Test.java (or .kt under src/test/kotlin)",
   draftHint: () => "src/test/java/<the package of the changed class, as folders>/Aftershock<Name>Test.java (Kotlin: src/test/kotlin/\u2026/Aftershock<Name>Test.kt), in the same package, using JUnit 5 @Test",
-  missingCode: /cannot find symbol|package \S+ does not exist|Unresolved reference|NoSuchMethodError|NoClassDefFoundError/i,
   lockfiles: ["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradle/libs.versions.toml", "gradle/wrapper/gradle-wrapper.properties"]
 };
 var RSPEC_TO_JUNIT = `require "json"
@@ -171,7 +167,6 @@ var rspec = {
   testName: (code) => code.match(/\bit\s*\(?\s*["']([^"']+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/_spec\.rb$/.test(p) ? null : "RSpec drafts must be *_spec.rb files"),
   draftHint: (dir) => `${dir}/<name>_spec.rb`,
-  missingCode: /uninitialized constant|cannot load such file|undefined method|NameError|LoadError/i,
   lockfiles: ["Gemfile", "Gemfile.lock", ".ruby-version"]
 };
 var PW_ENV = 'export PLAYWRIGHT_BROWSERS_PATH="$PWD/.aftershock-pw"';
@@ -194,7 +189,6 @@ var playwright = {
   testName: (code) => code.match(/\btest\(\s*["'`]([^"'`]+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/\.spec\.[jt]s$/.test(p) ? null : "Playwright drafts must be *.spec.ts files"),
   draftHint: (dir) => `${dir}/<name>.spec.ts (import { test, expect } from "@playwright/test"; use page and baseURL)`,
-  missingCode: /Cannot find module|is not a function|is not exported/i,
   lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", ".npmrc", "playwright.config.ts", "playwright.config.js"]
 };
 var DEFS = { pytest, vitest: js("vitest"), jest: js("jest"), go, junit, rspec, playwright };
@@ -204,7 +198,6 @@ function frameworkDef(id) {
 function isFramework(x) {
   return typeof x === "string" && FRAMEWORK_IDS.includes(x);
 }
-var MISSING_CODE = new RegExp(Object.values(DEFS).map((d) => d.missingCode.source).join("|"), "i");
 async function detectFramework(read) {
   const pkg = await read("package.json");
   if (pkg) {
@@ -316,7 +309,12 @@ function parseJUnit(xml, durationMs) {
   }
   for (const c of cases) {
     const err = c.match(/<error\b[^>]*>/);
-    if (err) return { outcome: "error", durationMs, message: attr(err[0], "message") ?? "Test errored before running" };
+    if (err) {
+      const message = attr(err[0], "message") ?? "Test errored before running";
+      const lines = message === "collection failure" ? unescape(c.match(/<error\b[^>]*>([\s\S]*?)<\/error>/)?.[1] ?? "").split("\n").map((l) => l.trim()).filter(Boolean) : [];
+      const why = lines.filter((l) => /^E\s/.test(l)).at(-1)?.replace(/^E\s+/, "") ?? lines.at(-1);
+      return { outcome: "error", durationMs, message: why ? `${message}: ${why.slice(0, 300)}` : message };
+    }
     if (/<skipped\b/.test(c)) return { outcome: "error", durationMs, message: "The test was skipped" };
   }
   for (const c of cases) {
@@ -485,11 +483,110 @@ ${r.out.slice(-3e3)}`);
   }
 };
 
+// lib/domain/missing.ts
+var js2 = {
+  names: [
+    /does not provide an export named ['"]([\w$]+)['"]/,
+    /['"]([\w$]+)['"] is not exported/,
+    /Cannot find (?:module|package) ['"]([^'"]+)['"]/,
+    /Failed to (?:load|resolve import)\s+(?:url\s+)?['"]?([^\s'"]+)/i,
+    /(?:^|[\s(.,])([\w$]+)\)? is not a (?:function|constructor)/,
+    /(?:^|\s)([\w$]+) is not defined/
+  ],
+  load: /failed to load/i
+};
+var PATTERNS = {
+  pytest: {
+    names: [
+      /No module named ['"]([\w.]+)['"]/,
+      /cannot import name ['"](\w+)['"]/,
+      /name ['"](\w+)['"] is not defined/,
+      /^(?![\s\S]*'NoneType' object has no attribute)[\s\S]*has no attribute ['"](\w+)['"]/
+    ],
+    load: /collection failure|failed to load/i
+  },
+  vitest: js2,
+  jest: js2,
+  playwright: js2,
+  go: { names: [/undefined: ([\w.]+)/, /no required module provides package (\S+?);?(?:\s|$)/, /cannot find package "([^"]+)"/], load: /build failed|setup failed|failed to load/i },
+  junit: { names: [/symbol:\s+\w+\s+(\w+)/, /package (\S+) does not exist/, /Unresolved reference:?\s+'?(\w+)/, /NoClassDefFoundError:\s+(\S+)/], load: /cannot find symbol|NoSuchMethodError|failed to load/i },
+  rspec: { names: [/uninitialized constant ([\w:]+)/, /cannot load such file -- (\S+)/, /undefined (?:local variable or )?method [`'](\w+[?!]?)'(?! for nil)/], load: /failed to load/i }
+};
+function missingName(framework, message) {
+  if (!message) return null;
+  for (const re of PATTERNS[framework].names) {
+    const m = message.match(re);
+    if (m) return m[1];
+  }
+  return null;
+}
+var escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var word = (name) => new RegExp(`(?<![\\w$])${escape(name)}(?![\\w$])`);
+var isModule = (name) => /[./]/.test(name);
+var lastPart = (name) => name.replace(/\.[cm]?[jt]sx?$/, "").split(/[./:]+/).filter(Boolean).at(-1) ?? name;
+function identifiersOf(code) {
+  return code.split("\n").map((line) => {
+    if (/^\s*(import|from|export)\b|\brequire(_relative)?\b|\bimport\(/.test(line)) return line;
+    return line.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""').replace(/(^|\s)(#|\/\/).*$/, "$1");
+  }).join("\n");
+}
+function testUses(testCode, name) {
+  const code = identifiersOf(testCode);
+  return word(name).test(code) || isModule(name) && word(lastPart(name)).test(code);
+}
+function absentCode(r, ctx) {
+  if (r.outcome === "passed") return false;
+  const name = missingName(ctx.framework, r.message);
+  if (r.outcome === "error") return name !== null || PATTERNS[ctx.framework].load.test(r.message ?? "");
+  return name !== null && testUses(ctx.testCode, name);
+}
+function addedByFix(name, diff, changedFiles) {
+  if (isModule(name)) {
+    const target = lastPart(name);
+    const file = changedFiles.find((f) => lastPart(f.split("/").pop().replace(/\.[^.]+$/, "")) === target || f.split("/").at(-2) === target);
+    if (!file) return false;
+    const section = diff.split(/^(?=--- )/m).find((s) => s.includes(file)) ?? "";
+    return /^--- \/dev\/null/m.test(section) || /^@@ -0,0 /m.test(section);
+  }
+  const re = word(name);
+  let added = false;
+  for (const line of diff.split("\n")) {
+    if (/^(\+\+\+|---|@@|diff |index )/.test(line) || !re.test(line)) continue;
+    if (line.startsWith("+")) added = true;
+    else return false;
+  }
+  return added;
+}
+
 // lib/domain/admission.ts
 var count = (runs, outcome) => runs.filter((r) => r.outcome === outcome).length;
-function decideAdmission(before, fix, runsRequired = 3) {
+function failsOnNewCode(before, ctx) {
+  for (const r of before) {
+    const name = missingName(ctx.framework, r.message);
+    if (!name || r.outcome === "passed" || !testUses(ctx.testCode, name)) continue;
+    if (missingName(ctx.framework, ctx.incident) === name) continue;
+    if (addedByFix(name, ctx.diff, ctx.changedFiles)) return name;
+  }
+  return null;
+}
+function decideAdmission(before, fix, runsRequired = 3, ctx) {
   if (before.length < runsRequired || fix.length < runsRequired) {
     return { status: "unproven", reason: `Needed ${runsRequired} runs on each commit; got ${before.length} before and ${fix.length} on the fix.` };
+  }
+  const added = ctx ? failsOnNewCode(before, ctx) : null;
+  if (added) {
+    return {
+      status: "rejected",
+      reason: `The draft failed before the fix only because it uses \u201C${added}\u201D, which the fix added. That shows the code is new, not that the incident happened.`,
+      feedback: `The previous draft used \u201C${added}\u201D, which does not exist before the fix, so it failed for the wrong reason. Reproduce the incident through code that already existed on the commit before the fix.`
+    };
+  }
+  if (ctx && before.some((r) => r.outcome === "error" && absentCode(r, ctx)) && !count(before, "passed")) {
+    return {
+      status: "unproven",
+      reason: `The draft could not load before the fix: ${before.find((r) => r.outcome === "error").message}`,
+      feedback: "The previous draft could not even load on the commit before the fix. Import only modules and names that already existed there."
+    };
   }
   if (count(before, "error") || count(fix, "error")) {
     const failing = before.concat(fix).find((r) => r.outcome === "error");

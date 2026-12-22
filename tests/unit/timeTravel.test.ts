@@ -3,7 +3,11 @@ import { timeTravel } from "@/lib/workflows/timeTravel";
 import { setDeps, type Drafter } from "@/lib/timetravel/deps";
 import type { Runner, RunSpec } from "@/lib/runner/types";
 import type { RunResult } from "@/lib/domain/verdict";
+import { eq } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import * as s from "@/lib/db/schema";
 import { ledgerWorld } from "../support/world";
+import { makeRepo } from "../support/fixtureRepo";
 
 const r = (o: RunResult["outcome"], message?: string): RunResult => ({ outcome: o, durationMs: 5, message });
 
@@ -46,6 +50,7 @@ describe("time travel", () => {
     expect(bot).toEqual(["tests/aftershock/test_inc_1.py"]);
     const runs = await w.runs();
     expect(runs.map((x) => x.status)).toEqual(["proven"]);
+    expect(runs[0]).toMatchObject({ parentSha: w.git.parent, fixSha: w.git.fix });
     expect(runs[0].beforeResults.map((x) => x.outcome)).toEqual(["failed", "failed", "failed"]);
   });
 
@@ -106,6 +111,36 @@ describe("time travel", () => {
     expect(runs[0].reason).toMatch(/environment/i);
     expect(drafter.inputs).toHaveLength(1);
     expect((await w.reload()).status).toBe("unproven");
+  });
+
+  test("a draft that fails only because the fix's new function is missing is never proven; the next draft is told why", async () => {
+    const w = await ledgerWorld();
+    const db = await getDb();
+    const repo = makeRepo({ "requirements.txt": "", "ledger.py": "def pay(x):\n    return 201\n" }, { "ledger.py": "def pay(x):\n    return 201\n\n\ndef is_duplicate(x):\n    return True\n" });
+    await db.update(s.repositories).set({ cloneUrl: repo.dir }).where(eq(s.repositories.id, w.repo.id));
+    await db.update(s.incidents).set({ fixSha: repo.fix }).where(eq(s.incidents.id, w.incident.id));
+    const drafter = fakeDrafter(["import ledger\n\ndef test_a():\n    assert ledger.is_duplicate(1)\n"]);
+    setDeps({ runner: () => fakeRunner((x) => (x.sha === repo.parent ? "failed" : "passed"), "AttributeError: module 'ledger' has no attribute 'is_duplicate'"), drafter: () => drafter, openBotPr: async () => null });
+    await timeTravel(w.incident.id, {});
+    expect((await w.runs()).map((x) => x.status)).toEqual(["rejected", "rejected", "rejected"]);
+    expect(drafter.inputs[1].feedback).toContain("is_duplicate");
+    expect((await w.reload()).status).toBe("unproven");
+  });
+
+  test("a retry that fails, or can't start, leaves a proven incident proven with its test", async () => {
+    const w = await ledgerWorld();
+    const db = await getDb();
+    const prove = (o: (x: RunSpec) => RunResult["outcome"]) => setDeps({ runner: () => fakeRunner(o), drafter: () => fakeDrafter(["GOOD"]), openBotPr: async () => null });
+    prove((x) => (x.sha === w.git.parent ? "failed" : "passed"));
+    await timeTravel(w.incident.id, {});
+    prove(() => "passed");
+    await timeTravel(w.incident.id, {});
+    expect((await w.runs()).at(-1)?.status).toBe("rejected");
+    expect((await w.reload()).status).toBe("proven");
+    await db.update(s.incidents).set({ fixSha: "deadbeefdeadbeef" }).where(eq(s.incidents.id, w.incident.id));
+    await timeTravel(w.incident.id, {});
+    expect((await w.reload()).status).toBe("proven");
+    expect(await w.memory()).toHaveLength(1);
   });
 
   test("invalid model output is recorded and the next draft is tried", async () => {

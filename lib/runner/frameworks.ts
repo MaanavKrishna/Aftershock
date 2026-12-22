@@ -32,8 +32,6 @@ export type FrameworkDef = {
   checkDraftPath(path: string, testDir: string): string | null;
   /** A short instruction for the model on naming and location. */
   draftHint(testDir: string): string;
-  /** Errors meaning "the code under test does not exist at this commit". */
-  missingCode: RegExp;
   /** Files whose contents decide the installed dependencies (the install cache key). */
   lockfiles: string[];
   /** Labs flag a workspace needs before this framework is used. */
@@ -66,7 +64,6 @@ const pytest: FrameworkDef = {
   testName: (code) => code.match(/def (test_\w+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/^(test_\w+|\w+_test)\.py$/.test(p.split("/").pop()!) ? null : "pytest drafts must be test_*.py files"),
   draftHint: (dir) => `${dir}/test_<name>.py`,
-  missingCode: /collection failure|ImportError|ModuleNotFoundError|NameError|has no attribute/i,
   defaultTestDir: "tests/aftershock",
   lockfiles: ["requirements.txt", "requirements-dev.txt", "pyproject.toml", "poetry.lock", "uv.lock", "Pipfile.lock", "setup.py", "setup.cfg"],
 };
@@ -92,7 +89,6 @@ const js = (id: "vitest" | "jest"): FrameworkDef => ({
   testName: (code) => code.match(/\b(?:test|it)\(\s*["'`]([^"'`]+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/\.(test|spec)\.[cm]?[jt]sx?$/.test(p) ? null : `${id} drafts must be *.test.ts or *.test.js files`),
   draftHint: (dir) => `${dir}/<name>.test.ts`,
-  missingCode: /failed to load|Cannot find module|is not a function|is not exported|does not provide an export|is not defined/i,
   defaultTestDir: "tests/aftershock",
   lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", ".npmrc"],
 });
@@ -121,7 +117,6 @@ const go: FrameworkDef = {
   testName: (code) => code.match(/func\s+(TestAftershock\w*)/)?.[1],
   checkDraftPath: (p) => (/(^|\/)aftershock_\w+_test\.go$/.test(p) ? null : "Go drafts must be aftershock_<name>_test.go files next to the package they test"),
   draftHint: () => "<the package directory of the changed file>/aftershock_<name>_test.go, in the same package, with a test function named TestAftershock<Name>(t *testing.T)",
-  missingCode: /undefined: |no required module provides package|cannot find package|build failed|setup failed/i,
   lockfiles: ["go.mod", "go.sum"],
 };
 
@@ -168,7 +163,6 @@ const junit: FrameworkDef = {
   testName: (code) => code.match(/class\s+(\w+)/)?.[1],
   checkDraftPath: (p) => (/(^|\/)src\/test\/(java|kotlin)\/(.+\/)?Aftershock\w*Test\.(java|kt)$/.test(p) ? null : "Java and Kotlin drafts must be src/test/java/<package>/Aftershock<Name>Test.java (or .kt under src/test/kotlin)"),
   draftHint: () => "src/test/java/<the package of the changed class, as folders>/Aftershock<Name>Test.java (Kotlin: src/test/kotlin/…/Aftershock<Name>Test.kt), in the same package, using JUnit 5 @Test",
-  missingCode: /cannot find symbol|package \S+ does not exist|Unresolved reference|NoSuchMethodError|NoClassDefFoundError/i,
   lockfiles: ["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradle/libs.versions.toml", "gradle/wrapper/gradle-wrapper.properties"],
 };
 
@@ -216,7 +210,6 @@ const rspec: FrameworkDef = {
   testName: (code) => code.match(/\bit\s*\(?\s*["']([^"']+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/_spec\.rb$/.test(p) ? null : "RSpec drafts must be *_spec.rb files"),
   draftHint: (dir) => `${dir}/<name>_spec.rb`,
-  missingCode: /uninitialized constant|cannot load such file|undefined method|NameError|LoadError/i,
   lockfiles: ["Gemfile", "Gemfile.lock", ".ruby-version"],
 };
 
@@ -242,7 +235,6 @@ const playwright: FrameworkDef = {
   testName: (code) => code.match(/\btest\(\s*["'`]([^"'`]+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/\.spec\.[jt]s$/.test(p) ? null : "Playwright drafts must be *.spec.ts files"),
   draftHint: (dir) => `${dir}/<name>.spec.ts (import { test, expect } from "@playwright/test"; use page and baseURL)`,
-  missingCode: /Cannot find module|is not a function|is not exported/i,
   lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", ".npmrc", "playwright.config.ts", "playwright.config.js"],
 };
 
@@ -255,8 +247,6 @@ export function frameworkDef(id: Framework): FrameworkDef {
 export function isFramework(x: unknown): x is Framework {
   return typeof x === "string" && (FRAMEWORK_IDS as readonly string[]).includes(x);
 }
-
-export const MISSING_CODE = new RegExp(Object.values(DEFS).map((d) => d.missingCode.source).join("|"), "i");
 
 /** Picks the framework and install command from the repository's manifests. */
 export async function detectFramework(read: Read): Promise<{ framework: Framework; install: string; language: string; testDir?: string }> {

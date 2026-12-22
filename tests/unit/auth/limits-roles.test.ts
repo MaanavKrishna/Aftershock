@@ -34,3 +34,13 @@ test("webhook limits follow the sender's address, so changing the Authorization 
   for (let i = 0; i < 320; i++) if (limited(req(i), "webhook")) blocked++;
   expect(blocked).toBeGreaterThan(0);
 });
+
+test("API requests with made-up tokens are blocked per address, whatever token they send", async () => {
+  const { limited, recordBadToken } = await import("@/lib/http/rateLimit");
+  const { NextRequest } = await import("next/server");
+  const req = (i: number, ip = "203.0.113.78") => new NextRequest("http://x/api/v1/incidents", { headers: { authorization: `Bearer as_live_guess-number-${i}`, "x-forwarded-for": ip } });
+  let refused = 0;
+  for (let i = 0; i < 80; i++) limited(req(i), "api") ? refused++ : recordBadToken(req(i));
+  expect(refused).toBe(20);
+  expect(limited(req(1, "203.0.113.79"), "api")).toBeNull();
+});

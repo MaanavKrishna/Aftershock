@@ -61,8 +61,18 @@ export function limitedWorkspace(key: string): NextResponse | null {
   return tooMany(perWorkspace(key));
 }
 
+/** API requests with an unknown token are counted per address, so inventing a new token never buys a new allowance. */
+const badTokens = createLimiter({ limit: 60, windowMs: 60_000 });
+export function recordBadToken(req: NextRequest): void {
+  badTokens(`tok:${ipOf(req)}`);
+}
+
 /** Returns a 429 response when the caller is over its limit, otherwise null. */
 export function limited(req: NextRequest, kind: "webhook" | "api"): NextResponse | null {
+  if (kind === "api" && req.headers.get("authorization")) {
+    const blocked = tooMany(badTokens.peek(`tok:${ipOf(req)}`));
+    if (blocked) return blocked;
+  }
   const r = (kind === "webhook" ? webhooks : api)(`${kind}:${req.nextUrl.pathname.split("/").slice(0, 4).join("/")}:${clientKey(req, kind)}`);
   return r.ok ? null : NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { "retry-after": String(r.retryAfterSeconds) } });
 }

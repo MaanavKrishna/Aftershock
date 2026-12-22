@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { FRAMEWORK_IDS, frameworkDef, isFramework, detectFramework, MISSING_CODE } from "@/lib/runner/frameworks";
+import { FRAMEWORK_IDS, frameworkDef, isFramework, detectFramework } from "@/lib/runner/frameworks";
 
 const reader = (files: Record<string, string>) => async (p: string) => files[p] ?? null;
 
@@ -43,12 +43,6 @@ test("draft paths follow each framework's layout", () => {
   expect(frameworkDef("vitest").definesTest("const x = 1")).toBe(false);
 });
 
-test("missing-code errors cover every language", () => {
-  expect(MISSING_CODE.test("ModuleNotFoundError: No module named 'x'")).toBe(true);
-  expect(MISSING_CODE.test("Cannot find module './cart'")).toBe(true);
-  expect(MISSING_CODE.test("assert 1 == 2")).toBe(false);
-});
-
 test("Playwright: flagged, junit output, drafts are .spec.ts files", () => {
   const d = frameworkDef("playwright");
   expect(d.flag).toBe("langPlaywright");
@@ -57,7 +51,6 @@ test("Playwright: flagged, junit output, drafts are .spec.ts files", () => {
   expect(d.checkDraftPath("e2e/aftershock/inc_3.spec.ts", "e2e/aftershock")).toBeNull();
   expect(d.checkDraftPath("e2e/aftershock/inc_3.test.py", "e2e/aftershock")).toMatch(/spec\.ts/);
   expect(d.definesTest('test("cart totals", async ({ page }) => {})')).toBe(true);
-  expect(d.missingCode.test("net::ERR_CONNECTION_REFUSED")).toBe(false);
 });
 
 test("Playwright is detected when it is the only JavaScript test runner, with drafts under its testDir", async () => {

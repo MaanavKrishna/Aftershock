@@ -5,7 +5,7 @@ export const COMMENT_MARKER = "<!-- aftershock:check -->";
 export type CommentResult = { key: string; title: string; testPath: string; verdict: CheckVerdict; passed: number; runs: number; failure?: string };
 
 /** One comment per pull request, rewritten in place on every push. */
-export function renderComment(c: { verdict: CheckVerdict; results: CommentResult[]; skipped: number; url: string; runner?: string; risk?: import("@/lib/domain/risk").Risk | null }): string {
+export function renderComment(c: { verdict: CheckVerdict; results: CommentResult[]; skipped: number; url: string; runner?: string; risk?: import("@/lib/domain/risk").Risk | null; truncated?: boolean }): string {
   const recur = c.results.filter((r) => r.verdict === "recur");
   const lines = [COMMENT_MARKER];
   if (c.verdict === "recur") {
@@ -27,6 +27,7 @@ export function renderComment(c: { verdict: CheckVerdict; results: CommentResult
   for (const r of recur) if (r.failure) lines.push("", "```", r.failure.slice(0, 1500), "```");
   if (c.verdict === "inconclusive") {
     const reasons = [...new Set(c.results.filter((r) => r.verdict === "inconclusive" && r.failure).map((r) => r.failure!.slice(0, 300)))];
+    if (c.truncated) reasons.unshift("This change is too large for GitHub to list all its files, so a relevant test may not have run. Split it, or run `aftershock check` on the branch.");
     for (const why of reasons.slice(0, 3)) lines.push("", `Why: ${why}`);
   }
   lines.push("", `${c.results.length} relevant · ${c.skipped} skipped${c.runner ? ` · ran in ${c.runner}` : ""} · [Open the trace](${c.url})`);

@@ -16,7 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ number: s
 
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : "—");
 const when = (d: string | null) => (d ? new Date(d).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "—");
-const KINDS: Record<string, VerdictKind> = { proven: "proven", rejected: "rejected", unproven: "unproven", running: "running", recur: "recur", safe: "safe", inconclusive: "inconclusive", skipped: "skipped", healthy: "healthy", flaky: "flaky", failing: "failing", guarding: "healthy", weak: "weak", drifted: "drifted", awaiting_fix: "awaiting", traveling: "running" };
+const KINDS: Record<string, VerdictKind> = { proven: "proven", rejected: "rejected", unproven: "unproven", running: "running", recur: "recur", safe: "safe", inconclusive: "inconclusive", skipped: "skipped", healthy: "healthy", flaky: "flaky", failing: "failing", guarding: "healthy", weak: "weak", drifted: "drifted", reprove: "weak", awaiting_fix: "awaiting", traveling: "running" };
 const V = ({ v }: { v: string }) => (KINDS[v] ? <Verdict kind={KINDS[v]} size="sm" /> : <span>{v}</span>);
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
@@ -86,9 +86,9 @@ export default async function Evidence({ params }: { params: Promise<{ number: s
                       <span className="flex flex-col gap-1.5">
                         <V v={p.status} />
                         <span className="font-mono text-caption text-fg-2">
-                          before {short(p.beforeTheFix.sha)}: {p.beforeTheFix.outcomes.join(" ") || "—"}
+                          before {p.beforeTheFix.sha ? short(p.beforeTheFix.sha) : "(commit not recorded)"}: {p.beforeTheFix.outcomes.join(" ") || "—"}
                           <br />
-                          on the fix {short(p.onTheFix.sha)}: {p.onTheFix.outcomes.join(" ") || "—"}
+                          on the fix {p.onTheFix.sha ? short(p.onTheFix.sha) : "(commit not recorded)"}: {p.onTheFix.outcomes.join(" ") || "—"}
                           <br />
                           test sha256 {p.testSha256?.slice(0, 12) ?? "—"} · {p.runner} · {when(p.finishedAt)}
                         </span>
@@ -113,7 +113,7 @@ export default async function Evidence({ params }: { params: Promise<{ number: s
                       </span>
                     }
                   />
-                  <Row k="Still guarding" v={m.guardStatus ? `${m.guardStatus} at ${short(m.guardSha)} · ${when(m.guardCheckedAt)}` : "Not re-proved"} />
+                  <Row k="Still guarding" v={m.guardStatus ? `${m.guardStatus === "reprove" ? "needs re-proof" : m.guardStatus} at ${short(m.guardSha)} · ${when(m.guardCheckedAt)}` : "Not re-proved"} />
                 </dl>
               </Card>
             ))}

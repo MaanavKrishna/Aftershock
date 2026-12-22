@@ -22,7 +22,7 @@ import type { Scoped } from "@/lib/db/queries/scope";
 
 export const metadata: Metadata = { title: "Memory" };
 
-const GUARD: Record<string, [VerdictKind, string]> = { guarding: ["healthy", "Still guarding"], weak: ["weak", "Weak"], drifted: ["drifted", "Drifted"] };
+const GUARD: Record<string, [VerdictKind, string]> = { guarding: ["healthy", "Still guarding"], weak: ["weak", "Weak"], drifted: ["drifted", "Drifted"], reprove: ["weak", "Needs re-proof"] };
 const HEALTH: Record<string, [VerdictKind, string]> = { healthy: ["healthy", "Healthy"], flaky: ["flaky", "Flaky"], failing: ["failing", "Failing on main"] };
 
 function Strength({ score }: { score: number }) {

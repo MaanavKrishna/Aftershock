@@ -1,4 +1,5 @@
 import type { RunResult } from "./verdict";
+import { absentCode, addedByFix, missingName, testUses, type TestContext } from "./missing";
 
 export type AdmissionDecision = {
   status: "proven" | "rejected" | "unproven";
@@ -8,13 +9,46 @@ export type AdmissionDecision = {
 
 const count = (runs: RunResult[], outcome: RunResult["outcome"]) => runs.filter((r) => r.outcome === outcome).length;
 
+/** What the fix changed and what the incident says, so a failure can be told apart from code that wasn't written yet. */
+export type ProofContext = TestContext & { diff: string; changedFiles: string[]; incident?: string };
+
+/**
+ * A test that fails before the fix only because it uses something the fix added proves nothing about the
+ * bug: any test of new code would do the same. Returns that name, or null when the failure is real.
+ * An incident that itself reports the missing name is a real failure.
+ */
+export function failsOnNewCode(before: RunResult[], ctx: ProofContext): string | null {
+  for (const r of before) {
+    const name = missingName(ctx.framework, r.message);
+    if (!name || r.outcome === "passed" || !testUses(ctx.testCode, name)) continue;
+    if (missingName(ctx.framework, ctx.incident) === name) continue;
+    if (addedByFix(name, ctx.diff, ctx.changedFiles)) return name;
+  }
+  return null;
+}
+
 /**
  * The admission rule: the draft must fail on every run before the fix and pass on every run on the fix.
- * Environment errors never count as a reproduction.
+ * Environment errors never count as a reproduction, and neither does code the fix had not added yet.
  */
-export function decideAdmission(before: RunResult[], fix: RunResult[], runsRequired = 3): AdmissionDecision {
+export function decideAdmission(before: RunResult[], fix: RunResult[], runsRequired = 3, ctx?: ProofContext): AdmissionDecision {
   if (before.length < runsRequired || fix.length < runsRequired) {
     return { status: "unproven", reason: `Needed ${runsRequired} runs on each commit; got ${before.length} before and ${fix.length} on the fix.` };
+  }
+  const added = ctx ? failsOnNewCode(before, ctx) : null;
+  if (added) {
+    return {
+      status: "rejected",
+      reason: `The draft failed before the fix only because it uses “${added}”, which the fix added. That shows the code is new, not that the incident happened.`,
+      feedback: `The previous draft used “${added}”, which does not exist before the fix, so it failed for the wrong reason. Reproduce the incident through code that already existed on the commit before the fix.`,
+    };
+  }
+  if (ctx && before.some((r) => r.outcome === "error" && absentCode(r, ctx)) && !count(before, "passed")) {
+    return {
+      status: "unproven",
+      reason: `The draft could not load before the fix: ${before.find((r) => r.outcome === "error")!.message}`,
+      feedback: "The previous draft could not even load on the commit before the fix. Import only modules and names that already existed there.",
+    };
   }
   if (count(before, "error") || count(fix, "error")) {
     const failing = before.concat(fix).find((r) => r.outcome === "error");

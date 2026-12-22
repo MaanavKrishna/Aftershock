@@ -16,6 +16,7 @@ beforeEach(() => {
     detectFramework: async () => ({ framework: "pytest", install: "pip install -r requirements.txt", language: "Python" }),
     closingCommit: async () => ({ sha: "aa86f56aa86f56aa86f56aa86f56aa86f56aa86f" }),
     prFiles: async () => ({ files: ["app/services/payment_service.py"], diff: "-guard" }),
+    repoDetails: async () => ({ isPrivate: false, defaultBranch: "master" }),
     createCheckRun: async () => 555,
     compareFiles: async () => ({ files: ["app/services/payment_service.py"], diff: "-guard" }),
   });
@@ -36,7 +37,14 @@ describe("GitHub webhooks", () => {
     const org = login();
     const { ws, repo } = await installed(org);
     expect(ws.installationId).toBe(inst);
-    expect(repo).toMatchObject({ fullName: `${org}/ecommerce-api`, framework: "pytest", cloneUrl: `https://github.com/${org}/ecommerce-api.git`, isPrivate: false });
+    expect(repo).toMatchObject({ fullName: `${org}/ecommerce-api`, framework: "pytest", cloneUrl: `https://github.com/${org}/ecommerce-api.git`, isPrivate: false, defaultBranch: "master" });
+  });
+
+  test("a renamed default branch is followed from the next delivery", async () => {
+    const org = login();
+    const { db, repo } = await installed(org);
+    await handleGithubEvent("push", { installation: { id: inst }, repository: { full_name: `${org}/ecommerce-api`, default_branch: "trunk" } });
+    expect((await db.select().from(s.repositories).where(eq(s.repositories.id, repo.id)))[0].defaultBranch).toBe("trunk");
   });
 
   test("a closed issue labelled incident is imported with its fix and starts time travel", async () => {

@@ -1,7 +1,4 @@
 import type { RunResult } from "@/lib/domain/verdict";
-import { MISSING_CODE } from "./frameworks";
-
-export { MISSING_CODE };
 
 const unescape = (s: string) =>
   s
@@ -27,7 +24,13 @@ export function parseJUnit(xml: string, durationMs: number): RunResult {
   }
   for (const c of cases) {
     const err = c.match(/<error\b[^>]*>/);
-    if (err) return { outcome: "error", durationMs, message: attr(err[0], "message") ?? "Test errored before running" };
+    if (err) {
+      const message = attr(err[0], "message") ?? "Test errored before running";
+      // pytest only says "collection failure" here; the reason (a missing import, a syntax error) is in the body.
+      const lines = message === "collection failure" ? unescape(c.match(/<error\b[^>]*>([\s\S]*?)<\/error>/)?.[1] ?? "").split("\n").map((l) => l.trim()).filter(Boolean) : [];
+      const why = lines.filter((l) => /^E\s/.test(l)).at(-1)?.replace(/^E\s+/, "") ?? lines.at(-1);
+      return { outcome: "error", durationMs, message: why ? `${message}: ${why.slice(0, 300)}` : message };
+    }
     if (/<skipped\b/.test(c)) return { outcome: "error", durationMs, message: "The test was skipped" };
   }
   for (const c of cases) {
@@ -38,10 +41,4 @@ export function parseJUnit(xml: string, durationMs: number): RunResult {
     }
   }
   return { outcome: "passed", durationMs };
-}
-
-
-/** A result that means the code under test is missing at this commit (it cannot be imported or named), not a broken environment. */
-export function codeAbsent(r: RunResult): boolean {
-  return (r.outcome === "error" || r.outcome === "failed") && MISSING_CODE.test(r.message ?? "");
 }

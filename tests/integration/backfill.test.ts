@@ -1,4 +1,4 @@
-import { test, expect, afterEach, beforeEach } from "vitest";
+import { test, expect, afterEach, beforeEach, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
@@ -37,6 +37,20 @@ test("backfill imports closed incident issues once and starts time travel for th
   expect(started.sort()).toEqual(withFix);
   expect(incs.find((i) => i.sourceRef === "billing-worker#91")?.statusReason).toMatch(/without a linked fix/);
   expect(await backfill(w.ws.id, 10)).toEqual({ imported: 0, travelling: 0 });
+});
+
+test("an import interrupted half-way still starts every incident with a fix", async () => {
+  const w = await world();
+  const { importIssueAsIncident } = await import("@/lib/incidents/create");
+  const issues = await import("@/lib/github/issues");
+  const { scoped } = await import("@/lib/db/queries/scope");
+  const list = await issues.listImportableIssues(scoped(w.ws.id));
+  const spy = vi.spyOn(issues, "listImportableIssues").mockResolvedValue(list); // the listing step's saved result
+  await importIssueAsIncident(w.ws.id, "INC", list[0]); // created just before the crash
+  const { backfill } = await import("@/lib/workflows/backfill");
+  expect(await backfill(w.ws.id, 10)).toEqual({ imported: 3, travelling: 2 });
+  expect(await w.incidents()).toHaveLength(3);
+  spy.mockRestore();
 });
 
 test("backfill respects the limit", async () => {

@@ -33,8 +33,8 @@ describe.skipIf(!dockerAvailable())("languages, proven in Docker", () => {
     const repo = mavenRepo();
     const missing = JAVA_TEST.replace("Cart.total(1500, 2500)", "Cart.totalAfterCoupons(1500, 2500)");
     const r = await new DockerRunner().run({ repoUrl: repo.dir, framework: "junit", install: "true", sha: repo.fix, runs: 1, timeoutMs: 300_000, testPath: "src/test/java/shop/AftershockNegativeTotalTest.java", testCode: missing });
-    const { codeAbsent } = await import("@/lib/runner/junit");
-    expect(codeAbsent(r.results[0]), JSON.stringify(r.results)).toBe(true);
+    const { absentCode } = await import("@/lib/domain/missing");
+    expect(absentCode(r.results[0], { framework: "junit", testCode: missing }), JSON.stringify(r.results)).toBe(true);
   }, 900_000);
 
   test("Ruby (RSpec): the drafted spec fails before the fix and passes on it", async () => {
@@ -46,8 +46,8 @@ describe.skipIf(!dockerAvailable())("languages, proven in Docker", () => {
   test("Ruby: a spec for a class that does not exist yet reads as missing code", async () => {
     const repo = rubyRepo();
     const r = await new DockerRunner().run({ repoUrl: repo.dir, framework: "rspec", install: "bundle install", sha: repo.fix, runs: 1, timeoutMs: 300_000, testPath: "spec/aftershock/missing_spec.rb", testCode: RUBY_SPEC.replace("Cart.total", "Checkout.total").replace("RSpec.describe Cart", "RSpec.describe Checkout") });
-    const { codeAbsent } = await import("@/lib/runner/junit");
-    expect(codeAbsent(r.results[0]), JSON.stringify(r.results)).toBe(true);
+    const { absentCode } = await import("@/lib/domain/missing");
+    expect(absentCode(r.results[0], { framework: "rspec", testCode: RUBY_SPEC }), JSON.stringify(r.results)).toBe(true);
   }, 900_000);
 
   test("monorepo: a Go package in a subfolder is installed and proven inside that folder", async () => {

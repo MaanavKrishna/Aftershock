@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
 import { GithubSource } from "@/lib/git/github";
-import { NotReproducible } from "@/lib/git/types";
+import { HistoryUnavailable, NotReproducible } from "@/lib/git/types";
 
 type Route = [RegExp, number, unknown];
 function fakeFetch(routes: Route[]) {
@@ -52,11 +52,30 @@ test("listFiles lists blobs in the tree", async () => {
 test("firstParentChain follows first parents only, newest first", async () => {
   const list = [commit("c3", ["c2", "side"], "three"), commit("side", ["c1"], "side"), commit("c2", ["c1"], "two"), commit("c1", [], "one")];
   const { f } = fakeFetch([[/commits\?sha=c3&per_page=100/, 200, list]]);
-  expect(await new GithubSource("o/r", undefined, f).firstParentChain("c3", 10)).toEqual([
+  expect(await new GithubSource("o/r", undefined, f).firstParentChain("c3", 10)).toEqual({ reachedRoot: true, commits: [
     { sha: "c3", subject: "three" },
     { sha: "c2", subject: "two" },
     { sha: "c1", subject: "one" },
+  ] });
+});
+
+test("a parent outside the page is fetched, so a cut-off list never looks like the start of history", async () => {
+  const { f, calls } = fakeFetch([
+    [/commits\?sha=c3&/, 200, [commit("c3", ["c2"], "three"), commit("side", ["x"], "side")]],
+    [/commits\?sha=c2&/, 200, [commit("c2", ["c1"], "two")]],
   ]);
+  const h = await new GithubSource("o/r", undefined, f).firstParentChain("c3", 10);
+  expect(h).toEqual({ commits: [{ sha: "c3", subject: "three" }, { sha: "c2", subject: "two" }], reachedRoot: false });
+  expect(calls).toHaveLength(3);
+});
+
+test.each([403, 429, 502])("a %i from GitHub is an error, never “missing”", async (status) => {
+  const { f } = fakeFetch([[/./, status, {}]]);
+  const src = new GithubSource("o/r", undefined, f);
+  await expect(src.revParse("main")).rejects.toThrow(HistoryUnavailable);
+  await expect(src.readFileAt("abc", "a.py")).rejects.toThrow(HistoryUnavailable);
+  await expect(src.resolveFix("abc")).rejects.not.toThrow(NotReproducible);
+  await expect(src.listFiles("abc")).rejects.toThrow(HistoryUnavailable);
 });
 
 test("sourceFor uses the GitHub API for github.com repositories and git for local paths", async () => {

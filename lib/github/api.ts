@@ -2,17 +2,21 @@ import { octokitFor } from "./app";
 
 export type Detected = { framework: import("@/lib/runner/frameworks").Framework; install: string; language: string; testDir?: string };
 
+/** Changed files as paths (a rename counts under both names). `truncated`: GitHub stopped listing at its limit. */
+export type ChangedFiles = { files: string[]; diff: string; count?: number; truncated?: boolean };
+export type RepoDetails = { isPrivate: boolean; defaultBranch: string };
+
 export type GithubApi = {
   detectFramework(workspaceId: string, fullName: string): Promise<Detected>;
   closingCommit(workspaceId: string, fullName: string, issue: number): Promise<{ sha?: string; pr?: number }>;
-  prFiles(workspaceId: string, fullName: string, pr: number): Promise<{ files: string[]; diff: string }>;
+  prFiles(workspaceId: string, fullName: string, pr: number): Promise<ChangedFiles>;
   /** Files changed between two commits (merge queue: base → merge group head). */
-  compareFiles(workspaceId: string, fullName: string, base: string, head: string): Promise<{ files: string[]; diff: string }>;
+  compareFiles(workspaceId: string, fullName: string, base: string, head: string): Promise<ChangedFiles>;
   createCheckRun(workspaceId: string, fullName: string, headSha: string): Promise<number | null>;
   completeCheckRun(workspaceId: string, fullName: string, id: number | null, conclusion: "success" | "failure" | "neutral", summary: string, url: string): Promise<void>;
   upsertComment(workspaceId: string, fullName: string, pr: number, body: string, existing: number | null): Promise<number | null>;
-  /** True when GitHub says the repository is private, null when it can't be read. */
-  repoVisibility(workspaceId: string, fullName: string): Promise<boolean | null>;
+  /** Visibility and default branch, or null when the repository can't be read. */
+  repoDetails(workspaceId: string, fullName: string): Promise<RepoDetails | null>;
   /** Open PR numbers, or null when GitHub is not connected (callers fall back to recent checks). */
   openPullRequests(workspaceId: string, fullName: string): Promise<number[] | null>;
 };
@@ -30,6 +34,31 @@ const split = (fullName: string) => {
   const [owner, repo] = fullName.split("/");
   return { owner, repo };
 };
+
+type RawFile = { filename: string; previous_filename?: string; patch?: string };
+export function changedFiles(raw: RawFile[], truncated: boolean): ChangedFiles {
+  return {
+    files: [...new Set(raw.flatMap((f) => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename])))],
+    diff: raw.map((f) => `--- ${f.filename}\n${f.patch ?? ""}`).join("\n").slice(0, 60_000),
+    count: raw.length,
+    truncated,
+  };
+}
+
+/** GitHub lists at most 3,000 files for a pull request and 300 for a comparison. */
+export const PR_FILES_CAP = 3000;
+export const COMPARE_FILES_CAP = 300;
+
+/** Every page of a pull request's files, up to GitHub's own limit. */
+export async function allPrFiles(page: (n: number) => Promise<RawFile[]>): Promise<ChangedFiles> {
+  const raw: RawFile[] = [];
+  for (let n = 1; n <= PR_FILES_CAP / 100; n++) {
+    const batch = await page(n);
+    raw.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return changedFiles(raw, raw.length >= PR_FILES_CAP);
+}
 
 const real: GithubApi = {
   async detectFramework(workspaceId, fullName) {
@@ -64,22 +93,21 @@ const real: GithubApi = {
   async prFiles(workspaceId, fullName, pr) {
     const ok = await octokitFor(workspaceId);
     if (!ok) return { files: [], diff: "" };
-    const { data } = await ok.request("GET /repos/{owner}/{repo}/pulls/{pull_number}/files", { ...split(fullName), pull_number: pr, per_page: 100 });
-    return { files: data.map((f) => f.filename), diff: data.map((f) => `--- ${f.filename}\n${f.patch ?? ""}`).join("\n").slice(0, 60_000) };
+    return allPrFiles(async (page) => (await ok.request("GET /repos/{owner}/{repo}/pulls/{pull_number}/files", { ...split(fullName), pull_number: pr, per_page: 100, page })).data);
   },
   async compareFiles(workspaceId, fullName, base, head) {
     const ok = await octokitFor(workspaceId);
     if (!ok) return { files: [], diff: "" };
     const { data } = await ok.request("GET /repos/{owner}/{repo}/compare/{basehead}", { ...split(fullName), basehead: `${base}...${head}`, per_page: 100 });
     const files = data.files ?? [];
-    return { files: files.map((f) => f.filename), diff: files.map((f) => `--- ${f.filename}\n${f.patch ?? ""}`).join("\n").slice(0, 60_000) };
+    return changedFiles(files, files.length >= COMPARE_FILES_CAP);
   },
-  async repoVisibility(workspaceId, fullName) {
+  async repoDetails(workspaceId, fullName) {
     const ok = await octokitFor(workspaceId);
     if (!ok) return null;
     try {
       const { data } = await ok.request("GET /repos/{owner}/{repo}", split(fullName));
-      return Boolean(data.private);
+      return { isPrivate: Boolean(data.private), defaultBranch: data.default_branch };
     } catch {
       return null;
     }
@@ -118,7 +146,7 @@ const noop: GithubApi = {
   closingCommit: async () => ({}),
   prFiles: async () => ({ files: [], diff: "" }),
   compareFiles: async () => ({ files: [], diff: "" }),
-  repoVisibility: async () => null,
+  repoDetails: async () => null,
   createCheckRun: async () => null,
   completeCheckRun: async () => undefined,
   upsertComment: async () => null,

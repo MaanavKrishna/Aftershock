@@ -82,4 +82,20 @@ describe("MCP server", () => {
     expect((await rpc(w.token, "tools/call", { name: "check_change", arguments: { files: "ledger.py" } })).body.error.code).toBe(-32602);
     expect((await rpc(w.token, "tools/call", { name: "drop_tables", arguments: {} })).body.error.code).toBe(-32602);
   });
+  test("a browser session or another website can't use the endpoint", async () => {
+    const w = await mcpWorld("write");
+    const { POST } = await import("@/app/api/mcp/route");
+    const { signSession, SESSION_COOKIE } = await import("@/lib/auth/token");
+    const { startSession } = await import("@/lib/auth/sessions");
+    const { apiAuth } = await import("@/lib/auth/api");
+    const [u] = await w.db.insert(s.users).values({ githubId: String(Math.floor(Math.random() * 1e9)), login: `m-${crypto.randomUUID().slice(0, 6)}` }).returning();
+    await w.db.insert(s.memberships).values({ userId: u.id, workspaceId: w.ws.id, role: "owner" });
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" });
+    const cookie = `${SESSION_COOKIE}=${await signSession(await startSession(u.id, w.ws.id, "test"))}`;
+    expect((await apiAuth(new NextRequest("http://x/api/v1/incidents", { headers: { cookie } })))?.scope).toBe("write"); // a real, working session
+    expect((await POST(new NextRequest("http://x/api/mcp", { method: "POST", headers: { cookie }, body }))).status).toBe(401);
+    const from = (origin: string) => POST(new NextRequest("http://x/api/mcp", { method: "POST", headers: { origin, authorization: `Bearer ${w.token}` }, body }));
+    expect((await from("https://evil.example")).status).toBe(403);
+    expect((await from("http://x")).status).toBe(200);
+  });
 });
