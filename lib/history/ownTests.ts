@@ -16,7 +16,12 @@ function pythonBlocks(code: string): TestBlock[] {
     if (!m) continue;
     const indent = m[1].length;
     let start = i;
-    while (start > 0 && /^\s*(@|[)\]}]|["'(\[{\d].*,\s*$)/.test(lines[start - 1])) start--;
+    // Up through its decorators, whose arguments (rows of a parametrised test) are indented deeper or close a bracket.
+    for (let k = i - 1; k >= 0; k--) {
+      const at = lines[k].search(/\S/);
+      if (at === indent && lines[k][at] === "@") start = k;
+      else if (at >= 0 && at <= indent && !(at === indent && /[)\]}#]/.test(lines[k][at]))) break;
+    }
     let end = i + 1;
     while (end < lines.length && (lines[end].trim() === "" || lines[end].search(/\S/) > indent || /^\s*\)/.test(lines[end]))) end++;
     const group: string[] = [];
@@ -32,10 +37,15 @@ function pythonBlocks(code: string): TestBlock[] {
   return out;
 }
 
+const TOKEN = /\/\*[\s\S]*?\*\/|\/\/.*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|(?<=[=(,:[!&|?{};\n]\s*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n])+\/|[([{]|[)\]}]/g;
+
+/** The same code with comments blanked out, so that commented-out tests aren't read as real ones. Positions stay the same. */
+const withoutComments = (code: string) => code.replace(TOKEN, (t) => (/^\/[/*]/.test(t) ? t.replace(/[^\n]/g, " ") : t));
+
 /** Index just past the bracket that closes the one at `open`, skipping strings, templates and comments. */
 function closing(code: string, open: number): number {
   let depth = 0;
-  const token = /\/\*[\s\S]*?\*\/|\/\/.*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|(?<=[=(,:[!&|?{};\n]\s*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n])+\/|[([{]|[)\]}]/g;
+  const token = new RegExp(TOKEN);
   token.lastIndex = open;
   for (let m = token.exec(code); m; m = token.exec(code)) {
     if (/^[([{]$/.test(m[0])) depth++;
@@ -44,7 +54,8 @@ function closing(code: string, open: number): number {
   return code.length;
 }
 
-function jsBlocks(code: string): TestBlock[] {
+function jsBlocks(source: string): TestBlock[] {
+  const code = withoutComments(source);
   const calls = [...code.matchAll(/(?:^|[^\w.$])((test|it|describe|suite|context)(?:\.\w+)*)/g)].flatMap((m) => {
     const from = m.index! + m[0].length - m[1].length;
     let at = from + m[1].length;
@@ -53,7 +64,7 @@ function jsBlocks(code: string): TestBlock[] {
     const title = code.slice(at).match(/^\s*\(\s*(["'`])((?:\\.|(?!\1)[\s\S])*)\1/);
     return title ? [{ from, to: closing(code, code.indexOf("(", at)), name: title[2], test: /^(test|it)$/.test(m[2]) }] : [];
   });
-  return calls.filter((c) => c.test).map((c) => ({ group: calls.filter((g) => !g.test && g.from < c.from && g.to >= c.to).map((g) => g.name), name: c.name, body: code.slice(c.from, c.to).trim() }));
+  return calls.filter((c) => c.test).map((c) => ({ group: calls.filter((g) => !g.test && g.from < c.from && g.to >= c.to).map((g) => g.name), name: c.name, body: source.slice(c.from, c.to).trim() }));
 }
 
 export type OwnTests = { file: string; tests: Pick<TestBlock, "group" | "name">[]; wholeFile: boolean }[];
@@ -70,8 +81,12 @@ export function ownTests(files: { path: string; parent: string | null; fix: stri
   });
 }
 
-/** Titles may hold placeholders that a report fills in, so only the part before the first one is compared. */
-const fixedPart = (title: string) => title.split(/\$\{|%[sdifjo#%]|\$\w/)[0].trim();
+/** Titles may hold placeholders that a report fills in. Null when there are none, or too little else to go by. */
+function filledIn(title: string): RegExp | null {
+  const parts = title.split(/\$\{[^}]*\}|%[sdifjo#%]|\$[\w.]+/);
+  if (parts.length < 2 || parts.join("").replace(/\W/g, "").length < 4) return null;
+  return new RegExp(parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*?"));
+}
 
 /** Whether a reported test (`file`, `name`) is one that arrived with the fix. */
 export function isOwn(own: OwnTests, t: { file: string; name: string }): boolean {
@@ -80,10 +95,11 @@ export function isOwn(own: OwnTests, t: { file: string; name: string }): boolean
     if (o.wholeFile) return true;
     // Reported names carry groups ("Cart > total") and parameters ("test_total[0]").
     return o.tests.some(({ group, name }) => {
-      if (!group.every((g) => t.name.includes(fixedPart(g)))) return false;
-      const fixed = fixedPart(name);
+      const says = (title: string) => t.name.includes(title) || (filledIn(title)?.test(t.name) ?? false);
+      // A group that is all placeholder can't be compared.
+      if (!group.every((g) => says(g) || /^\W*(\$\{[^}]*\}|%[sdifjo#%]|\$[\w.]+)\W*$/.test(g))) return false;
       const last = t.name.split(" > ").at(-1)!;
-      return last === name || last.startsWith(`${name}[`) || (fixed !== name && fixed.length > 3 && t.name.includes(fixed)) || t.name.endsWith(` ${name}`);
+      return last === name || last.startsWith(`${name}[`) || (filledIn(name)?.test(t.name) ?? false) || t.name.endsWith(` ${name}`);
     });
   });
 }

@@ -65,3 +65,24 @@ describe("the tests that came with a fix", () => {
     expect(isOwn(own, { file: "t.py", name: "t.TestB > test_x" })).toBe(true);
   });
 });
+
+describe("tests that arrived with a fix, in shapes real projects use", () => {
+  const own = (path: string, parent: string, fix: string) => ownTests([{ path, parent, fix }], path.endsWith(".py") ? "pytest" : "vitest");
+  test("a commented-out block isn't read as one that never closes", () => {
+    const old = '// describe("old - 1", () => {\n//   test("x", () => {})\n// })\n';
+    const o = own("a.test.js", old, `${old}test("handles null", () => {})\n`);
+    expect(o[0].tests).toEqual([{ group: [], name: "handles null" }]);
+    expect(isOwn(o, { file: "a.test.js", name: "handles null" })).toBe(true);
+  });
+  test("titles and groups that begin with a placeholder", () => {
+    const o = own("a.test.js", "", 'describe(`base - ${name}`, () => {\n  describe(`${kind}`, () => {\n    test(`${title}: keeps the base`, () => {})\n  })\n})\n');
+    o[0].wholeFile = false;
+    expect(isOwn(o, { file: "a.test.js", name: "base - frozen=true > maps > push, sort: keeps the base" })).toBe(true);
+    expect(isOwn(o, { file: "a.test.js", name: "base - frozen=true > maps > push, sort: drops the base" })).toBe(false);
+    expect(isOwn(o, { file: "a.test.js", name: "other - frozen=true > maps > push: keeps the base" })).toBe(false);
+  });
+  test("a row added to a parametrised Python test", () => {
+    const code = (row: string) => `X = 1\n\n\n@pytest.mark.parametrize(\n    "v",\n    (\n        1,\n${row}        True,\n        # last\n        b"x",\n    ),\n)\ndef test_default(v):\n    assert v\n\n\ndef test_other():\n    pass\n`;
+    expect(own("tests/test_a.py", code(""), code('        "O\'Brien",\n'))[0]).toMatchObject({ tests: [{ name: "test_default" }], wholeFile: false });
+  });
+});
