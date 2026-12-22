@@ -63,7 +63,7 @@ const pytest: FrameworkDef = {
   command: (t, j) => `. .venv/bin/activate && python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   inPlaceCommand: (t, j) => `python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   suite: (j, { files = [], args = "" }) => {
-    const run = (extra: string) => `python -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} ${extra} ${args} ${files.map(q).join(" ")}`;
+    const run = (extra: string) => `python -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} --continue-on-collection-errors ${extra} ${args} --maxfail=0 ${files.map(q).join(" ")}`;
     // Exit 4 is a usage error: usually addopts for a plugin that isn't installed (coverage), so try without them.
     return `. .venv/bin/activate && (${run("")}; s=$?; [ $s -ne 4 ] || ${run("-o addopts=")})`;
   },
@@ -96,8 +96,8 @@ const js = (id: "vitest" | "jest"): FrameworkDef => ({
   suite: (j, { files = [], related = [], args = "" }) => {
     const paths = (related.length ? related : files).map(q).join(" ");
     return id === "vitest"
-      ? `npx vitest ${related.length ? "related --run" : "run"} --reporter=junit --outputFile=${q(j)} --coverage.enabled=false ${args} ${paths}`
-      : `JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true npx jest --ci --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
+      ? `npx vitest ${related.length ? "related --run" : "run"} --reporter=junit --outputFile=${q(j)} --coverage.enabled=false --bail=0 ${args} ${paths}`
+      : `JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true npx jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
   },
   isTestFile: (p) => /(^|[./])(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),

@@ -17,6 +17,9 @@ const js: Patterns = {
     /Failed to (?:load url|resolve import)\s+['"]?([^\s'"]+)/i,
     /(?:^|[\s(.,])([\w$]+)\)? is not a (?:function|constructor)/,
     /(?:^|\s)([\w$]+) is not defined/,
+    // Replacing something on a module that doesn't have it yet (vi.spyOn, jest.spyOn).
+    /(?:Cannot spy (?:on )?the|The property) ["'`]?([\w$]+)["'`]? (?:property because it is not a function; undefined|is not defined on the)/,
+    /Property [`'"]?([\w$]+)[`'"]? does not exist in the provided object/,
   ],
   load: /failed to load/i,
 };
@@ -28,6 +31,7 @@ const PATTERNS: Record<Framework, Patterns> = {
       /cannot import name ['"](\w+)['"]/,
       /name ['"](\w+)['"] is not defined/,
       /^(?![\s\S]*'NoneType' object has no attribute)[\s\S]*has no attribute ['"](\w+)['"]/,
+      /does not have the attribute ['"](\w+)['"]/, // unittest.mock.patch
     ],
     load: /collection failure|failed to load/i,
   },
@@ -66,12 +70,12 @@ const word = (name: string) => new RegExp(`(?<![\\w$])${escape(name)}(?![\\w$])`
 const isModule = (name: string) => /[./]/.test(name);
 const lastPart = (name: string) => name.replace(/\.[cm]?[jt]sx?$/, "").split(/[./:]+/).filter(Boolean).at(-1) ?? name;
 
-/** Code without comments; strings go too, except in import lines, where they name modules. */
+/** Code without comments; strings go too, except where they name code: in imports and when a test replaces something. */
 function identifiersOf(code: string): string {
   return code
     .split("\n")
     .map((line) => {
-      if (/^\s*(import|from|export)\b|\brequire(_relative)?\b|\bimport\(/.test(line)) return line;
+      if (/^\s*(import|from|export)\b|\brequire(_relative)?\b|\bimport\(|\b(patch|spyOn|setattr)\b/.test(line)) return line;
       return line.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""').replace(/(^|\s)(#|\/\/).*$/, "$1");
     })
     .join("\n");
@@ -97,7 +101,7 @@ export function absentCode(r: RunResult, ctx: TestContext): boolean {
 /** The file has no old side in its own section of the diff. */
 function isNewFile(file: string, diff: string): boolean {
   const sections = diff.split(/^diff --git /m).length > 1 ? diff.split(/^(?=diff --git )/m) : diff.split(/^(?=--- )/m);
-  const section = sections.find((s) => s.split("\n").some((l) => l === `+++ b/${file}` || l === `+++ ${file}`)) ?? "";
+  const section = sections.find((s) => s.split("\n").some((l) => [`+++ b/${file}`, `+++ ${file}`].includes(l.trimEnd()))) ?? "";
   return /^--- \/dev\/null/m.test(section) || /^@@ -0,0 /m.test(section);
 }
 
@@ -118,6 +122,29 @@ export function changedArguments(message: string | undefined, testCode: string, 
   const changed = [...names("+")].filter((n) => before.has(n));
   const fn = named ? changed.find((n) => n === named.split(".").at(-1)) : changed.find((n) => testUses(testCode, n) || n === "initialize");
   return fn ? `${fn}() with its new arguments` : null;
+}
+
+/** An error about how many or which arguments a call has, in any framework or type checker. */
+export const ARITY = /unexpected keyword argument|positional arguments?\b.* given|missing \d+ required|wrong number of arguments|unknown keyword|missing keyword|(?:too many|not enough|too few) arguments|Too many positional|Missing positional|Expected \d+(?:-\d+)? arguments?, but got|does not exist in type|Missing named argument/i;
+
+/**
+ * Whether a fix changed what some function accepts, including a parameter added on a line of its own.
+ * Undoing such a fix breaks every later call that uses the new form, which says nothing about the bug.
+ */
+export function changesSignature(diff: string): boolean {
+  const signatures = (sign: string) => {
+    const out = new Map<string, string>();
+    for (const line of diff.split("\n")) {
+      if (!line.startsWith(sign) || line.startsWith(sign.repeat(3))) continue;
+      const code = line.slice(1);
+      const m = code.match(/^\s*(?:export\s+|default\s+|public\s+|private\s+|protected\s+|static\s+|async\s+)*(?:def|func|function|fun)\*?\s+(?:\([^)]*\)\s*|self\.)?([\w$?!]+)(.*)$/) ?? code.match(/^\s*(?:export\s+)?(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?(\(.*=>.*)$/) ?? code.match(/^\s*(?:(?:public|private|protected|static|async)\s+)*(?!if\b|for\b|while\b|switch\b|catch\b|return\b)([\w$]+)(\(.*\)\s*(?::[^{]*)?\{)\s*$/);
+      if (m) out.set(m[1], m[2].replace(/\s+/g, "").replace(/=>.*$/, ""));
+    }
+    return out;
+  };
+  const [before, after] = [signatures("-"), signatures("+")];
+  if ([...after].some(([name, args]) => before.has(name) && before.get(name) !== args)) return true;
+  return diff.split("\n").some((l) => /^[+-]\s*\*{0,2}[A-Za-z_$][\w$]*\??\s*(?::\s*[^=]+)?(?:=\s*[^=]+)?,\s*$/.test(l) || /^[+-]\s*[A-Za-z_$][\w$]*\??\s*:\s*[\w$<>[\]|. "']+(?:=\s*[^=]+)?\s*$/.test(l));
 }
 
 /** Did the fix introduce this name? True when the diff adds it and none of the diff's old lines had it. */

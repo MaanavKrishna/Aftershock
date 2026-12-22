@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { brokenTests, judge, steadyTests, testRate, wilson, type Evidence, type Judged } from "@/lib/domain/catch";
+import { brokenTests, judge, repeated, steadyTests, testRate, wilson, type Evidence, type Judged } from "@/lib/domain/catch";
 import type { TestCase } from "@/lib/runner/junit";
 
 const t = (name: string, outcome: TestCase["outcome"] = "passed", file = "tests/test_a.py", message?: string): TestCase => ({ file, name, outcome, ...(message ? { message } : {}) });
-const evidence = (o: Partial<Evidence> = {}): Evidence => ({ broken: [], isOwn: (x) => x.name === "own", onlyMissingCode: (x) => x.message === "gone", typeErrors: [], provenInHistory: false, ...o });
+const evidence = (o: Partial<Evidence> = {}): Evidence => ({ broken: [], isOwn: (x) => x.name === "own", onlyMissingCode: (x) => x.message === "gone", typeErrors: [], provenInHistory: false, ownPassing: [], ...o });
 
 describe("steady tests", () => {
   test("only tests that pass every time can catch anything", () => {
@@ -54,6 +54,20 @@ describe("the rate", () => {
   });
 });
 
+describe("absent is not failing", () => {
+  test("a whole file missing without an error of its own proves nothing: the run may have stopped early", () => {
+    const steady = steadyTests([[t("a"), t("z", "passed", "tests/test_z.py")]]);
+    expect(brokenTests(steady, [t("tests.test_new", "error", "", "collection failure: ImportError: x")])).toEqual([]);
+  });
+  test("a failure is cleared only when every case of that name passes the second time", () => {
+    expect(repeated([t("a", "failed"), t("b", "failed")], [t("a"), t("a", "failed"), t("b")])).toEqual([t("a", "failed")]);
+  });
+  test("when its own test still passes, the bug did not come back", () => {
+    expect(judge(evidence({ provenInHistory: true, ownPassing: ["own"] }))).toMatchObject({ outcome: "unclear", proven: false });
+    expect(judge(evidence({ provenInHistory: true }))).toMatchObject({ outcome: "through", proven: true });
+  });
+});
+
 describe("files that no longer load, in each framework's own words", () => {
   const steady = steadyTests([[t("adds", "passed", "a.test.ts"), t("b", "passed", "b.test.ts")]]);
   test.each([
@@ -63,6 +77,6 @@ describe("files that no longer load, in each framework's own words", () => {
     const expected = [expect.objectContaining({ name: "adds", loadError: true, message: "boom" })];
     expect(brokenTests(steady, [entry, t("b", "passed", "b.test.ts")])).toEqual(expected);
     // Only a.test.ts was selected here; b.test.ts was never asked to run.
-    expect(brokenTests(steady, [entry], { partial: true })).toEqual(expected);
+    expect(brokenTests(steady, [entry])).toEqual(expected);
   });
 });

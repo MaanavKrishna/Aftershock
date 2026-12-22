@@ -7,8 +7,7 @@ import type { Change } from "@/lib/runner/batch";
 import type { Candidate } from "@/lib/history/find";
 import type { RepoReader } from "./repo";
 
-export type Source = { path: string; parent: string | null; fix: string | null; /** Where the file lives today. */ today: string | null; head: string | null };
-export type Undone = { ok: true; changes: Change[]; sources: Source[] } | { ok: false; reason: string };
+export type Undone = { ok: true; changes: Change[] } | { ok: false; reason: string };
 
 /** Where a file from history lives today: the same path, or the one file whose path ends the same way (`click/core.py` → `src/click/core.py`). */
 export function pathToday(old: string, files: Set<string>): string | null {
@@ -45,31 +44,45 @@ export async function changesBehaviour(repo: RepoReader, c: Pick<Candidate, "sha
   return false;
 }
 
-/** Today's code with one fix undone, keeping every later change; or why that isn't possible. */
-export async function undoFix(repo: RepoReader, head: string, files: Set<string>, c: Pick<Candidate, "sha" | "parent" | "sources">): Promise<Undone> {
-  const sources = await Promise.all(
-    c.sources.map(async (p): Promise<Source> => {
-      const today = pathToday(p, files);
-      const [parent, fix, now] = await Promise.all([repo.file(c.parent, p), repo.file(c.sha, p), today ? repo.file(head, today) : null]);
-      return { path: p, parent, fix, today, head: now };
-    }),
-  );
+const BINARY = Symbol("not UTF-8 text");
+/** Text that survives being read and written: anything else would be damaged by undoing a fix in it. */
+async function text(repo: RepoReader, sha: string, path: string): Promise<string | null | typeof BINARY> {
+  const bytes = await repo.bytes(sha, path);
+  if (bytes === null) return null;
+  const s = bytes.toString("utf8");
+  return Buffer.from(s, "utf8").equals(bytes) && !s.includes("\0") ? s : BINARY;
+}
+
+/**
+ * Today's code with one fix undone, keeping every later change; or why that isn't possible.
+ * `others` are files the fix changed that can carry behaviour without being source, such as data or SQL.
+ */
+export async function undoFix(repo: RepoReader, head: string, files: Set<string>, c: Pick<Candidate, "sha" | "parent" | "sources"> & { others?: string[] }): Promise<Undone> {
   const changes: Change[] = [];
-  for (const f of sources) {
-    if (f.parent === f.fix) continue;
-    if (f.fix === null) {
-      if (f.parent !== null && f.head === null) changes.push({ path: f.path, content: f.parent });
+  let matters = false;
+  for (const path of [...c.sources, ...(c.others ?? [])]) {
+    const today = pathToday(path, files);
+    const [parent, fix, now, kind] = await Promise.all([text(repo, c.parent, path), text(repo, c.sha, path), today ? text(repo, head, today) : null, today ? repo.kind(head, today) : repo.kind(c.parent, path)]);
+    if (parent === BINARY || fix === BINARY || now === BINARY || kind === "link" || kind === "other") return { ok: false, reason: `${path} isn't plain UTF-8 text` };
+    if (parent === fix) continue;
+    const executable = kind === "executable";
+    if (fix === null) {
+      if (parent !== null && now === null) changes.push({ path, content: parent, executable });
+      matters ||= parent !== null && now === null;
       continue;
     }
-    if (f.head === null || f.today === null) return { ok: false, reason: `${f.path} no longer exists` };
-    if (f.parent === null) {
-      if (f.head !== f.fix) return { ok: false, reason: `${f.path} was added by the fix and has changed since` };
-      changes.push({ path: f.today, content: null }); // removed, not emptied: an empty module still imports
+    if (now === null || today === null) return { ok: false, reason: `${path} no longer exists` };
+    if (parent === null) {
+      if (now !== fix) return { ok: false, reason: `${path} was added by the fix and has changed since` };
+      changes.push({ path: today, content: null }); // removed, not emptied: an empty module still imports
+      matters = true;
       continue;
     }
-    const undone = await mergeUndo(f.head, f.fix, f.parent);
-    if (undone === null) return { ok: false, reason: `The lines the fix changed in ${f.path} have changed since` };
-    if (!sameBehaviour(f.path, undone, f.head)) changes.push({ path: f.today, content: undone });
+    const undone = await mergeUndo(now, fix, parent);
+    if (undone === null) return { ok: false, reason: `The lines the fix changed in ${path} have changed since` };
+    if (sameBehaviour(path, undone, now)) continue;
+    changes.push({ path: today, content: undone, executable });
+    matters = true;
   }
-  return changes.length ? { ok: true, changes, sources } : { ok: false, reason: "Undoing the fix changes nothing a test could notice" };
+  return matters ? { ok: true, changes } : { ok: false, reason: "Undoing the fix changes nothing a test could notice" };
 }

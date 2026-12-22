@@ -14,7 +14,7 @@ The Drill finds bugs your repository has already fixed, brings each one back int
 2. **Installs today's code once** in Docker. After that, every run gets a fresh copy with no network.
 3. **Runs your tests twice.** Only tests that pass both times can count as noticing anything.
 4. **Breaks a file on purpose.** If no test notices, your tests aren't running against this copy, and the drill stops instead of giving you a wrong answer.
-5. **Undoes one fix at a time**, keeping every later change, then runs your tests and type checker. A failure must repeat to count.
+5. **Undoes one fix at a time**, with the data, templates and scripts it changed, keeping every later change. Then it runs your tests and type checker. A failure must repeat to count, and one that only says new code is missing doesn't.
 
 ## What the results mean
 
@@ -25,7 +25,7 @@ The Drill finds bugs your repository has already fixed, brings each one back int
 | **Protected by one test** | Only the test written for that bug noticed. If someone removes or weakens it, the bug can return |
 | **Caught by your other tests** | A test written for something else failed |
 | **Caught by your type checker** | Types reported it |
-| **Can't tell** | The run didn't give a clear answer. The reason is shown |
+| **Can't tell** | The run didn't give a clear answer, for example because the bug's own test still passed with the fix undone. The reason is shown |
 
 A bug is *proven* when a test fails with the fix undone and passes with it.
 
@@ -49,7 +49,7 @@ The reviewer sees the real past changes that introduced bugs, as they looked on 
 - `claude` sends each change and its files to Claude Sonnet 5.6 in one request.
 - A command runs in a folder with the change on the branch `change`, on top of `main`, and gets the diff on standard input. It can answer in plain words, or as `{"findings": [{"file", "line", "serious", "text"}]}`.
 
-A bug counts as noticed only when a **serious** finding in the right file describes that same bug. A separate model call decides, so `ANTHROPIC_API_KEY` is needed, and the finding is shown so you can disagree. You see the size and confirm before any code is sent.
+A bug counts as noticed only when a **serious** finding in the right file describes that same bug. A separate call to Claude Sonnet 5.6 decides, so `ANTHROPIC_API_KEY` is needed even for your own command. That call holds the findings and the code of the fix. The finding is shown so you can disagree, and you confirm before anything is sent.
 
 Two limits: a change with no *known* bug may still have one, and a model may remember the history of a public repository.
 

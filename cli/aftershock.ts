@@ -2,7 +2,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, exitCodeForCheck, exitCodeForProve, type Framework } from "./args";
-import { runDrill, runProveToday } from "./drill";
+import { PLAIN_DIFF } from "@/lib/drill/repo";
+import { cleanEnv } from "@/lib/runner/exec";
 import { DockerRunner } from "@/lib/runner/docker";
 import { frameworkDef } from "@/lib/runner/frameworks";
 import { detectRecipe } from "@/lib/runner/recipe";
@@ -12,7 +13,7 @@ import { decideAdmission } from "@/lib/domain/admission";
 import { prVerdict, type RunResult } from "@/lib/domain/verdict";
 
 const out = (s: string) => process.stdout.write(s + "\n");
-const git = (repo: string, ...a: string[]) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).trim();
+const git = (repo: string, ...a: string[]) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: cleanEnv() }).trim();
 
 async function detect(repo: string, framework?: Framework, install?: string): Promise<{ framework: Framework; install: string }> {
   const read = async (f: string) => (fs.existsSync(path.join(repo, f)) ? fs.readFileSync(path.join(repo, f), "utf8") : null);
@@ -43,8 +44,8 @@ async function prove(a: Extract<ReturnType<typeof parseArgs>, { command: "prove"
   out(`  before the fix ${parent.slice(0, 7)}: ${fmt(before.results)}`);
   const fixRun = before.results.every((r) => r.outcome === "failed") ? await runner.run({ ...spec, sha: fix }) : null;
   if (fixRun) out(`  on the fix     ${fix.slice(0, 7)}: ${fmt(fixRun.results)}`);
-  const changedFiles = git(repo, "diff", "--name-only", parent, fix).split("\n").filter(Boolean);
-  const proof = { framework, testCode: code, diff: git(repo, "diff", "--unified=3", parent, fix), changedFiles };
+  const changedFiles = git(repo, "diff", "--no-ext-diff", "--name-only", parent, fix).split("\n").filter(Boolean);
+  const proof = { framework, testCode: code, diff: git(repo, "diff", ...PLAIN_DIFF, "--unified=3", parent, fix), changedFiles };
   // Without a run on the fix, judge the failure before it: the reason matters more than the missing runs.
   const assumed = before.results.map(() => ({ outcome: "passed" as const, durationMs: 0 }));
   const d = decideAdmission(before.results, fixRun?.results ?? assumed, a.runs, proof);
@@ -113,7 +114,9 @@ async function verify(a: Extract<ReturnType<typeof parseArgs>, { command: "verif
 async function main() {
   try {
     const a = parseArgs(process.argv.slice(2));
-    const code = a.command === "prove" ? await (a.today ? runProveToday(a, out) : prove(a)) : a.command === "check" ? await check(a) : a.command === "drill" ? await runDrill(a, out) : await verify(a);
+    // Loaded only when needed. The GitHub Action never runs these, so its bundle leaves them out (see build:action).
+    const drill = () => import("./drill");
+    const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);
     process.exit(code);
   } catch (err) {
     process.stderr.write(`aftershock: ${err instanceof Error ? err.message : String(err)}\n`);

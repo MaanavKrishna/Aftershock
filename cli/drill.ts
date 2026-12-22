@@ -10,7 +10,7 @@ import { drill, type DrillOptions } from "@/lib/drill/run";
 import { resolveModelConfig } from "@/lib/model/provider";
 import { askModel, commandReviewer, modelReviewer } from "@/lib/reviewers/reviewers";
 import type { RunResult } from "@/lib/domain/verdict";
-import { isSourcePath } from "@/lib/history/find";
+import { isSourcePath, otherFiles } from "@/lib/history/find";
 import { DockerWorkspace } from "@/lib/runner/batch";
 import { exec } from "@/lib/runner/exec";
 import { frameworkDef, type Framework } from "@/lib/runner/frameworks";
@@ -29,14 +29,15 @@ export function reviewerFor(name: string, a: { reviews: number; yes: boolean }, 
     reviewer: builtIn ? modelReviewer(cfg, ask) : commandReviewer(name, ask),
     confirm: async ({ bugs, good, tokens }) => {
       const what = `${bugs} past changes that introduced a bug and ${good} that did not`;
-      out(tokens === null ? `Ready to run your reviewer ${bugs + good} times, on ${what}. Its answers are checked by ${cfg.hardModel ?? cfg.model}.` : `Ready to send about ${Math.ceil(tokens / 1000)}k tokens of your code to ${cfg.hardModel ?? cfg.model}: ${what}. Replies and checks add to that.`);
+      out(tokens === null ? `Ready to run your reviewer ${bugs + good} times, on ${what}. Its answers, and the fix for each bug, go to ${cfg.hardModel ?? cfg.model} to check whether it found the bug.` : `Ready to send about ${Math.ceil(tokens / 1000)}k tokens of your code to ${cfg.hardModel ?? cfg.model}: ${what}. Its replies, and the fix for each bug, are then sent to it to check whether it found the bug.`);
       if (a.yes) return true;
       if (!process.stdin.isTTY) {
         out("Add --yes to go ahead. Nothing was sent.");
         return false;
       }
       const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-      const answer = await rl.question("Go ahead? [y/N] ");
+      // Ctrl+D closes the input without an answer, which is a no.
+      const answer = await Promise.race([rl.question("Go ahead? [y/N] "), new Promise<string>((no) => rl.once("close", () => no("")))]);
       rl.close();
       return /^y(es)?$/i.test(answer.trim());
     },
@@ -66,12 +67,13 @@ async function prepare(a: { repo: string; head: string; dir?: string; framework?
 
 /** `aftershock drill`: brings back the repository's own past bugs, locally, and shows what catches them. */
 export async function runDrill(a: Extract<Args, { command: "drill" }>, out: (s: string) => void): Promise<number> {
+  if (a.json) fs.closeSync(fs.openSync(path.resolve(a.json), "a")); // a path that can't be written should fail now, not after the drill
   const { dir, repo, head, recipe } = await prepare(a);
   const review = a.reviewer ? reviewerFor(a.reviewer, a, out) : undefined;
   out(`${path.basename(dir)} at ${head.slice(0, 7)} · ${recipe.framework}${recipe.runtime ? ` ${recipe.runtime}` : ""} · ${recipe.install}`);
   const report = await drill({ dir, name: path.basename(dir), repo, head, recipe, workdir: a.dir, limit: a.limit, commits: a.commits, trace: a.trace, minutes: a.minutes, review, parallel: a.parallel ?? Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2))), say: out });
-  if (a.json) fs.writeFileSync(path.resolve(a.json), `${JSON.stringify(report, null, 2)}\n`);
   out(renderDrill(report));
+  if (a.json) fs.writeFileSync(path.resolve(a.json), `${JSON.stringify(report, null, 2)}\n`);
   return report.invalid ? 2 : 0;
 }
 
@@ -84,13 +86,14 @@ export async function runProveToday(a: Extract<Args, { command: "prove" }>, out:
   const file = path.resolve(a.test);
   const inside = path.relative(fs.realpathSync(dir), fs.realpathSync(file));
   if (inside.startsWith("..")) throw new Error("Put the test inside the repository, where its other tests are");
-  const sources = (await repo.stats(parent, sha)).map((f) => f.path).filter((f) => isSourcePath(recipe.framework, f));
+  const changed = await repo.changed(parent, sha);
+  const sources = changed.filter((f) => isSourcePath(recipe.framework, f));
   if (!sources.length) throw new Error(`${a.fix} changes no source files`);
   out(`Proving ${inside} on today's code · ${recipe.framework} · ${a.runs} runs with the fix undone and ${a.runs} with it`);
   const opened = await DockerWorkspace.open({ repo: dir, sha: head, recipe, workdir: a.dir });
   if ("error" in opened) throw new Error(`${opened.error}\n${opened.log.slice(-1_500)}`);
   try {
-    const p = await proveToday(opened.workspace, { repo, head, framework: recipe.framework, fix: { sha, parent, sources }, test: { path: inside, content: fs.readFileSync(file, "utf8") }, runs: a.runs });
+    const p = await proveToday(opened.workspace, { repo, head, framework: recipe.framework, fix: { sha, parent, sources, others: otherFiles(recipe.framework, changed) }, test: { path: inside, content: fs.readFileSync(file, "utf8") }, runs: a.runs });
     const show = (l: RunResult[]) => l.map((r) => `${r.outcome}${r.message ? ` (${r.message.slice(0, 160)})` : ""}`).join("\n    ");
     if (p.undone.length) out(`  fix undone:\n    ${show(p.undone)}`);
     if (p.today.length) out(`  today:\n    ${show(p.today)}`);

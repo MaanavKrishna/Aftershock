@@ -11,7 +11,7 @@ export type TodayProof = AdmissionDecision & { undone: RunResult[]; today: RunRe
  * Proves a test on today's code: it must fail every time with one past fix undone, for the right reason,
  * and pass every time with the fix in place. Same rules as proving in history (lib/domain/admission.ts).
  */
-export async function proveToday(ws: Workspace, o: { repo: RepoReader; head: string; framework: Framework; fix: { sha: string; parent: string; sources: string[] }; test: { path: string; content: string }; runs: number }): Promise<TodayProof> {
+export async function proveToday(ws: Workspace, o: { repo: RepoReader; head: string; framework: Framework; fix: { sha: string; parent: string; sources: string[]; others: string[] }; test: { path: string; content: string }; runs: number }): Promise<TodayProof> {
   const undo = await undoFix(o.repo, o.head, await o.repo.files(o.head), o.fix);
   if (!undo.ok) return { status: "unproven", reason: `This fix can't be undone in today's code: ${undo.reason}.`, undone: [], today: [] };
   const times = async (changes: Change[]) => {

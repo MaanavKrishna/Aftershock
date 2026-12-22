@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RunResult } from "@/lib/domain/verdict";
-import { exportCommit } from "./checkout";
+import { exportCommit, placeFile, readPlaced } from "./checkout";
 import { exec, removeTree } from "./exec";
 import { commandFor, imageFor, setupFor } from "./adapters";
 import { parseJUnit } from "./junit";
@@ -48,15 +48,9 @@ export class DockerRunner implements Runner {
       }
 
       // The draft and any overlay arrive after the install, exactly as in the sandbox: install never compiles them.
-      const target = path.join(work, testPath);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, spec.testCode);
+      placeFile(work, testPath, spec.testCode);
       const files = [...(spec.overlay ?? []).map((o) => ({ ...o, base: work })), ...(frameworkDef(spec.framework).supportFiles ?? []).map((o) => ({ ...o, base: pkg }))];
-      for (const o of files) {
-        const file = path.join(o.base, safeTestPath(o.path));
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, o.content);
-      }
+      for (const o of files) placeFile(work, path.relative(work, path.join(o.base, safeTestPath(o.path))), o.content);
       const results: RunResult[] = [];
       let testMs = 0;
       for (let i = 0; i < spec.runs; i++) {
@@ -72,8 +66,7 @@ export class DockerRunner implements Runner {
           results.push({ outcome: "error", durationMs: r.ms, message: `Test exceeded the ${Math.round(spec.timeoutMs / 1000)}s time limit` });
           continue;
         }
-        const file = path.join(pkg, junit);
-        results.push(parseJUnit(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "", r.ms, spec.framework));
+        results.push(parseJUnit(readPlaced(pkg, junit)?.toString("utf8") ?? "", r.ms, spec.framework));
       }
       return { installOk: true, results, log: redactToken(logs.join("\n\n"), spec.token), cpuMs: testMs, wallMs: Date.now() - started };
     } finally {

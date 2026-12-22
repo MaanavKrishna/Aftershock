@@ -60,7 +60,10 @@ export async function runReviewer(o: { dir: string; repo: RepoReader; lane: Lane
       const findings = await o.reviewer.review(past);
       const serious = findings.filter((f) => f.serious);
       if (!pr.fix) return serious.length ? { ...base, outcome: "false-alarm", finding: serious[0] } : { ...base, outcome: "quiet" };
-      const match = await findMatch({ title: pr.fix.title, fixDiff: await o.repo.diff(pr.fix.parent, pr.fix.sha), files: pr.fix.sources }, findings, o.ask);
+      // The reviewer saw the files under the names they had then.
+      const renamed = await o.repo.renames(pr.sha, pr.fix.parent);
+      const files = [...new Set(pr.fix.sources.flatMap((f) => [f, renamed.get(f) ?? f]))];
+      const match = await findMatch({ title: pr.fix.title, fixDiff: await o.repo.diff(pr.fix.parent, pr.fix.sha), files }, findings, o.ask);
       return match ? { ...base, outcome: "caught", ...match } : { ...base, outcome: "missed", others: serious.length };
     } catch (err) {
       return { ...base, outcome: "failed", reason: err instanceof Error ? err.message : String(err) };

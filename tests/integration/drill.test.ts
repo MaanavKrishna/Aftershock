@@ -20,9 +20,9 @@ function fakeOpen(dir: string, o: { flaky?: string; isolated?: boolean } = {}): 
     const ws: Workspace = {
       async suite({ changes = [], files = [], tree = sha } = {}) {
         n++;
-        const at = (f: string) => changes.find((x) => x.path === f)?.content ?? show(tree, f);
+        const at = (f: string) => changes.find((x) => x.path === f)?.content?.toString() ?? show(tree, f);
         const names = [...new Set([...execFileSync("git", ["-C", dir, "ls-tree", "-r", "--name-only", tree], { encoding: "utf8" }).split("\n"), ...changes.map((x) => x.path)])].filter((f) => /test_\w+\.py$/.test(f));
-        const read = (f: string) => { const c = (o.isolated ? [] : changes).find((x: Change) => x.path === f); return c ? c.content : show(tree, f); };
+        const read = (f: string) => { const c = (o.isolated ? [] : changes).find((x: Change) => x.path === f); return c ? c.content?.toString() : show(tree, f); };
         const cart = read("shop/cart.py");
         const cases = names.filter((f) => !files.length || files.includes(f)).flatMap((f): TestCase[] => [...at(f)!.matchAll(/def (test_\w+)\(\):\n\s+assert (.*)/g)].map(([, name, expr]) => {
           const broken = !cart || cart.includes("aftershock control");
@@ -124,7 +124,7 @@ describe("proving a new test on today's code", () => {
     const h = lead(); // "Fix wrong tax rate", with no test
     const opened = await fakeOpen(h.dir)(h.head);
     if ("error" in opened) throw new Error(opened.error);
-    return proveToday(opened.workspace, { repo: new RepoReader(h.dir), head: h.head, framework: "pytest", fix: { sha: h.head, parent: h.git("rev-parse", "HEAD~1"), sources: ["shop/cart.py"] }, test: { path: "tests/test_tax.py", content }, runs: 3 });
+    return proveToday(opened.workspace, { repo: new RepoReader(h.dir), head: h.head, framework: "pytest", fix: { sha: h.head, parent: h.git("rev-parse", "HEAD~1"), sources: ["shop/cart.py"], others: [] }, test: { path: "tests/test_tax.py", content }, runs: 3 });
   };
   test("one that fails with the fix undone and passes with it is proven", async () => {
     expect(await prove("from shop.cart import tax\n\n\ndef test_tax():\n    assert tax(10) == 2\n")).toMatchObject({ status: "proven", reason: "Failed 3/3 with the fix undone and passed 3/3 on today's code.", undone: { length: 3 }, today: { length: 3 } });

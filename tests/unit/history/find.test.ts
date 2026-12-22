@@ -1,9 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { scoreCommit, titleOf } from "@/lib/history/find";
+import { otherFiles, scoreCommit, titleOf } from "@/lib/history/find";
 import { isOwn, ownTests, testBlocks } from "@/lib/history/ownTests";
 
 const files = (...paths: string[]) => paths.map((path) => ({ path, changed: 5 }));
 const score = (title: string, paths: string[], extra: { body?: string; branch?: string } = {}) => scoreCommit({ title, body: "", ...extra }, files(...paths), "pytest");
+
+test("files a fix may need besides source and tests", () => {
+  expect(otherFiles("vitest", ["src/a.ts", "src/rates.json", "db/migrations/2.sql", "scripts/run.js", "package.json", "README.md", "docs/a.json", ".github/x.yml", "vitest.config.ts", "test/data.json", "CHANGES.txt"])).toEqual(["src/rates.json", "db/migrations/2.sql", "scripts/run.js"]);
+});
 
 describe("which commits look like bug fixes", () => {
   test("a fix with its test ranks above one without", () => {
@@ -29,14 +33,14 @@ describe("the tests that came with a fix", () => {
   const before = "import cart\n\n@param(1)\ndef test_a(x):\n    assert x\n\n\nclass TestB:\n    def test_b(self):\n        assert 1\n";
   test("only added or changed tests belong to it", () => {
     const own = ownTests([{ path: "tests/test_c.py", parent: before, fix: `${before.replace("assert 1", "assert 2")}\ndef test_new():\n    pass\n` }], "pytest");
-    expect(own).toEqual([{ file: "tests/test_c.py", names: ["test_b", "test_new"], wholeFile: false }]);
+    expect(own).toEqual([{ file: "tests/test_c.py", tests: [{ group: ["TestB"], name: "test_b" }, { group: [], name: "test_new" }], wholeFile: false }]);
     expect(isOwn(own, { file: "tests/test_c.py", name: "tests.test_c.TestB > test_b" })).toBe(true);
     expect(isOwn(own, { file: "tests/test_c.py", name: "tests.test_c > test_new[1-2]" })).toBe(true);
     expect(isOwn(own, { file: "tests/test_c.py", name: "tests.test_c > test_a[1]" })).toBe(false);
     expect(isOwn(own, { file: "tests/test_d.py", name: "test_new" })).toBe(false);
   });
   test("a changed parameter list changes the test under it", () => {
-    expect(ownTests([{ path: "t.py", parent: before, fix: before.replace("@param(1)", "@param(2)") }], "pytest")[0].names).toEqual(["test_a"]);
+    expect(ownTests([{ path: "t.py", parent: before, fix: before.replace("@param(1)", "@param(2)") }], "pytest")[0].tests.map((x) => x.name)).toEqual(["test_a"]);
   });
   test("a new file, or a change outside any test, counts whole", () => {
     expect(ownTests([{ path: "t.py", parent: null, fix: before }], "pytest")[0].wholeFile).toBe(true);
@@ -49,5 +53,15 @@ describe("the tests that came with a fix", () => {
     expect(isOwn(own, { file: "a.test.ts", name: "Cart > adds" })).toBe(true);
     expect(isOwn(own, { file: "a.test.ts", name: "Cart > total is 4 now" })).toBe(true);
     expect(isOwn(own, { file: "a.test.ts", name: "Cart > removes" })).toBe(false);
+  });
+  test("a test ends where its brackets do, whatever its strings hold", () => {
+    const js = (extra: string) => `describe('Cart', () => {\n  it('a', () => { x(')', "}", \`(\`, /[)/]/) })\n${extra}})\n`;
+    expect(ownTests([{ path: "a.test.js", parent: js(""), fix: js("  it('b', () => {})\n") }], "vitest")[0]).toMatchObject({ tests: [{ group: ["Cart"], name: "b" }], wholeFile: false });
+  });
+  test("the same name in another class is another test", () => {
+    const own = ownTests([{ path: "t.py", parent: "class TestA:\n    def test_x(self):\n        a()\n", fix: "class TestA:\n    def test_x(self):\n        a()\n\n\nclass TestB:\n    def test_x(self):\n        b()\n" }], "pytest");
+    expect(own[0].tests).toEqual([{ group: ["TestB"], name: "test_x" }]);
+    expect(isOwn(own, { file: "t.py", name: "t.TestA > test_x" })).toBe(false);
+    expect(isOwn(own, { file: "t.py", name: "t.TestB > test_x" })).toBe(true);
   });
 });

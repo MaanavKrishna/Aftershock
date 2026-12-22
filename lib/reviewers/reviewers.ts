@@ -1,11 +1,10 @@
-import fs from "node:fs";
-import path from "node:path";
 import { fence } from "@/lib/model/fence";
 import { MATCH_SYSTEM, READ_REVIEW_SYSTEM, REVIEW_SYSTEM } from "@/lib/model/prompts";
 import { completeWith, type Message, type ModelConfig } from "@/lib/model/provider";
 import { withModelRetry } from "@/lib/model/retry";
 import { FINDINGS_SCHEMA, MATCH_SCHEMA } from "@/lib/model/schemas";
 import { InvalidModelOutput, parseModelJson } from "@/lib/model/validate";
+import { readPlaced } from "@/lib/runner/checkout";
 import { exec } from "@/lib/runner/exec";
 import type { PastPr } from "./folder";
 
@@ -27,16 +26,23 @@ export function readFindings(value: unknown): Finding[] {
   return list.flatMap((f: Partial<Finding> | null) => (f && typeof f.text === "string" && f.text.trim() ? [{ file: String(f.file ?? ""), line: Number.isInteger(f.line) ? f.line! : 0, serious: f.serious === true, text: f.text.trim().slice(0, 1_500) }] : [])).slice(0, 50);
 }
 
+function asFindings(text: string): Finding[] | null {
+  try {
+    return readFindings(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
 const DIFF_LIMIT = 120_000;
 const FILES_LIMIT = 200_000;
 function reviewPrompt(pr: PastPr): string {
-  const parts = [fence("pull request", `Title: ${pr.title}\n\n${pr.diff.slice(0, DIFF_LIMIT)}`)];
+  if (pr.diff.length > DIFF_LIMIT) throw new Error("The change is too large to show whole, so the result would not be fair");
+  const parts = [fence("pull request", `Title: ${pr.title}\n\n${pr.diff}`)];
   let left = FILES_LIMIT;
   for (const f of pr.files) {
-    const at = path.join(pr.dir, f);
-    if (!fs.existsSync(at) || !fs.lstatSync(at).isFile()) continue;
-    const code = fs.readFileSync(at, "utf8");
-    if (code.length > left || code.includes("\0")) continue;
+    const code = readPlaced(pr.dir, f)?.toString("utf8"); // never through a link, which could lead to a private file
+    if (code === undefined || code.length > left || code.includes("\0")) continue;
     left -= code.length;
     parts.push(fence(`file ${f} after the change`, code));
   }
@@ -47,7 +53,7 @@ function reviewPrompt(pr: PastPr): string {
 export function modelReviewer(cfg: ModelConfig, ask: Ask): Reviewer {
   return {
     label: `${cfg.hardModel ?? cfg.model}, one read of the change and its files`,
-    estimate: (pr) => Math.ceil((REVIEW_SYSTEM.length + reviewPrompt(pr).length) / 3.5),
+    estimate: (pr) => pr.diff.length > DIFF_LIMIT ? 0 : Math.ceil((REVIEW_SYSTEM.length + reviewPrompt(pr).length) / 3.5),
     review: async (pr) => readFindings(parseModelJson(await ask([{ role: "system", content: REVIEW_SYSTEM }, { role: "user", content: reviewPrompt(pr) }], { role: "hard", schema: FINDINGS_SCHEMA }))),
   };
 }
@@ -61,23 +67,22 @@ export function commandReviewer(command: string, ask: Ask, timeoutMs = 15 * 60_0
     label: command,
     estimate: () => null,
     review: async (pr) => {
-      const r = await exec("sh", ["-c", command], { cwd: pr.dir, input: Buffer.from(pr.diff), timeoutMs, tail: 200_000, stdoutOnly: true });
+      const r = await exec("sh", ["-c", command], { cwd: pr.dir, input: Buffer.from(pr.diff), timeoutMs, tail: 200_000, stdoutOnly: true, group: true });
       if (r.timedOut) throw new Error(`The reviewer took longer than ${Math.round(timeoutMs / 60_000)} minutes`);
+      // Some reviewers exit with an error when they find something, so findings we can read count either way.
+      const printed = asFindings(r.stdout ?? "");
+      if (printed) return printed;
       if (r.code !== 0) throw new Error(`The reviewer failed (exit ${r.code}): ${r.out.trim().split("\n").at(-1)?.slice(0, 200)}`);
       if (!r.out.trim()) throw new Error("The reviewer printed nothing");
-      try {
-        return readFindings(JSON.parse(r.out));
-      } catch {
-        return readFindings(parseModelJson(await ask([{ role: "system", content: READ_REVIEW_SYSTEM }, { role: "user", content: fence("reviewer output", r.out.slice(-60_000)) }], { role: "routine", schema: FINDINGS_SCHEMA })));
-      }
+      return readFindings(parseModelJson(await ask([{ role: "system", content: READ_REVIEW_SYSTEM }, { role: "user", content: fence("reviewer output", r.out.slice(-60_000)) }], { role: "routine", schema: FINDINGS_SCHEMA })));
     },
   };
 }
 
 export type Bug = { title: string; fixDiff: string; files: string[] };
-/** The serious finding that describes this bug, or null. Findings about other files never count. */
+/** The serious finding that describes this bug, or null. Findings about other files, or no file, never count. */
 export async function findMatch(bug: Bug, findings: Finding[], ask: Ask): Promise<{ finding: Finding; why: string } | null> {
-  const sameFile = (f: string) => !f || bug.files.some((b) => b === f || b.endsWith(`/${f}`) || f.endsWith(`/${b}`));
+  const sameFile = (f: string) => f !== "" && bug.files.some((b) => b === f || b.endsWith(`/${f}`) || f.endsWith(`/${b}`));
   const serious = findings.filter((f) => f.serious && sameFile(f.file));
   if (!serious.length) return null;
   const listed = serious.map((f, i) => `${i + 1}. ${f.file}${f.line ? `:${f.line}` : ""} ${f.text}`).join("\n\n");

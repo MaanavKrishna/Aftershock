@@ -5,17 +5,21 @@ import path from "node:path";
 import { RepoReader } from "@/lib/drill/repo";
 import { drill, type OpenWorkspace } from "@/lib/drill/run";
 
-export type Files = Record<string, string | null>;
-/** A repository with these commits, in order; null removes a file. */
+export type Files = Record<string, string | null | Buffer | { link: string } | { run: string }>;
+/** A repository with these commits, in order. Null removes a file or folder; `run` is a file that can be executed. */
 export function history(...commits: [string, Files][]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aftershock-drill-"));
-  const git = (...a: string[]) => execFileSync("git", ["-C", dir, "-c", "user.email=f@example.invalid", "-c", "user.name=F", ...a], { encoding: "utf8" }).trim();
+  const git = (...a: string[]) => execFileSync("git", ["-C", dir, "-c", "user.email=f@example.invalid", "-c", "user.name=F", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" }).trim();
   git("init", "-q", "-b", "main");
   for (const [message, files] of commits) {
     for (const [f, c] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-      if (c === null) fs.rmSync(path.join(dir, f));
-      else fs.writeFileSync(path.join(dir, f), c);
+      const at = path.join(dir, f);
+      fs.mkdirSync(path.dirname(at), { recursive: true });
+      fs.rmSync(at, { recursive: true, force: true });
+      if (c === null) continue;
+      if (typeof c === "string" || Buffer.isBuffer(c)) fs.writeFileSync(at, c);
+      else if ("link" in c) fs.symlinkSync(c.link, at);
+      else fs.writeFileSync(at, c.run, { mode: 0o755 });
     }
     git("add", "-A");
     git("commit", "-qm", message);

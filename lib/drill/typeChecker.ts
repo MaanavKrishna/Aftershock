@@ -4,9 +4,20 @@ import type { Change, Workspace } from "@/lib/runner/batch";
 export type TypeChecker = { name: string; command: string };
 
 export async function findTypeChecker(read: (path: string) => Promise<string | null>): Promise<TypeChecker | null> {
-  if ((await read("tsconfig.json")) !== null && /"typescript"/.test((await read("package.json")) ?? "")) return { name: "TypeScript", command: "npx tsc --noEmit --pretty false" };
+  if ((await read("tsconfig.json")) !== null && /"typescript"/.test((await read("package.json")) ?? "")) return { name: "TypeScript", command: `npx tsc ${onlyReferences(await read("tsconfig.json"))} --pretty false` };
   if ((await read("mypy.ini")) !== null || /^\s*\[tool\.mypy\]/m.test((await read("pyproject.toml")) ?? "") || /^\[mypy\]/m.test((await read("setup.cfg")) ?? "")) return { name: "mypy", command: ". .venv/bin/activate && python -m mypy --no-error-summary --hide-error-context --no-pretty" };
   return null;
+}
+
+/** A config that lists no files and only points at others checks nothing unless it is built. Output lands in a throwaway copy. */
+const onlyReferences = (config: string | null) => (/"references"\s*:/.test(config ?? "") && /"files"\s*:\s*\[\s*\]/.test(config ?? "") ? "-b" : "--noEmit");
+
+/** Whether the checker reports a plain mistake in any of these files. If not, its silence means nothing. */
+export async function noticesMistakes(ws: Workspace, checker: TypeChecker, before: string[], files: { path: string; content: string }[]): Promise<boolean> {
+  if (!files.length) return false;
+  const mistake = (path: string) => (path.endsWith(".py") ? '\naftershock_control: int = "x"\n' : '\nexport const aftershockControl: number = "x";\n');
+  const after = await checkTypes(ws, checker, files.map((f) => ({ path: f.path, content: f.content + mistake(f.path) })));
+  return after !== null && newErrors(before, after).length > 0;
 }
 
 /** Error lines without line numbers, so code that merely moved is not a new error. */

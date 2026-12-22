@@ -3,15 +3,15 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { exportCommit } from "./checkout";
+import { exportCommit, placeFile, readPlaced } from "./checkout";
 import { exec, removeTree, type Exec } from "./exec";
 import { frameworkDef } from "./frameworks";
 import { parseCases, type TestCase } from "./junit";
 import { safeTestPath } from "./paths";
 import { imageForRecipe, type Recipe } from "./recipe";
 
-export type Change = { path: string; content: string | null };
-export type SuiteRun = { ok: true; cases: TestCase[]; ms: number; log: string } | { ok: false; reason: string; ms: number; log: string };
+export type Change = { path: string; content: string | Buffer | null; executable?: boolean };
+export type SuiteRun = { ok: true; cases: TestCase[]; ms: number; log: string } | { ok: false; reason: string; ms: number; log: string; timedOut?: boolean };
 export type CommandRun = Exec;
 
 /** One installed commit, ready to run many times. Every run starts from the same untouched copy. */
@@ -22,10 +22,10 @@ export interface Workspace {
   close(): Promise<void>;
 }
 
-/** Containers, images and folders this process made. An interrupted run removes them, so they never pile up on disk. */
-const made = { containers: new Set<string>(), images: new Set<string>(), folders: new Set<string>() };
+/** Containers, images and folders this process made, reviewer folders included. An interrupted run removes them, so they never pile up on disk. */
+export const made = { containers: new Set<string>(), images: new Set<string>(), folders: new Set<string>() };
 let watching = false;
-function cleanUpWhenInterrupted() {
+export function cleanUpWhenInterrupted() {
   if (watching) return;
   watching = true;
   for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
@@ -95,7 +95,7 @@ export class DockerWorkspace implements Workspace {
     const junit = `${this.workdir}/${OUT}/suite.xml`;
     const here = (l: string[]) => l.map((f) => path.posix.relative(this.workdir, `/w/${safeTestPath(f)}`));
     const { run, output } = await this.inContainer(frameworkDef(this.recipe.framework).suite!(junit, { files: here(files), related: here(related), args: this.recipe.testArgs }), changes, junit, tree, ownSetup);
-    if (run.timedOut) return { ok: false, reason: `The tests took longer than ${Math.round(this.timeoutMs / 60_000)} minutes`, ms: run.ms, log: run.out };
+    if (run.timedOut) return { ok: false, reason: `The tests took longer than ${Math.round(this.timeoutMs / 60_000)} minutes`, ms: run.ms, log: run.out, timedOut: true };
     const cases = parseCases(output ?? "");
     if (!cases.length) return { ok: false, reason: `The tests did not run: ${lastLine(run.out)}`, ms: run.ms, log: run.out };
     return { ok: true, cases, ms: run.ms, log: run.out };
@@ -119,18 +119,14 @@ export class DockerWorkspace implements Workspace {
         await exportCommit(this.repo, tree, undefined, code);
         const placed = new Set(changes.map((c) => c.path));
         const keep = ownSetup ? await this.setupFiles() : new Set<string>();
-        for (const f of keep) fs.rmSync(path.join(code, f), { force: true });
+        for (const f of keep) if (readPlaced(code, f)) fs.rmSync(path.join(code, f));
         gone.push(...(await this.onlyHere(tree)).filter((f) => !placed.has(f) && !keep.has(f)));
       }
       const created = await exec("docker", ["create", "--name", name, "--network", "none", ...LIMITS, "-w", this.workdir, this.tag, "sh", "-c", `${gone.length ? `xargs -0 rm -f < /w/${GONE} && rm -f /w/${GONE}; ` : ""}${cmd}`], { timeoutMs: 60_000 });
       if (created.code !== 0) return failed(created);
-      const files = changes.filter((c): c is { path: string; content: string } => c.content !== null);
+      const files = changes.filter((c): c is Change & { content: string | Buffer } => c.content !== null);
       if (gone.length) fs.writeFileSync(path.join(code, GONE), gone.map((f) => `/w/${f}\0`).join(""));
-      for (const f of files) {
-        const at = path.join(code, safeTestPath(f.path));
-        fs.mkdirSync(path.dirname(at), { recursive: true });
-        fs.writeFileSync(at, f.content);
-      }
+      for (const f of files) placeFile(code, safeTestPath(f.path), f.content, f.executable);
       if (tree || files.length || gone.length) {
         const copied = await exec("docker", ["cp", `${code}/.`, `${name}:/w`], { timeoutMs: 60_000 });
         if (copied.code !== 0) return failed(copied);
@@ -138,8 +134,7 @@ export class DockerWorkspace implements Workspace {
       const run = await exec("docker", ["start", "-a", name], { timeoutMs: this.timeoutMs, tail: 60_000, onTimeout: () => void exec("docker", ["kill", name], { timeoutMs: 30_000 }) });
       let output: string | null = null;
       if (collect) {
-        const at = path.join(base, "out");
-        if ((await exec("docker", ["cp", `${name}:${collect}`, at], { timeoutMs: 60_000 })).code === 0) output = fs.readFileSync(at, "utf8");
+        if ((await exec("docker", ["cp", `${name}:${collect}`, path.join(base, "out")], { timeoutMs: 60_000 })).code === 0) output = readPlaced(base, "out")?.toString("utf8") ?? null;
       }
       return { run, output };
     } finally {

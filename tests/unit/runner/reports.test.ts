@@ -53,3 +53,11 @@ test("Jest: a file that doesn't load is one error with its reason", () => {
     { file: "test/a.test.js", name: "test/a.test.js", outcome: "error", message: "boom" },
   ]);
 });
+
+test("properties, printed text and `>` in a name never change a result", () => {
+  const cases = parseCases(`<testsuite>
+    <testcase classname="t" name="a" file="t.py"><properties><property name="req" value="1"/></properties><failure message="x > 1"/></testcase>
+    <testcase classname="t" name="b" file="t.py"><system-out><![CDATA[<failure message="no"/> </testcase>]]></system-out></testcase>
+    <testcase classname="t.js" name="c > d"/></testsuite>`);
+  expect(cases).toEqual([{ file: "t.py", name: "t > a", outcome: "failed", message: "x > 1" }, { file: "t.py", name: "t > b", outcome: "passed" }, { file: "t.js", name: "c > d", outcome: "passed" }]);
+});

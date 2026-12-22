@@ -10,11 +10,11 @@ const isLocal = (url: string) => url.startsWith("/") || url.startsWith("file://"
 export async function exportCommit(repoUrl: string, sha: string, token: string | undefined, dest: string): Promise<void> {
   if (!/^[0-9a-f]{7,40}$/i.test(sha) && !/^[A-Za-z0-9._/-]{1,100}$/.test(sha)) throw new Error("Invalid commit reference");
   let gitDir: string;
+  const auth = token ? ["-c", `http.extraHeader=Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`] : [];
   if (isLocal(repoUrl)) {
     gitDir = repoUrl.replace(/^file:\/\//, "");
   } else {
     const cache = path.join(os.homedir(), ".cache", "aftershock", "repos", createHash("sha1").update(repoUrl).digest("hex"));
-    const auth = token ? ["-c", `http.extraHeader=Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`] : [];
     if (!fs.existsSync(cache)) {
       fs.mkdirSync(path.dirname(cache), { recursive: true });
       const c = await exec("git", [...auth, "clone", "--quiet", "--bare", "--filter=blob:none", repoUrl, cache], { timeoutMs: 300_000 });
@@ -27,11 +27,34 @@ export async function exportCommit(repoUrl: string, sha: string, token: string |
     }
     gitDir = cache;
   }
-  const archive = path.join(dest, "..", `${path.basename(dest)}.tar`);
-  const a = await exec("git", ["-C", gitDir, "archive", "--format=tar", "-o", archive, sha], { timeoutMs: 120_000 });
-  if (a.code !== 0) throw new Error(`Commit ${sha} does not exist in the repository`);
   fs.mkdirSync(dest, { recursive: true });
-  const x = await exec("tar", ["-xf", archive, "-C", dest], { timeoutMs: 120_000 });
-  fs.rmSync(archive, { force: true });
-  if (x.code !== 0) throw new Error("Could not unpack the commit");
+  // Not `git archive`: it follows export-ignore and export-subst, which drop files and write commit details into others.
+  const at = await exec("git", ["-C", gitDir, "rev-parse", "--absolute-git-dir"], { timeoutMs: 30_000, stdoutOnly: true });
+  if (at.code !== 0) throw new Error(`${gitDir} is not a git repository`);
+  const index = `${dest}.index`;
+  const plain = ["core.sparseCheckout=false", "core.fsmonitor=false", "core.autocrlf=false", "filter.lfs.smudge=", "filter.lfs.process=", "filter.lfs.required=false"].flatMap((c) => ["-c", c]);
+  const x = await exec("git", [...auth, ...plain, `--git-dir=${at.out.trim()}`, `--work-tree=${dest}`, "read-tree", "--reset", "-u", `${sha}^{tree}`], { cwd: dest, timeoutMs: 300_000, env: { GIT_INDEX_FILE: index } });
+  fs.rmSync(index, { force: true });
+  if (x.code !== 0) throw new Error(`Commit ${sha} does not exist in the repository or could not be unpacked`);
 }
+
+/** Writes one file into an exported commit. The commit may hold links, which must never lead a write outside the folder. */
+export function placeFile(root: string, file: string, content: string | Buffer, executable = false): void {
+  const at = path.join(root, file);
+  const base = fs.realpathSync(root);
+  // The nearest folder that exists decides where the file would land.
+  let parent = path.dirname(at);
+  while (!fs.existsSync(parent)) parent = path.dirname(parent);
+  if (!inside(base, fs.realpathSync(parent))) throw new Error(`${file} leads outside the repository through a link`);
+  fs.mkdirSync(path.dirname(at), { recursive: true });
+  fs.rmSync(at, { force: true, recursive: true });
+  fs.writeFileSync(at, content, { mode: executable ? 0o755 : 0o644 });
+}
+
+/** A regular file of an exported commit, or null when it is missing or a link leads outside. */
+export function readPlaced(root: string, file: string): Buffer | null {
+  const at = path.join(root, file);
+  if (!fs.existsSync(at) || !fs.lstatSync(at).isFile() || !inside(fs.realpathSync(root), fs.realpathSync(at))) return null;
+  return fs.readFileSync(at);
+}
+const inside = (base: string, at: string) => at === base || at.startsWith(base + path.sep);

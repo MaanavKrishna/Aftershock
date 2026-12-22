@@ -38,7 +38,7 @@ var pytest = {
   command: (t, j) => `. .venv/bin/activate && python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   inPlaceCommand: (t, j) => `python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   suite: (j, { files = [], args = "" }) => {
-    const run = (extra) => `python -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} ${extra} ${args} ${files.map(q).join(" ")}`;
+    const run = (extra) => `python -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} --continue-on-collection-errors ${extra} ${args} --maxfail=0 ${files.map(q).join(" ")}`;
     return `. .venv/bin/activate && (${run("")}; s=$?; [ $s -ne 4 ] || ${run("-o addopts=")})`;
   },
   isTestFile: (p) => /(^|\/)(test_[^/]+|[^/]+_test)\.py$/.test(p),
@@ -59,8 +59,12 @@ var js = (id) => ({
   setup: (install) => id === "jest" ? `${install} && npm install --no-save --no-audit --no-fund jest-junit` : install,
   command: (t, j) => id === "vitest" ? `npx vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}` : `JEST_JUNIT_OUTPUT_FILE=${q(j)} npx jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
   inPlaceCommand: (t, j) => id === "vitest" ? `npx vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}` : `JEST_JUNIT_OUTPUT_FILE=${q(j)} npx jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
-  suite: (j, { files = [], args = "" }) => id === "vitest" ? `npx vitest run --reporter=junit --outputFile=${q(j)} --coverage.enabled=false ${args} ${files.map(q).join(" ")}` : `JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true npx jest --ci --coverage=false --reporters=default --reporters=jest-junit ${args} ${files.map(q).join(" ")}`,
-  isTestFile: (p) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
+  findsRelated: true,
+  suite: (j, { files = [], related = [], args = "" }) => {
+    const paths = (related.length ? related : files).map(q).join(" ");
+    return id === "vitest" ? `npx vitest ${related.length ? "related --run" : "run"} --reporter=junit --outputFile=${q(j)} --coverage.enabled=false --bail=0 ${args} ${paths}` : `JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true npx jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
+  },
+  isTestFile: (p) => /(^|[./])(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),
   definesTest: (code) => /\b(test|it)(\.each\([^)]*\))?\s*\(/.test(code),
   testName: (code) => code.match(/\b(?:test|it)\(\s*["'`]([^"'`]+)/)?.[1],
@@ -208,14 +212,15 @@ function isFramework(x) {
 
 // cli/args.ts
 var FLAGS = {
-  prove: ["--fix", "--test", "--repo", "--framework", "--install", "--runs"],
+  prove: ["--today", "--dir", "--fix", "--test", "--repo", "--framework", "--install", "--runs"],
   check: ["--head", "--repo", "--tests", "--framework", "--install", "--runs", "--in-place", "--pr", "--report"],
-  verify: []
+  verify: [],
+  drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--minutes", "--trace", "--reviewer", "--reviews", "--yes", "--json"]
 };
-var BOOL = /* @__PURE__ */ new Set(["--in-place", "--report"]);
+var BOOL = /* @__PURE__ */ new Set(["--today", "--in-place", "--report", "--trace", "--yes"]);
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use prove, check or verify.`);
+  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use drill, prove, check or verify.`);
   const flags = {};
   const positional = [];
   for (let i = 0; i < rest.length; i++) {
@@ -237,6 +242,17 @@ function parseArgs(argv) {
   if (!Number.isInteger(runs) || runs < 1 || runs > 10) throw new Error("--runs must be between 1 and 10");
   const framework = str("--framework");
   if (framework && !isFramework(framework)) throw new Error(`--framework must be one of: ${FRAMEWORK_IDS.join(", ")}`);
+  const dir = str("--dir")?.replace(/^(\.\/)+|\/+$/g, "").replace(/^\.$/, "") || void 0;
+  if (command === "drill") {
+    const whole = (k, max) => {
+      const v = str(k);
+      if (v === void 0) return void 0;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`${k} must be a whole number from 1 to ${max}`);
+      return n;
+    };
+    return { command, repo: str("--repo") ?? ".", head: str("--head") ?? "HEAD", dir, framework, install: str("--install"), limit: whole("--limit", 200) ?? 30, commits: whole("--commits", 2e4), parallel: whole("--parallel", 16), minutes: whole("--minutes", 1440), trace: flags["--trace"] === true, reviewer: str("--reviewer"), reviews: whole("--reviews", 50) ?? 10, yes: flags["--yes"] === true, json: str("--json") };
+  }
   if (command === "verify") {
     const m = positional[0]?.match(/^[A-Za-z]+-(\d+)$|^(\d+)$/);
     if (!m) throw new Error("verify needs an incident like INC-12");
@@ -245,7 +261,7 @@ function parseArgs(argv) {
   if (command === "prove") {
     if (!str("--fix")) throw new Error("prove needs --fix <commit>");
     if (!str("--test")) throw new Error("prove needs --test <path to the test file>");
-    return { command: "prove", fix: str("--fix"), test: str("--test"), repo: str("--repo") ?? ".", framework, install: str("--install"), runs };
+    return { command: "prove", today: flags["--today"] === true, dir, fix: str("--fix"), test: str("--test"), repo: str("--repo") ?? ".", framework, install: str("--install"), runs };
   }
   const pr = str("--pr") ? Number(str("--pr")) : void 0;
   if (pr !== void 0 && !Number.isInteger(pr)) throw new Error("--pr must be a number");
@@ -259,47 +275,54 @@ function exitCodeForProve(status) {
   return status === "proven" ? 0 : 2;
 }
 
-// lib/runner/docker.ts
-import { randomUUID } from "node:crypto";
-import fs3 from "node:fs";
-import os2 from "node:os";
-import path4 from "node:path";
-
-// lib/runner/checkout.ts
-import { createHash } from "node:crypto";
-import fs2 from "node:fs";
-import os from "node:os";
-import path2 from "node:path";
-
 // lib/runner/exec.ts
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 var TAIL = 16e3;
+var GIT_POINTERS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS"];
+function cleanEnv(extra = {}) {
+  const env = { ...process.env };
+  for (const k of GIT_POINTERS) delete env[k];
+  return { ...env, ...extra };
+}
 function exec(cmd, args, opts) {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(cmd, args, { cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"] });
-    let out2 = "";
-    const take = (b) => {
-      out2 = (out2 + b.toString("utf8")).slice(-(opts.tail ?? TAIL));
+    const child = spawn(cmd, args, { cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"], env: cleanEnv(opts.env), detached: opts.group });
+    const kill = () => {
+      try {
+        if (opts.group && child.pid) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {
+      }
     };
-    child.stdout.on("data", take);
-    child.stderr.on("data", take);
+    if (opts.group) process.once("exit", kill);
+    let out2 = "";
+    let warnings = "";
+    child.stdout.setEncoding("utf8").on("data", (s) => {
+      out2 = (out2 + s).slice(-(opts.tail ?? TAIL));
+    });
+    child.stderr.setEncoding("utf8").on("data", (s) => {
+      if (opts.stdoutOnly) warnings = (warnings + s).slice(-TAIL);
+      else out2 = (out2 + s).slice(-(opts.tail ?? TAIL));
+    });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       opts.onTimeout?.();
-      child.kill("SIGKILL");
+      kill();
     }, opts.timeoutMs);
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolve({ code, out: out2, timedOut, ms: Date.now() - started });
+      process.off("exit", kill);
+      resolve({ code, out: code === 0 ? out2 : out2 + warnings, ...opts.stdoutOnly ? { stdout: out2 } : {}, timedOut, ms: Date.now() - started });
     });
     child.on("error", (err) => {
       clearTimeout(timer);
       resolve({ code: -1, out: String(err), timedOut, ms: Date.now() - started });
     });
+    child.stdin.on("error", () => void 0);
     if (opts.input) child.stdin.end(opts.input);
     else child.stdin.end();
   });
@@ -324,16 +347,30 @@ function removeTree(dir) {
   }
 }
 
+// lib/drill/repo.ts
+var PLAIN = ["core.quotePath=false", "color.ui=false", "log.showSignature=false", "diff.renames=true", "core.fsmonitor=false", "blame.ignoreRevsFile="].flatMap((c) => ["-c", c]);
+var PLAIN_DIFF = ["--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
+
+// lib/runner/docker.ts
+import { randomUUID } from "node:crypto";
+import fs3 from "node:fs";
+import os2 from "node:os";
+import path4 from "node:path";
+
 // lib/runner/checkout.ts
+import { createHash } from "node:crypto";
+import fs2 from "node:fs";
+import os from "node:os";
+import path2 from "node:path";
 var isLocal = (url) => url.startsWith("/") || url.startsWith("file://");
 async function exportCommit(repoUrl, sha, token, dest) {
   if (!/^[0-9a-f]{7,40}$/i.test(sha) && !/^[A-Za-z0-9._/-]{1,100}$/.test(sha)) throw new Error("Invalid commit reference");
   let gitDir;
+  const auth = token ? ["-c", `http.extraHeader=Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`] : [];
   if (isLocal(repoUrl)) {
     gitDir = repoUrl.replace(/^file:\/\//, "");
   } else {
     const cache = path2.join(os.homedir(), ".cache", "aftershock", "repos", createHash("sha1").update(repoUrl).digest("hex"));
-    const auth = token ? ["-c", `http.extraHeader=Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`] : [];
     if (!fs2.existsSync(cache)) {
       fs2.mkdirSync(path2.dirname(cache), { recursive: true });
       const c = await exec("git", [...auth, "clone", "--quiet", "--bare", "--filter=blob:none", repoUrl, cache], { timeoutMs: 3e5 });
@@ -346,14 +383,31 @@ async function exportCommit(repoUrl, sha, token, dest) {
     }
     gitDir = cache;
   }
-  const archive = path2.join(dest, "..", `${path2.basename(dest)}.tar`);
-  const a = await exec("git", ["-C", gitDir, "archive", "--format=tar", "-o", archive, sha], { timeoutMs: 12e4 });
-  if (a.code !== 0) throw new Error(`Commit ${sha} does not exist in the repository`);
   fs2.mkdirSync(dest, { recursive: true });
-  const x = await exec("tar", ["-xf", archive, "-C", dest], { timeoutMs: 12e4 });
-  fs2.rmSync(archive, { force: true });
-  if (x.code !== 0) throw new Error("Could not unpack the commit");
+  const at = await exec("git", ["-C", gitDir, "rev-parse", "--absolute-git-dir"], { timeoutMs: 3e4, stdoutOnly: true });
+  if (at.code !== 0) throw new Error(`${gitDir} is not a git repository`);
+  const index = `${dest}.index`;
+  const plain = ["core.sparseCheckout=false", "core.fsmonitor=false", "core.autocrlf=false", "filter.lfs.smudge=", "filter.lfs.process=", "filter.lfs.required=false"].flatMap((c) => ["-c", c]);
+  const x = await exec("git", [...auth, ...plain, `--git-dir=${at.out.trim()}`, `--work-tree=${dest}`, "read-tree", "--reset", "-u", `${sha}^{tree}`], { cwd: dest, timeoutMs: 3e5, env: { GIT_INDEX_FILE: index } });
+  fs2.rmSync(index, { force: true });
+  if (x.code !== 0) throw new Error(`Commit ${sha} does not exist in the repository or could not be unpacked`);
 }
+function placeFile(root, file, content, executable = false) {
+  const at = path2.join(root, file);
+  const base = fs2.realpathSync(root);
+  let parent = path2.dirname(at);
+  while (!fs2.existsSync(parent)) parent = path2.dirname(parent);
+  if (!inside(base, fs2.realpathSync(parent))) throw new Error(`${file} leads outside the repository through a link`);
+  fs2.mkdirSync(path2.dirname(at), { recursive: true });
+  fs2.rmSync(at, { force: true, recursive: true });
+  fs2.writeFileSync(at, content, { mode: executable ? 493 : 420 });
+}
+function readPlaced(root, file) {
+  const at = path2.join(root, file);
+  if (!fs2.existsSync(at) || !fs2.lstatSync(at).isFile() || !inside(fs2.realpathSync(root), fs2.realpathSync(at))) return null;
+  return fs2.readFileSync(at);
+}
+var inside = (base, at) => at === base || at.startsWith(base + path2.sep);
 
 // lib/runner/adapters.ts
 function imageFor(f) {
@@ -368,6 +422,8 @@ function commandFor(f, testPath, junitPath) {
 
 // lib/runner/junit.ts
 var unescape = (s) => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+var opening = (xml, name) => xml.match(new RegExp(`<${name}\\b(?:"[^"]*"|[^">])*>`))?.[0];
+var inside2 = (xml, name) => xml.match(new RegExp(`<${name}\\b(?:"[^"]*"|[^">])*>([\\s\\S]*?)</${name}>`))?.[1];
 function attr(tag, name) {
   const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`));
   return m ? unescape(m[1]) : void 0;
@@ -380,28 +436,31 @@ function reason(short, body) {
   const compared = lines.filter((l) => /^(Expected|Received)( \w+)*:/.test(l) && l !== first).slice(0, 2);
   return [first, ...compared].join(" \xB7 ").slice(0, 600);
 }
+function testcases(xml) {
+  const plain = xml.replace(/<(system-out|system-err|properties)\b(?:\s[^>]*[^/>])?>[\s\S]*?<\/\1>/g, "");
+  return plain.match(/<testcase\b(?:\s+[\w:.-]+="[^"]*")*\s*(?:\/>|>[\s\S]*?<\/testcase>)/g) ?? [];
+}
 function parseJUnit(xml, durationMs, framework) {
-  const cases = xml.match(/<testcase\b[\s\S]*?(?:\/>|<\/testcase>)/g) ?? [];
+  const cases = testcases(xml);
   if (cases.length === 0) {
     const suiteErr = xml.match(/<testsuite\b[^>]*\serrors="([1-9]\d*)"/);
     return { outcome: "error", durationMs, message: suiteErr ? "The test file failed to load" : "No test ran" };
   }
   for (const c of cases) {
-    const err = c.match(/<error\b[^>]*>/);
+    const err = opening(c, "error");
     if (err) {
-      const message = attr(err[0], "message") ?? "Test errored before running";
+      const message = attr(err, "message") ?? "Test errored before running";
       if (framework === "playwright" && !/browserType\.launch|Executable doesn't exist|webServer|ERR_CONNECTION_REFUSED|Cannot find (module|package)/.test(message)) return { outcome: "failed", durationMs, message: message.slice(0, 600) };
-      const lines = message === "collection failure" ? unescape(c.match(/<error\b[^>]*>([\s\S]*?)<\/error>/)?.[1] ?? "").split("\n").map((l) => l.trim()).filter(Boolean) : [];
+      const lines = message === "collection failure" ? unescape(inside2(c, "error") ?? "").split("\n").map((l) => l.trim()).filter(Boolean) : [];
       const why = lines.filter((l) => /^E\s/.test(l)).at(-1)?.replace(/^E\s+/, "") ?? lines.at(-1);
       return { outcome: "error", durationMs, message: why ? `${message}: ${why.slice(0, 300)}` : message };
     }
     if (/<skipped\b/.test(c)) return { outcome: "error", durationMs, message: "The test was skipped" };
   }
   for (const c of cases) {
-    const f = c.match(/<failure\b[^>]*>/);
+    const f = opening(c, "failure");
     if (f) {
-      const body = c.match(/<failure\b[^>]*>([\s\S]*?)<\/failure>/)?.[1];
-      return { outcome: "failed", durationMs, message: reason(attr(f[0], "message"), body) };
+      return { outcome: "failed", durationMs, message: reason(attr(f, "message"), inside2(c, "failure")) };
     }
   }
   return { outcome: "passed", durationMs };
@@ -451,15 +510,9 @@ ${install.out.slice(-4e3)}`);
         const message = install.timedOut ? "Dependency install timed out" : `Dependency install failed (exit ${install.code})`;
         return { installOk: false, results: Array.from({ length: spec.runs }, () => ({ outcome: "error", durationMs: 0, message })), log: redactToken(logs.join("\n\n"), spec.token), cpuMs: 0, wallMs: Date.now() - started };
       }
-      const target = path4.join(work, testPath);
-      fs3.mkdirSync(path4.dirname(target), { recursive: true });
-      fs3.writeFileSync(target, spec.testCode);
+      placeFile(work, testPath, spec.testCode);
       const files = [...(spec.overlay ?? []).map((o) => ({ ...o, base: work })), ...(frameworkDef(spec.framework).supportFiles ?? []).map((o) => ({ ...o, base: pkg }))];
-      for (const o of files) {
-        const file = path4.join(o.base, safeTestPath(o.path));
-        fs3.mkdirSync(path4.dirname(file), { recursive: true });
-        fs3.writeFileSync(file, o.content);
-      }
+      for (const o of files) placeFile(work, path4.relative(work, path4.join(o.base, safeTestPath(o.path))), o.content);
       const results = [];
       let testMs = 0;
       for (let i = 0; i < spec.runs; i++) {
@@ -476,8 +529,7 @@ ${r.out.slice(-3e3)}`);
           results.push({ outcome: "error", durationMs: r.ms, message: `Test exceeded the ${Math.round(spec.timeoutMs / 1e3)}s time limit` });
           continue;
         }
-        const file = path4.join(pkg, junit2);
-        results.push(parseJUnit(fs3.existsSync(file) ? fs3.readFileSync(file, "utf8") : "", r.ms, spec.framework));
+        results.push(parseJUnit(readPlaced(pkg, junit2)?.toString("utf8") ?? "", r.ms, spec.framework));
       }
       return { installOk: true, results, log: redactToken(logs.join("\n\n"), spec.token), cpuMs: testMs, wallMs: Date.now() - started };
     } finally {
@@ -494,7 +546,8 @@ async function firstOf(read, files) {
 }
 var corepack = (cmd) => `export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH="$HOME/.aftershock-bin:$PATH" && mkdir -p "$HOME/.aftershock-bin" && corepack enable --install-directory "$HOME/.aftershock-bin" && ${cmd}`;
 async function nodeInstall(read, pkg) {
-  const pm = pkg.packageManager?.split("@")[0];
+  const named = pkg.packageManager?.split("@")[0] ?? "";
+  const pm = ["pnpm", "yarn", "bun", "npm"].includes(named) ? named : void 0;
   if (pm === "pnpm" || !pm && await has(read, "pnpm-lock.yaml")) return corepack("pnpm install --frozen-lockfile");
   if (pm === "yarn" || !pm && await has(read, "yarn.lock")) {
     const berry = /^yarn@[2-9]/.test(pkg.packageManager ?? "") || await has(read, ".yarnrc.yml");
@@ -517,6 +570,7 @@ async function nodeRuntime(read, pkg) {
   if (majors.some((m) => m.fits || m.low === 0)) return void 0;
   return String(Math.max(...majors.map((m) => m.low)));
 }
+var MAIN_SCRIPTS = ["unit", "test:src", "test:unit", "test"];
 var OTHER_RUNNERS = [["mocha", "Mocha"], ["ava", "AVA"], ["tap", "tap"], ["jasmine", "Jasmine"], ["uvu", "uvu"]];
 async function nodeRecipe(read, raw) {
   let pkg = {};
@@ -525,7 +579,7 @@ async function nodeRecipe(read, raw) {
   } catch {
   }
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  const scripts = Object.entries(pkg.scripts ?? {}).filter(([k]) => /^(test|unit)/.test(k)).map(([, v]) => v);
+  const scripts = Object.entries(pkg.scripts ?? {}).filter(([k]) => /^(test|unit)/.test(k)).sort(([a], [b]) => MAIN_SCRIPTS.indexOf(b) - MAIN_SCRIPTS.indexOf(a)).map(([, v]) => v);
   const runs = (tool) => scripts.some((s) => new RegExp(`\\b${tool}\\b`).test(s));
   const base = { install: await nodeInstall(read, pkg), language: "TypeScript", runtime: await nodeRuntime(read, pkg) };
   if (deps["@playwright/test"] && !deps.vitest && !deps.jest) {
@@ -534,8 +588,9 @@ async function nodeRecipe(read, raw) {
     return { framework: "playwright", ...base, testDir: dir ? `${dir}/aftershock` : "e2e/aftershock" };
   }
   const framework = deps.vitest && !(runs("jest") && !runs("vitest")) ? "vitest" : "jest";
-  const config = scripts.filter((s) => s.includes(framework)).map((s) => s.match(/(?:--config|-c)[= ]([\w./-]+)/)?.[1]).find(Boolean);
-  const other = !deps.vitest && !deps.jest && !runs("jest") ? OTHER_RUNNERS.find(([d]) => deps[d])?.[1] : void 0;
+  const main2 = scripts.find((s) => s.includes(framework)) ?? "";
+  const config = main2.split(/&&|;/).find((s) => s.includes(framework))?.match(/(?:--config|-c)[= ]([\w./-]+)/)?.[1];
+  const other = !deps.vitest && !deps.jest && !runs("jest") ? OTHER_RUNNERS.find(([d]) => deps[d])?.[1] ?? "a tool Aftershock doesn't recognise" : void 0;
   return { framework, ...base, ...config ? { testArgs: `--config ${config}` } : {}, ...other ? { unsupported: other } : {} };
 }
 var TEST_GROUP = /^(tests?|testing|dev|develop|development|unittest|pytest)$/i;
@@ -566,6 +621,21 @@ function tomlKeys(toml, table) {
     depth += (code.match(/\[/g)?.length ?? 0) - (code.match(/\]/g)?.length ?? 0);
   }
   return keys;
+}
+function setupExtras(cfg, py) {
+  const section = cfg.match(/^\[options\.extras_require\]\s*\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m)?.[1] ?? "";
+  const fromCfg = [...section.matchAll(/^([\w.-]+)\s*=/gm)].map((m) => m[1]);
+  const at = py.search(/extras_require\s*=\s*\{/);
+  if (at < 0) return fromCfg;
+  const keys = [];
+  let depth = 0;
+  for (const m of py.slice(py.indexOf("{", at)).matchAll(/#.*|(["'])((?:(?!\1).)*)\1(\s*:)?|[[\]{}()]/g)) {
+    if (/^[[{(]$/.test(m[0])) depth++;
+    else if (/^[\]})]$/.test(m[0])) {
+      if (--depth === 0) break;
+    } else if (m[3] && depth === 1) keys.push(m[2]);
+  }
+  return [...fromCfg, ...keys];
 }
 function pythonRuntime(constraint, pin) {
   const pinned = pin?.trim().match(/^3\.(\d+)/)?.[1];
@@ -599,7 +669,8 @@ async function pythonRecipe(read) {
     steps.push("python -m venv .aftershock-tools && .aftershock-tools/bin/pip install -q poetry", "(.aftershock-tools/bin/poetry install -q --no-interaction --all-extras --all-groups || .aftershock-tools/bin/poetry install -q --no-interaction)");
     return { ...base, runtime, install: steps.join(" && ") };
   }
-  const extras = toml ? tomlKeys(toml, "project.optional-dependencies").filter((k) => TEST_GROUP.test(k)) : [];
+  const declared = [...toml ? tomlKeys(toml, "project.optional-dependencies") : [], ...setupExtras(await read("setup.cfg") ?? "", await read("setup.py") ?? "")];
+  const extras = [...new Set(declared)].filter((k) => TEST_GROUP.test(k));
   const groups = toml ? tomlKeys(toml, "dependency-groups").filter((k) => TEST_GROUP.test(k)) : [];
   if (await has(read, "requirements.txt")) steps.push("pip install -r requirements.txt");
   if (packaged) steps.push(`pip install -e ${extras.length ? `'.[${extras.join(",")}]'` : "."}`);
@@ -638,7 +709,10 @@ var js2 = {
     /Cannot find (?:module|package) ['"]([^'"]+)['"]/,
     /Failed to (?:load url|resolve import)\s+['"]?([^\s'"]+)/i,
     /(?:^|[\s(.,])([\w$]+)\)? is not a (?:function|constructor)/,
-    /(?:^|\s)([\w$]+) is not defined/
+    /(?:^|\s)([\w$]+) is not defined/,
+    // Replacing something on a module that doesn't have it yet (vi.spyOn, jest.spyOn).
+    /(?:Cannot spy (?:on )?the|The property) ["'`]?([\w$]+)["'`]? (?:property because it is not a function; undefined|is not defined on the)/,
+    /Property [`'"]?([\w$]+)[`'"]? does not exist in the provided object/
   ],
   load: /failed to load/i
 };
@@ -648,7 +722,9 @@ var PATTERNS = {
       /No module named ['"]([\w.]+)['"]/,
       /cannot import name ['"](\w+)['"]/,
       /name ['"](\w+)['"] is not defined/,
-      /^(?![\s\S]*'NoneType' object has no attribute)[\s\S]*has no attribute ['"](\w+)['"]/
+      /^(?![\s\S]*'NoneType' object has no attribute)[\s\S]*has no attribute ['"](\w+)['"]/,
+      /does not have the attribute ['"](\w+)['"]/
+      // unittest.mock.patch
     ],
     load: /collection failure|failed to load/i
   },
@@ -680,7 +756,7 @@ var isModule = (name) => /[./]/.test(name);
 var lastPart = (name) => name.replace(/\.[cm]?[jt]sx?$/, "").split(/[./:]+/).filter(Boolean).at(-1) ?? name;
 function identifiersOf(code) {
   return code.split("\n").map((line) => {
-    if (/^\s*(import|from|export)\b|\brequire(_relative)?\b|\bimport\(/.test(line)) return line;
+    if (/^\s*(import|from|export)\b|\brequire(_relative)?\b|\bimport\(|\b(patch|spyOn|setattr)\b/.test(line)) return line;
     return line.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""').replace(/(^|\s)(#|\/\/).*$/, "$1");
   }).join("\n");
 }
@@ -697,7 +773,7 @@ function absentCode(r, ctx) {
 }
 function isNewFile(file, diff) {
   const sections = diff.split(/^diff --git /m).length > 1 ? diff.split(/^(?=diff --git )/m) : diff.split(/^(?=--- )/m);
-  const section = sections.find((s) => s.split("\n").some((l) => l === `+++ b/${file}` || l === `+++ ${file}`)) ?? "";
+  const section = sections.find((s) => s.split("\n").some((l) => [`+++ b/${file}`, `+++ ${file}`].includes(l.trimEnd()))) ?? "";
   return /^--- \/dev\/null/m.test(section) || /^@@ -0,0 /m.test(section);
 }
 var DEFINES = /^[+-]\s*(?:export\s+|public\s+|private\s+|protected\s+|static\s+|async\s+)*(?:def|func|function|fun)\s+(?:\([^)]*\)\s*|self\.)?([\w?!]+)/;
@@ -798,7 +874,7 @@ function decideAdmission(before, fix, runsRequired = 3, ctx) {
 
 // cli/aftershock.ts
 var out = (s) => process.stdout.write(s + "\n");
-var git = (repo, ...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).trim();
+var git = (repo, ...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: cleanEnv() }).trim();
 async function detect(repo, framework, install) {
   const read = async (f) => fs4.existsSync(path5.join(repo, f)) ? fs4.readFileSync(path5.join(repo, f), "utf8") : null;
   const found = await detectRecipe(read);
@@ -826,8 +902,8 @@ async function prove(a) {
   out(`  before the fix ${parent.slice(0, 7)}: ${fmt(before.results)}`);
   const fixRun = before.results.every((r) => r.outcome === "failed") ? await runner.run({ ...spec, sha: fix }) : null;
   if (fixRun) out(`  on the fix     ${fix.slice(0, 7)}: ${fmt(fixRun.results)}`);
-  const changedFiles = git(repo, "diff", "--name-only", parent, fix).split("\n").filter(Boolean);
-  const proof = { framework, testCode: code, diff: git(repo, "diff", "--unified=3", parent, fix), changedFiles };
+  const changedFiles = git(repo, "diff", "--no-ext-diff", "--name-only", parent, fix).split("\n").filter(Boolean);
+  const proof = { framework, testCode: code, diff: git(repo, "diff", ...PLAIN_DIFF, "--unified=3", parent, fix), changedFiles };
   const assumed = before.results.map(() => ({ outcome: "passed", durationMs: 0 }));
   const d = decideAdmission(before.results, fixRun?.results ?? assumed, a.runs, proof);
   out(`
@@ -890,7 +966,8 @@ async function verify(a) {
 async function main() {
   try {
     const a = parseArgs(process.argv.slice(2));
-    const code = a.command === "prove" ? await prove(a) : a.command === "check" ? await check(a) : await verify(a);
+    const drill = () => import("./drill");
+    const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);
     process.exit(code);
   } catch (err) {
     process.stderr.write(`aftershock: ${err instanceof Error ? err.message : String(err)}

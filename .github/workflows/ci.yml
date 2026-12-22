@@ -19,6 +19,8 @@ jobs:
       - name: No high or critical advisories in dependencies
         run: npm audit --audit-level=high
       - run: npm run typecheck
+      # Without pytest, the tests that run the Drill on Python repositories skip themselves.
+      - run: python3 -m pip install --user --break-system-packages pytest
       - run: npm test
       - run: npm run build
         env:

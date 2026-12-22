@@ -7,6 +7,11 @@ const unescape = (s: string) =>
     .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
+/** An opening tag, whose attribute values may contain `>`. */
+const opening = (xml: string, name: string) => xml.match(new RegExp(`<${name}\\b(?:"[^"]*"|[^">])*>`))?.[0];
+/** What a tag holds. */
+const inside = (xml: string, name: string) => xml.match(new RegExp(`<${name}\\b(?:"[^"]*"|[^">])*>([\\s\\S]*?)</${name}>`))?.[1];
+
 function attr(tag: string, name: string): string | undefined {
   const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`));
   return m ? unescape(m[1]) : undefined;
@@ -25,35 +30,40 @@ function reason(short: string | undefined, body: string | undefined): string {
   return [first, ...compared].join(" · ").slice(0, 600);
 }
 
+/** The report's test cases. What tests printed, and properties they recorded, are left out: they may contain anything. */
+function testcases(xml: string): string[] {
+  const plain = xml.replace(/<(system-out|system-err|properties)\b(?:\s[^>]*[^/>])?>[\s\S]*?<\/\1>/g, "");
+  return plain.match(/<testcase\b(?:\s+[\w:.-]+="[^"]*")*\s*(?:\/>|>[\s\S]*?<\/testcase>)/g) ?? [];
+}
+
 /**
  * One test file's JUnit report → one run result.
  * <failure> is an assertion that ran and failed. <error>, <skipped>, or no testcase at all
  * means the test never really ran — an environment error, never evidence.
  */
 export function parseJUnit(xml: string, durationMs: number, framework?: Framework): RunResult {
-  const cases = xml.match(/<testcase\b[\s\S]*?(?:\/>|<\/testcase>)/g) ?? [];
+  const cases = testcases(xml);
   if (cases.length === 0) {
     const suiteErr = xml.match(/<testsuite\b[^>]*\serrors="([1-9]\d*)"/);
     return { outcome: "error", durationMs, message: suiteErr ? "The test file failed to load" : "No test ran" };
   }
   for (const c of cases) {
-    const err = c.match(/<error\b[^>]*>/);
+    const err = opening(c, "error");
     if (err) {
-      const message = attr(err[0], "message") ?? "Test errored before running";
+      const message = attr(err, "message") ?? "Test errored before running";
       // Playwright reports a test that threw as an error. Only a browser or app that never started is one.
       if (framework === "playwright" && !/browserType\.launch|Executable doesn't exist|webServer|ERR_CONNECTION_REFUSED|Cannot find (module|package)/.test(message)) return { outcome: "failed", durationMs, message: message.slice(0, 600) };
       // pytest only says "collection failure" here; the reason (a missing import, a syntax error) is in the body.
-      const lines = message === "collection failure" ? unescape(c.match(/<error\b[^>]*>([\s\S]*?)<\/error>/)?.[1] ?? "").split("\n").map((l) => l.trim()).filter(Boolean) : [];
+      const lines = message === "collection failure" ? unescape(inside(c, "error") ?? "").split("\n").map((l) => l.trim()).filter(Boolean) : [];
       const why = lines.filter((l) => /^E\s/.test(l)).at(-1)?.replace(/^E\s+/, "") ?? lines.at(-1);
       return { outcome: "error", durationMs, message: why ? `${message}: ${why.slice(0, 300)}` : message };
     }
     if (/<skipped\b/.test(c)) return { outcome: "error", durationMs, message: "The test was skipped" };
   }
   for (const c of cases) {
-    const f = c.match(/<failure\b[^>]*>/);
+    const f = opening(c, "failure");
     if (f) {
-      const body = c.match(/<failure\b[^>]*>([\s\S]*?)<\/failure>/)?.[1];
-      return { outcome: "failed", durationMs, message: reason(attr(f[0], "message"), body) };
+      return { outcome: "failed", durationMs, message: reason(attr(f, "message"), inside(c, "failure")) };
     }
   }
   return { outcome: "passed", durationMs };
@@ -63,12 +73,12 @@ export type TestCase = { file: string; name: string; outcome: RunOutcome | "skip
 
 /** Every test in a suite's report, each with its own result: one skipped or broken test says nothing about the others. */
 export function parseCases(xml: string): TestCase[] {
-  return (xml.match(/<testcase\b[\s\S]*?(?:\/>|<\/testcase>)/g) ?? []).flatMap((c): TestCase[] => {
-    const tag = c.match(/<testcase\b[^>]*>/)![0];
+  return testcases(xml).flatMap((c): TestCase[] => {
+    const tag = opening(c, "testcase")!;
     // Jest reports a file that doesn't load twice: the reason as an error, then an empty failure.
     if (attr(tag, "classname") === "Test suite failed to run") {
       const file = (attr(tag, "file") ?? attr(tag, "name") ?? "").replace(/^\/w\//, "");
-      return /<error\b/.test(c) ? [{ file, name: file, outcome: "error", message: reason(undefined, c.match(/<error\b[^>]*>([\s\S]*?)<\/error>/)?.[1].replace(/●\s*Test suite failed to run/, "")) }] : [];
+      return /<error\b/.test(c) ? [{ file, name: file, outcome: "error", message: reason(undefined, inside(c, "error")?.replace(/●\s*Test suite failed to run/, "")) }] : [];
     }
     // pytest and jest-junit name the file; Vitest uses it as the class name.
     const file = (attr(tag, "file") ?? attr(tag, "classname") ?? "").replace(/^\/w\//, "");

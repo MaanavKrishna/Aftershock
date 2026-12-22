@@ -1,6 +1,6 @@
-import { brokenTests, caseKey, judge, steadyTests, testRate, type Broken, type Judged } from "@/lib/domain/catch";
-import { absentCode, addedByFix, missingName } from "@/lib/domain/missing";
-import { findFixes, type Candidate } from "@/lib/history/find";
+import { brokenTests, judge, repeated, steadyTests, caseKey, testRate, type Broken, type Judged } from "@/lib/domain/catch";
+import { absentCode, addedByFix, ARITY, changesSignature, missingName } from "@/lib/domain/missing";
+import { findFixes, isSourcePath, isTestPath, type Candidate } from "@/lib/history/find";
 import { isOwn, ownTests } from "@/lib/history/ownTests";
 import { slimPytest } from "@/lib/history/slimTest";
 import { DockerWorkspace, type Change, type Workspace } from "@/lib/runner/batch";
@@ -12,7 +12,7 @@ import type { RepoReader } from "./repo";
 import { introducedBy, proveInHistory, type Proof } from "./introduced";
 import { changesBehaviour, undoFix, type Undone } from "./undo";
 import type { DrillReport, DrillResult } from "./types";
-import { checkTypes, findTypeChecker, newErrors, type TypeChecker } from "./typeChecker";
+import { checkTypes, findTypeChecker, newErrors, noticesMistakes, type TypeChecker } from "./typeChecker";
 
 export type OpenWorkspace = (sha: string) => Promise<{ workspace: Workspace } | { error: string }>;
 export type DrillOptions = {
@@ -65,9 +65,11 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
 
     const checker = await findTypeChecker(o.repo.reader(o.head, o.workdir));
     const typesBefore = checker ? await checkTypes(ws, checker) : null;
-    if (checker && typesBefore) report.suite.types = checker.name;
+    const typed = checker && typesBefore && (await noticesMistakes(ws, checker, typesBefore, await typedFiles(o, picked))) ? checker : null;
+    if (typed) report.suite.types = typed.name;
 
-    const bench: Bench = { o, ws, open, steady, checker: typesBefore ? checker : null, typesBefore: typesBefore ?? [] };
+    const paths = new Set([...(await o.repo.files(o.head)), ...likely.flatMap((c) => c.tests)]);
+    const bench: Bench = { o, ws, open, steady, paths, checker: typed, typesBefore: typesBefore ?? [] };
     if (!(await control(bench, picked))) return done("Breaking your code on purpose made no test fail, so the tests aren't running against this copy of the code.");
 
     o.say(`${steady.size} steady tests. Bringing back ${picked.length} old bugs, one at a time…`);
@@ -80,7 +82,13 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
       return { ...r, ...(introduced ? { introduced } : {}), fix: { sha, date, title, sources, ...(pr ? { pr } : {}) } } satisfies DrillResult;
     });
     if (report.results.length < picked.length) report.stoppedEarly = { planned: picked.length };
-    if (o.review) report.reviewer = (await reviewLane(bench, likely, o.review)) ?? undefined;
+    // Everything above is already worth reporting, whatever happens to the reviewer.
+    if (o.review) {
+      report.reviewer = (await reviewLane(bench, likely, o.review).catch((err) => {
+        o.say(`The reviewer could not be tested: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      })) ?? undefined;
+    }
     return done();
   } finally {
     await ws.close();
@@ -128,18 +136,19 @@ async function replayable(o: DrillOptions, likely: Candidate[]): Promise<{ picke
   return { picked, movedOn };
 }
 
-type Bench = { o: DrillOptions; ws: Workspace; open: OpenWorkspace; steady: Set<string>; checker: TypeChecker | null; typesBefore: string[] };
+type Bench = { o: DrillOptions; ws: Workspace; open: OpenWorkspace; steady: Set<string>; /** Every path today, and the tests of past fixes. */ paths: Set<string>; checker: TypeChecker | null; typesBefore: string[] };
 
 /** Makes a file unusable. If no test notices for any of the busiest files, the tests are not testing this code. */
 async function control({ o, ws, steady }: Bench, picked: Picked[]): Promise<boolean> {
   const count = new Map<string, number>();
   for (const f of picked.flatMap((c) => c.undone.changes.map((x) => x.path))) count.set(f, (count.get(f) ?? 0) + 1);
-  const files = [...count].sort((a, b) => b[1] - a[1]).map(([f]) => f);
+  const files = [...count].sort((a, b) => b[1] - a[1]).map(([f]) => f).filter((f) => isSourcePath(o.recipe.framework, f));
   const changes: Change[] = [];
   for (const path of files.slice(0, 5)) if ((await o.repo.file(o.head, path)) !== null) changes.push({ path, content: path.endsWith(".py") ? 'raise RuntimeError("aftershock control")\n' : 'throw new Error("aftershock control");\n' });
   if (!changes.length) return true; // every file is gone from today's code, so there is nothing to undo either
   const run = await ws.suite({ changes });
-  return !run.ok || brokenTests(steady, run.cases).length > 0;
+  // A run that didn't happen only counts when the broken file is why: not when Docker failed or time ran out.
+  return run.ok ? brokenTests(steady, run.cases).length > 0 : run.log.includes("aftershock control");
 }
 
 /** Brings one bug back into today's code and sees what notices. */
@@ -147,33 +156,33 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
   const { o } = b;
   const { own, diff } = await ownOf(o, c);
   const evidence = {
-    broken: [] as Broken[], typeErrors: [] as string[], provenInHistory: false,
-    isOwn: (t: { file: string; name: string }) => isOwn(own, inRepo(o, t)),
+    broken: [] as Broken[], typeErrors: [] as string[], provenInHistory: false, ownPassing: [] as string[],
+    isOwn: (t: { file: string; name: string }) => isOwn(own, inRepo(b, t)),
     onlyMissingCode: addedBy(o, c, diff),
   };
   // Tests that import the changed files come first, because a full suite can take minutes. Only a full run can say nothing failed.
   const present = undone.changes.filter((x) => x.content !== null).map((x) => x.path);
   if (frameworkDef(o.recipe.framework).findsRelated && present.length === undone.changes.length) {
     const quick = await b.ws.suite({ changes: undone.changes, related: present });
-    if (quick.ok) evidence.broken = brokenTests(b.steady, quick.cases, { partial: true });
+    if (quick.ok) evidence.broken = brokenTests(b.steady, quick.cases);
   }
   if (!evidence.broken.some((t) => !evidence.isOwn(t) && !evidence.onlyMissingCode(t))) {
     const run = await b.ws.suite({ changes: undone.changes });
     if (!run.ok) return judge({ ...evidence, broken: [], unclear: run.reason });
     evidence.broken = brokenTests(b.steady, run.cases);
+    evidence.ownPassing = [...steadyTests([run.cases])].filter((k) => b.steady.has(k) && run.cases.some((t) => caseKey(t) === k && evidence.isOwn(t)));
   }
   if (evidence.broken.length) {
     // A failure that doesn't repeat is noise, not a catch.
-    const files = [...new Set(evidence.broken.map((t) => inRepo(o, t).file))].slice(0, 40);
+    const files = [...new Set(evidence.broken.map((t) => inRepo(b, t).file))].slice(0, 40);
     const again = await b.ws.suite({ changes: undone.changes, files });
     if (!again.ok) return judge({ ...evidence, broken: [], unclear: again.reason });
-    const keys = new Set(again.cases.filter((t) => t.outcome === "passed").map(caseKey));
     const checked = new Set(files);
-    evidence.broken = evidence.broken.filter((t) => checked.has(inRepo(o, t).file) && !keys.has(caseKey(t)));
+    evidence.broken = repeated(evidence.broken.filter((t) => checked.has(inRepo(b, t).file)), again.cases);
   }
   if (b.checker) {
     const after = await checkTypes(b.ws, b.checker, undone.changes);
-    const isNewCode = (e: string) => [...e.matchAll(/['"`]([\w$.]+)['"`]/g)].some((m) => addedByFix(m[1], diff, [...c.sources, ...c.tests]));
+    const isNewCode = (e: string) => [...e.matchAll(/['"`]([\w$.]+)['"`]/g)].some((m) => addedByFix(m[1], diff, [...c.sources, ...c.tests])) || (ARITY.test(e) && changesSignature(diff));
     evidence.typeErrors = after ? newErrors(b.typesBefore, after).filter((e) => !isNewCode(e)) : [];
   }
   const verdict = judge(evidence);
@@ -189,21 +198,24 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
 async function withProof<T>(b: Bench, fix: Candidate, use: (proof: Proof) => Promise<T>): Promise<T | null> {
   const { o } = b;
   const { own, tests, diff } = await ownOf(o, fix);
-  const files = tests.flatMap((t) => (t.fix === null ? [] : [{ path: t.path, content: t.fix }]));
-  if (!files.length || !own.length) return null;
-  const mine = (t: { file: string; name: string }) => isOwn(own, inRepo(o, t));
-  const code = files.map((f) => f.content).join("\n");
-  const slim = o.trace && o.recipe.framework === "pytest" ? slimTests(files, own) : null;
-  const only = {
+  const present = tests.flatMap((t) => (t.fix === null ? [] : [{ path: t.path, content: t.fix }]));
+  if (!present.length || !own.length) return null;
+  const overlay = await testFilesOf(o, fix);
+  const code = present.map((f) => f.content).join("\n");
+  const slim = o.trace && o.recipe.framework === "pytest" ? slimTests(present, own) : null;
+  const how = {
+    overlay, files: present.map((f) => f.path),
+    slim: slim && overlay.map((f) => slim.find((s) => s.path === f.path) ?? f),
+    isOwn: (t: { file: string; name: string }) => isOwn(own, inRepo(b, t)),
     addedByFix: addedBy(o, fix, diff),
-    absent: (t: Broken) => absentCode({ outcome: "failed", durationMs: 0, message: t.message }, { framework: o.recipe.framework, testCode: code }),
+    absent: (t: Broken) => absentCode({ outcome: "failed", durationMs: 0, message: t.message }, { framework: o.recipe.framework, testCode: code }) || ARITY.test(t.message ?? ""), // older code may not take those arguments yet
   };
-  const here = await proveInHistory(b.ws, fix, files, mine, slim, only);
+  const here = await proveInHistory(b.ws, fix, how);
   if (here) return use(here);
   const opened = await b.open(fix.sha);
   if ("error" in opened) return null;
   try {
-    const then = await proveInHistory(opened.workspace, fix, files, mine, slim, only);
+    const then = await proveInHistory(opened.workspace, fix, how);
     return then && (await use(then));
   } finally {
     await opened.workspace.close();
@@ -214,7 +226,7 @@ async function withProof<T>(b: Bench, fix: Candidate, use: (proof: Proof) => Pro
 export function slimTests(files: { path: string; content: string }[], own: ReturnType<typeof ownTests>): Change[] | null {
   const out = files.map((f) => {
     const mine = own.find((t) => t.file === f.path);
-    return { path: f.path, content: mine?.names.length ? slimPytest(f.content, mine.names) : null };
+    return { path: f.path, content: mine?.tests.length ? slimPytest(f.content, mine.tests.map((x) => x.name)) : null };
   });
   return out.every((f) => f.content !== null) ? out : null;
 }
@@ -228,12 +240,37 @@ async function ownOf(o: DrillOptions, c: Candidate) {
 
 /** Whether a failure only says that something this fix added is gone. */
 const addedBy = (o: DrillOptions, c: Candidate, diff: string) => (t: Broken) => {
+  if (ARITY.test(t.message ?? "") && changesSignature(diff)) return true; // called in a way the fix made possible
   const name = missingName(o.recipe.framework, t.message);
   return name !== null && addedByFix(name, diff, [...c.sources, ...c.tests]);
 };
 
+/** Everything a fix changed in its test folders, exactly as it left it: tests, helpers, fixtures and data. */
+async function testFilesOf(o: DrillOptions, c: Candidate): Promise<Change[]> {
+  const paths = (await o.repo.changed(c.parent, c.sha)).filter((f) => isTestPath(o.recipe.framework, f));
+  const files = await Promise.all(paths.map(async (path): Promise<Change | null> => {
+    const [content, kind] = await Promise.all([o.repo.bytes(c.sha, path), o.repo.kind(c.sha, path)]);
+    return kind === "link" || kind === "other" ? null : { path, content, executable: kind === "executable" };
+  }));
+  return files.filter((f) => f !== null);
+}
+
+/** Source files the type checker should be able to see. */
+async function typedFiles(o: DrillOptions, picked: Picked[]): Promise<{ path: string; content: string }[]> {
+  const out: { path: string; content: string }[] = [];
+  for (const path of new Set(picked.flatMap((p) => p.undone.changes.map((c) => c.path)))) {
+    const content = /\.(py|[cm]?tsx?)$/.test(path) && isSourcePath(o.recipe.framework, path) ? await o.repo.file(o.head, path) : null;
+    if (content !== null) out.push({ path, content });
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
 /** Reports name files from the folder tests run in; history names them from the repository root. */
-const inRepo = <T extends { file: string }>(o: DrillOptions, t: T): T => (o.workdir && !t.file.startsWith(`${o.workdir}/`) ? { ...t, file: `${o.workdir}/${t.file}` } : t);
+const inRepo = <T extends { file: string }>({ o, paths }: Bench, t: T): T => {
+  const full = o.workdir ? `${o.workdir}/${t.file}` : t.file;
+  return !o.workdir || (!paths.has(full) && (paths.has(t.file) || t.file.startsWith(`${o.workdir}/`))) ? t : { ...t, file: full };
+};
 
 async function pool<T, R>(items: T[], size: number, more: () => boolean, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];

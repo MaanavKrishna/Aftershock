@@ -1,38 +1,47 @@
 import { brokenTests, caseKey, steadyTests, type Broken } from "@/lib/domain/catch";
+import { sameFailure } from "@/lib/domain/missing";
 import { findEpicenter, type Probe } from "@/lib/domain/epicenter";
 import type { Candidate } from "@/lib/history/find";
 import type { Change, Workspace } from "@/lib/runner/batch";
 import type { RepoReader } from "./repo";
 
-/** A bug proven in history: these tests fail before its fix and pass on it, in this installation. */
-export type Proof = { ws: Workspace; tests: Change[]; files: string[]; keys: Set<string>; /** True when a failure only says that code isn't there yet. */ absent: (t: Broken) => boolean };
+/**
+ * A bug proven in history: these tests fail before its fix and pass on it, in this installation.
+ * `failures` holds how each one failed just before the fix: only that same failure is the same bug.
+ */
+export type Proof = { ws: Workspace; overlay: Change[]; files: string[]; failures: Map<string, string | undefined>; /** True when a failure only says that code isn't there yet. */ absent: (t: Broken) => boolean };
 export type Introduced = { sha: string; parent: string; subject: string; arrivedWithCode: boolean; runs: number } | { unavailable: string };
 
 /**
  * Runs a fix's own tests on the fix and on the commit before it, inside an installation that may belong
- * to another commit. Returns the tests that prove the bug, or null when they can't. `slim` is the same
- * tests without unrelated parts of their files, which code older than the fix may not support.
+ * to another commit. Returns the tests that prove the bug, or null when they can't.
+ * `overlay` is everything the fix changed in its tests (helpers and data too), so only the fix itself
+ * differs. `slim` is the same with unrelated parts of the test files left out, which older code may not support.
  */
-export async function proveInHistory(ws: Workspace, c: Pick<Candidate, "sha" | "parent">, tests: Change[], isOwn: (t: { file: string; name: string }) => boolean, slim: Change[] | null, only: { addedByFix: (t: Broken) => boolean; absent: (t: Broken) => boolean }): Promise<Proof | null> {
-  const files = tests.map((t) => t.path);
-  const on = (tree: string) => ws.suite({ tree, changes: tests, files });
+export async function proveInHistory(
+  ws: Workspace,
+  c: Pick<Candidate, "sha" | "parent">,
+  o: { overlay: Change[]; files: string[]; slim: Change[] | null; isOwn: (t: { file: string; name: string }) => boolean; addedByFix: (t: Broken) => boolean; absent: (t: Broken) => boolean },
+): Promise<Proof | null> {
+  const on = (tree: string) => ws.suite({ tree, changes: o.overlay, files: o.files });
   const fixed = await on(c.sha);
   if (!fixed.ok) return null;
-  const passing = new Set([...steadyTests([fixed.cases])].filter((k) => fixed.cases.some((t) => caseKey(t) === k && isOwn(t))));
+  const passing = new Set([...steadyTests([fixed.cases])].filter((k) => fixed.cases.some((t) => caseKey(t) === k && o.isOwn(t))));
   if (!passing.size) return null;
-  const one = await on(c.parent);
-  if (!one.ok) return null;
-  const failing = brokenTests(passing, one.cases).filter((t) => !only.addedByFix(t));
-  if (!failing.length) return null;
-  const two = await on(c.parent);
-  if (!two.ok) return null;
-  const again = new Set(brokenTests(passing, two.cases).map(caseKey));
-  const keys = new Set(failing.map(caseKey).filter((k) => again.has(k)));
-  if (!keys.size) return null;
-  const proof: Proof = { ws, tests, files, keys, absent: only.absent };
+  // Only a test that ran and failed proves anything: one that could not be set up or loaded does not.
+  const failing = async () => {
+    const run = await on(c.parent);
+    return run.ok ? brokenTests(passing, run.cases).filter((t) => t.outcome === "failed" && !t.loadError && !o.addedByFix(t)) : [];
+  };
+  const one = await failing();
+  if (!one.length) return null;
+  const again = new Set((await failing()).map(caseKey));
+  const failures = new Map(one.filter((t) => again.has(caseKey(t))).map((t) => [caseKey(t), t.message]));
+  if (!failures.size) return null;
+  const proof: Proof = { ws, overlay: o.overlay, files: o.files, failures, absent: o.absent };
   // The slim version replaces the full one only if it proves the same bug.
-  if (slim) {
-    const lean = { ...proof, tests: slim };
+  if (o.slim) {
+    const lean = { ...proof, overlay: o.slim };
     if ((await probeAt(lean, c.sha)) === "pass" && (await probeAt(lean, c.parent)) === "fail") return lean;
   }
   return proof;
@@ -45,11 +54,12 @@ async function probeAt(p: Proof, sha: string): Promise<Probe> {
   return r === "error" ? probeWith(p, sha, true) : r;
 }
 async function probeWith(p: Proof, sha: string, ownSetup: boolean): Promise<Probe> {
-  const run = await p.ws.suite({ tree: sha, changes: p.tests, files: p.files, ownSetup });
+  const run = await p.ws.suite({ tree: sha, changes: p.overlay, files: p.files, ownSetup });
   if (!run.ok) return "error";
-  const failed = brokenTests(p.keys, run.cases);
-  if (!failed.length) return run.cases.some((t) => p.keys.has(caseKey(t)) && t.outcome === "passed") ? "pass" : "error";
-  if (failed.some((t) => !p.absent(t) && !t.loadError)) return "fail";
+  const failed = brokenTests(new Set(p.failures.keys()), run.cases);
+  if (!failed.length) return run.cases.some((t) => p.failures.has(caseKey(t)) && t.outcome === "passed") ? "pass" : "error";
+  if (failed.some((t) => sameFailure(t.message, p.failures.get(caseKey(t))))) return "fail";
+  // Failing in some other way is neither the bug nor its absence, unless the code simply isn't there yet.
   return failed.every((t) => p.absent(t)) ? "absent" : "error";
 }
 
@@ -71,7 +81,7 @@ export function linesBeforeFix(diff: string): Map<string, number[]> {
       flush();
       path = "";
       inHunk = false;
-    } else if (!inHunk && l.startsWith("--- ")) path = l.startsWith("--- a/") ? l.slice(6) : "";
+    } else if (!inHunk && l.startsWith("--- ")) path = l.startsWith("--- a/") ? l.slice(6).trimEnd() : "";
     else if (/^@@ /.test(l)) {
       flush();
       n = Number(l.match(/^@@ -(\d+)/)?.[1] ?? 0);

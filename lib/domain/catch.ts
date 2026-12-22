@@ -22,13 +22,19 @@ export function steadyTests(runs: TestCase[][]): Set<string> {
   return new Set([...(passed[0] ?? [])].filter((k) => passed.every((p) => p.has(k))));
 }
 
+/** Of these failures, the ones a second run doesn't clear: a test that now passes in every case was only noise. */
+export function repeated(broken: Broken[], again: TestCase[]): Broken[] {
+  const cleared = steadyTests([again]);
+  return broken.filter((t) => !cleared.has(caseKey(t)));
+}
+
 export type Broken = TestCase & { loadError?: boolean };
 
 /**
- * Steady tests that fail in a run, including those that vanished because their file no longer loads.
- * In a `partial` run a file that is simply absent was not selected, so only reported load failures count.
+ * Steady tests that fail in a run, including those whose file the report says no longer loads.
+ * A test that is simply absent proves nothing: it may not have been selected, or the run may have stopped early.
  */
-export function brokenTests(steady: Set<string>, run: TestCase[], o: { partial?: boolean } = {}): Broken[] {
+export function brokenTests(steady: Set<string>, run: TestCase[]): Broken[] {
   const seen = new Set(run.map(caseKey));
   const failed: Broken[] = run.filter((t) => (t.outcome === "failed" || t.outcome === "error") && steady.has(caseKey(t)));
   // pytest and Jest report a file that doesn't load as an error; Vitest as a failed test named after the file.
@@ -43,7 +49,7 @@ export function brokenTests(steady: Set<string>, run: TestCase[], o: { partial?:
     ...failed,
     ...missing.flatMap((m) => {
       const load = why(m.file);
-      return filesSeen.has(m.file) || (o.partial && !load) ? [] : [{ ...m, outcome: "error" as const, loadError: true, message: load?.message }];
+      return filesSeen.has(m.file) || !load ? [] : [{ ...m, outcome: "error" as const, loadError: true, message: load.message }];
     }),
   ];
 }
@@ -57,6 +63,8 @@ export type Evidence = {
   typeErrors: string[];
   /** The fix's own test failed before the fix and passed on it, at that point in history. */
   provenInHistory: boolean;
+  /** Tests that came with the fix, are steady today, and still passed with the fix undone. */
+  ownPassing: string[];
   /** Set when the run can't be trusted. */
   unclear?: string;
 };
@@ -71,6 +79,8 @@ export function judge(e: Evidence): Judged {
   const provenBy = own.length || e.provenInHistory ? ("own test" as const) : others.length ? ("other tests" as const) : undefined;
   const base = { proven: Boolean(provenBy), ...(provenBy ? { provenBy } : {}) };
   if (others.length) return { ...base, outcome: "tests", by: others.map(caseKey), reason: `${others.length} test${others.length === 1 ? "" : "s"} written for something else failed` };
+  // The bug's own test is still there and still passes, so whatever was undone is not what it tests.
+  if (!own.length && e.ownPassing.length) return { ...none("unclear", "Its own test still passes with the fix undone, so undoing it didn't bring the bug back"), proven: false, provenBy: undefined };
   if (e.typeErrors.length) return { ...base, outcome: "types", by: e.typeErrors, reason: "The type checker reported it" };
   if (own.length) return { ...base, outcome: "own-test", by: own.map(caseKey), reason: "Only the test written for this bug failed" };
   if (e.broken.length) return { ...base, outcome: "unclear", by: [], reason: "Undoing the fix also removes code that newer code uses, so this isn't how the bug would come back" };

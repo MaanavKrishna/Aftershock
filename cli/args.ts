@@ -43,7 +43,7 @@ export function parseArgs(argv: string[]): Args {
   const framework = str("--framework") as Framework | undefined;
   if (framework && !isFramework(framework)) throw new Error(`--framework must be one of: ${FRAMEWORK_IDS.join(", ")}`);
 
-  const dir = str("--dir")?.replace(/^\.\/|\/+$/g, "") || undefined;
+  const dir = str("--dir")?.replace(/^(\.\/)+|\/+$/g, "").replace(/^\.$/, "") || undefined;
   if (command === "drill") {
     const whole = (k: string, max: number) => {
       const v = str(k);

@@ -46,7 +46,7 @@ describe.runIf(dockerAvailable())("the Drill reads JavaScript suites", () => {
       for (const changes of [wrong, crash]) {
         const [all, related] = await Promise.all([cases({ changes }), cases({ changes, related: ["src/a.js"] })]);
         expect(related.some((c) => c.file === "test/b.test.js")).toBe(false);
-        for (const broken of [brokenTests(steady, all), brokenTests(steady, related, { partial: true })]) {
+        for (const broken of [brokenTests(steady, all), brokenTests(steady, related)]) {
           expect(broken).toEqual([expect.objectContaining({ file: "test/a.test.js", message: expect.stringMatching(changes === crash ? /boom/ : /9/) })]);
         }
       }
