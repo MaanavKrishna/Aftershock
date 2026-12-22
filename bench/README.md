@@ -36,3 +36,17 @@ A lead becomes a **proven miss** only when a new test fails with the fix undone 
 2. Would you want a test for this in the project, knowing it costs upkeep?
 
 A miss counts only when both answer yes to both. Judges also get planted controls, unmarked: harmless changes that should get a no, and serious bugs that should get a yes. A judge who fails a control has all their answers discarded.
+
+## What happened to these rules
+
+The plan was one pass with a frozen build. The first pass, on 2026-12-22, showed that build was giving wrong answers, so it was stopped and all 20 repositories were run again with a fixed one. The second pass is therefore **not a blind test**: these projects are where the faults were found. The first pass's results are kept beside it.
+
+Faults the first pass showed, all fixed before the second:
+
+- The test container had no git, so tests that need it (a third to a half of them in commitizen and pre-commit) could never notice anything. One bug was reported as getting past everything although its own test exists.
+- On a busy machine, unrelated tests that failed several runs in a row were taken for a catch. They must now also pass without the bug at that moment.
+- A fix's own tests weren't always recognised, which overstated what *other* tests catch (3 results).
+- Installing failed for projects that pin an exact pnpm version, ask for a Node version that no longer ships corepack, refuse `npx`, or have setup scripts that need git or a terminal.
+- Older commits were installed with today's recipe, which hid most of what can be proven in history.
+
+Limits of the machine it ran on, not of the projects or the Drill: Docker Hub's download limit and Yarn's download site were worked round with Google's mirror of the same images and the same Yarn release from npm.
