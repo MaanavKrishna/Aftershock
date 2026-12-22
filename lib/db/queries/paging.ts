@@ -10,7 +10,7 @@ export type CursorKind = "incident" | "check" | "memory" | "audit";
 
 export const MAX_PAGE = 200;
 
-/** Timestamp sort keys: UTC with microseconds, as written by `tsKey` in scope.ts. */
+/** Timestamp sort keys: UTC with microseconds, as written by `tsKey` in keyset.ts. */
 const TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 /** Largest value of a Postgres `integer` column (incident numbers). */
 const MAX_INT = 2 ** 31 - 1;
