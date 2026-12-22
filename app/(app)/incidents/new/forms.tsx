@@ -1,6 +1,7 @@
 "use client";
 import { useActionState } from "react";
-import { createIncident, extractPostmortem, type FormState } from "../../actions";
+import { createIncident, extractPostmortem } from "../../actions/incidents";
+import type { FormState } from "../../actions/shared";
 import { TextField, TextArea, SelectField, FormMessage } from "@/components/ui/Field";
 import { buttonClass } from "@/components/ui/Button";
 import { Verdict } from "@/components/ui/Verdict";

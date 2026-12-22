@@ -101,7 +101,7 @@ describe("scoped writes", () => {
 
 describe("overrideCheck action", () => {
   test("refuses members, short reasons and unknown checks, then records the override with activity", async () => {
-    const { overrideCheck } = await import("@/app/(app)/actions");
+    const { overrideCheck } = await import("@/app/(app)/actions/checks");
     const w = await world();
     const form = (checkId: string, reason: string) => {
       const f = new FormData();
@@ -122,7 +122,8 @@ describe("overrideCheck action", () => {
   });
 
   test("dismissing and editing go through the workspace scope", async () => {
-    const { dismissSuggestedFix, editIncident } = await import("@/app/(app)/actions");
+    const { dismissSuggestedFix } = await import("@/app/(app)/actions/timeTravel");
+    const { editIncident } = await import("@/app/(app)/actions/incidents");
     const [a, b] = [await world(), await world()];
     who.current = { workspaceId: b.ws.id, userId: b.user.id, role: "owner" };
     const f = new FormData();

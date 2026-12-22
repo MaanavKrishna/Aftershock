@@ -15,7 +15,7 @@ import { LessonsSync } from "@/components/app/LessonsSync";
 import { incidentKey } from "@/lib/domain/ids";
 import { renderLessons } from "@/lib/domain/lessons";
 import { stamp, timeAgo, word } from "@/lib/format";
-import { measureStrength, releaseQuarantine, reproveNow } from "../actions";
+import { measureStrength, releaseQuarantine, reproveNow } from "../actions/memory";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { flagEnabled } from "@/lib/flags";
 import type { Scoped } from "@/lib/db/queries/scope";

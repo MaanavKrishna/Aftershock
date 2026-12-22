@@ -1,6 +1,7 @@
 "use client";
 import { useActionState } from "react";
-import { editIncident, type FormState } from "@/app/(app)/actions";
+import { editIncident } from "@/app/(app)/actions/incidents";
+import type { FormState } from "@/app/(app)/actions/shared";
 import { TextArea, TextField, FormMessage } from "@/components/ui/Field";
 import { buttonClass } from "@/components/ui/Button";
 import { ChevronDown } from "@/components/ui/icons";

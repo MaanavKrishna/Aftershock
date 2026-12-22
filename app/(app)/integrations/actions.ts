@@ -6,7 +6,7 @@ import { authorize, currentScope } from "@/lib/auth/scope";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { encrypt, decrypt } from "@/lib/crypto";
-import type { FormState } from "../actions";
+import type { FormState } from "../actions/shared";
 import type { IntakeKind } from "@/lib/db/schema";
 import { flagEnabled } from "@/lib/flags";
 import { audit } from "@/lib/data/lifecycle";

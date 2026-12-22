@@ -37,18 +37,28 @@ Each workflow is a deterministic `"use workflow"` function calling `"use step"` 
 ## Code layout
 
 ```
-app/(site)/            public site: home, pricing, security, docs, sign in
-app/(app)/             product: overview, incidents, time travel, memory, pull requests,
-                       repositories, integrations, settings, onboarding; server actions
+app/(site)/            public site: home, product, pricing, security, evidence, docs, changelog
+app/(auth)/            sign in
+app/(app)/             product: overview, incidents, time travel, memory, pull requests, insights,
+                       repositories, integrations, settings, onboarding
+app/(app)/actions/     server actions, one file per topic (integrations, notifications and Ask keep
+                       theirs beside their page); shared.ts holds what they share
+app/report/            read-only reliability report behind a secret link
+app/.well-known/       public keys that verify evidence bundles
 app/api/auth/          GitHub OAuth, demo sign-in, workspace switch, sign out
 app/api/webhooks/      GitHub and every alert source (signature- or token-verified, rate-limited)
 app/api/v1/            HTTP API (token or session)
+app/api/mcp/           MCP endpoint for coding agents
+app/api/badge/         public README badge
+app/api/health/        health check
 app/api/cron/          nightly re-check
 components/ui/         Pill, Card, Button, Field, Strip, Logo
-components/app/        sidebar, top bar, shared rows
+components/app/        sidebar, top bar, shared rows, settings tabs, insights charts
 components/site/       marketing header/footer, hero, pricing
+components/motion/     motion setup (respects reduced motion) and the proof replay
 lib/domain/            verdicts, admission, relevance, fault lines, epicenter, lessons, ids
-lib/db/                Drizzle schema, client (Neon or PGlite), workspace-scoped queries, demo seed
+lib/db/                Drizzle schema, client (Neon or PGlite), demo seed
+lib/db/queries/        workspace-scoped queries, one file per topic, put together by scoped() in scope.ts
 lib/auth/              sessions (jose), GitHub OAuth, roles, API tokens
 lib/runner/            Runner interface; Docker and Vercel Sandbox; JUnit parsing; framework adapters
 lib/git/               commit resolution, file reads and history via the GitHub API or git CLI
@@ -56,10 +66,31 @@ lib/model/             provider config, fencing of untrusted text, prompts, vali
 lib/github/            App client, REST calls, webhook routing, comments, bot PRs, suggestions
 lib/integrations/      source registry (sources.ts), signatures, receive() and intake
 lib/workflows/         time travel, PR check, suggested fix, epicenter, retro-check, nightly
+lib/timetravel/        what the workflows depend on (runner, drafter, bot PR, tokens), which tests replace
+lib/incidents/         creating incidents, linking similar past ones, suggesting a merged PR as the fix
+lib/config/            reads .aftershock/config.yaml from a repository
+lib/evidence/          evidence bundles: collecting, canonical JSON, Ed25519 signing and verifying
+lib/notify/            activity feed, notification outbox, Slack and webhook delivery, weekly digest
+lib/data/              audit entries, deletion of incidents, repositories, workspaces and accounts, CSV
+lib/billing/           plans and their allowances, metering of sandbox time
+lib/mcp/               MCP server: JSON-RPC messages and the tools it offers
+lib/drill/             the Drill: undoes past fixes in today's code and reports what notices
+lib/history/           finds likely past fixes, and the tests that came with them, in git history
+lib/reviewers/         tests an AI reviewer on past changes that introduced a bug, mixed with good ones
+lib/docs/              renders docs/*.md and CHANGELOG.md for the site
+lib/net/               outbound requests that refuse private addresses
+lib/obs/               one-line JSON logs and request ids
 lib/http/              absolute URLs, rate limiting
 cli/                   aftershock CLI (bundled with esbuild)
+action/                GitHub Action that runs a pull request's memory tests, with the bundled CLI
+scripts/               database migrations, demo-data removal, sandbox snapshot clean-up, Vercel build
 drizzle/               SQL migrations
-tests/unit, tests/integration, tests/docker, e2e/
+tests/unit/            unit tests, in folders that mirror lib/
+tests/integration/     tests of several parts together, with an in-memory database; no Docker
+tests/docker/          tests that run real containers; skipped when Docker isn't running
+tests/support/         helpers the tests share: fixture repositories and workspaces
+tests/fixtures/        sample test reports
+e2e/                   Playwright tests of the whole app
 ```
 
 ## Lists and paging

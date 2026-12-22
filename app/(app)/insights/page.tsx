@@ -9,7 +9,7 @@ import { buttonClass } from "@/components/ui/Button";
 import { CopyText } from "@/components/ui/CopyText";
 import { insightsFrom } from "@/lib/domain/insights";
 import { can } from "@/lib/auth/roles";
-import { shareReport, unshareReport } from "../actions";
+import { shareReport, unshareReport } from "../actions/report";
 
 export const metadata: Metadata = { title: "Insights" };
 

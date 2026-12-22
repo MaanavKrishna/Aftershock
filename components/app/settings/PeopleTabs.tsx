@@ -2,12 +2,9 @@ import { buttonClass } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Feedback";
 import { FormMessage, inputClass } from "@/components/ui/Field";
 import { TokenForm } from "@/app/(app)/settings/forms";
-import {
-  changeMember,
-  revokeOtherSessionsAction,
-  revokeSessionAction,
-  revokeToken,
-} from "@/app/(app)/actions";
+import { changeMember } from "@/app/(app)/actions/workspace";
+import { revokeOtherSessionsAction, revokeSessionAction } from "@/app/(app)/actions/account";
+import { revokeToken } from "@/app/(app)/actions/tokens";
 import { timeAgo } from "@/lib/format";
 import { Section, device, type Rows } from "./Section";
 

@@ -7,7 +7,7 @@ import { Card, CardHead } from "@/components/ui/Card";
 import { Verdict } from "@/components/ui/Verdict";
 import { Pill } from "@/components/ui/Pill";
 import { listImportableIssues } from "@/lib/github/issues";
-import { importIssue, backfillAction } from "../../actions";
+import { importIssue, backfillAction } from "../../actions/incidents";
 import { IncidentForm, PostmortemForm } from "./forms";
 
 export const metadata: Metadata = { title: "New incident" };

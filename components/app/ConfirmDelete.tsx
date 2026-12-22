@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useId, useState } from "react";
-import type { FormState } from "@/app/(app)/actions";
+import type { FormState } from "@/app/(app)/actions/shared";
 import { Button } from "@/components/ui/Button";
 import { FormMessage, inputClass } from "@/components/ui/Field";
 

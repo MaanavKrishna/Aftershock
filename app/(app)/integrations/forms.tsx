@@ -1,6 +1,6 @@
 "use client";
 import { useActionState } from "react";
-import type { FormState } from "../actions";
+import type { FormState } from "../actions/shared";
 import { rotateSecret, saveMapping, saveSecret, testDelivery, saveModel, testModel } from "./actions";
 import { Button } from "@/components/ui/Button";
 import { FormMessage, TextField } from "@/components/ui/Field";

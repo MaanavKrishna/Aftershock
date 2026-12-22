@@ -1,7 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { finishOnboarding } from "../actions";
+import { finishOnboarding } from "../actions/workspace";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Feedback";
 import { TextField } from "@/components/ui/Field";

@@ -161,7 +161,7 @@ cli/              the aftershock command line
 action/           the GitHub Action that runs checks on your own runners
 drizzle/          SQL migrations
 scripts/          migrations, the Vercel build, demo data removal
-tests/  e2e/      Vitest unit and integration tests, Playwright end to end
+tests/  e2e/      Vitest unit, integration and Docker tests, Playwright end to end
 docs/             documentation
 ```
 

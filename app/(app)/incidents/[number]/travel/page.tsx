@@ -14,7 +14,7 @@ import { AutoRefresh } from "@/components/app/AutoRefresh";
 import { KeyValue } from "@/components/app/bits";
 import { incidentKey } from "@/lib/domain/ids";
 import { duration, stamp } from "@/lib/format";
-import { retryTimeTravel } from "../../../actions";
+import { retryTimeTravel } from "../../../actions/timeTravel";
 import { RunCells } from "@/components/app/RunCells";
 import { LogViewer } from "@/components/app/LogViewer";
 import type { RunResult } from "@/lib/domain/verdict";
