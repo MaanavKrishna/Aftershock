@@ -53,6 +53,16 @@ A bug counts as noticed only when a **serious** finding in the right file descri
 
 Two limits: a change with no *known* bug may still have one, and a model may remember the history of a public repository.
 
+## Closing a gap
+
+Write a test for the lead, put it in the repository, and prove it:
+
+```bash
+aftershock prove --today --fix <commit> --test tests/test_refund.py
+```
+
+It must fail 3 of 3 times with that fix undone, for the right reason, and pass 3 of 3 times on today's code. Then the lead was a real gap, and it's closed.
+
 ## Options
 
 | Option | |

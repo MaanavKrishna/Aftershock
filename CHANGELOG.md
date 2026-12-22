@@ -7,6 +7,7 @@ All notable changes to Aftershock are recorded here. Versions follow [Semantic V
 ### Added: the Drill
 - **`aftershock drill`** brings your repository's own past bugs back into today's code, one at a time, and shows what notices: other tests, the type checker, only the test written for that bug, or nothing. It runs locally in Docker with no network, and needs no account or AI key. pytest, Vitest and Jest for now.
 - **`--trace`** also proves which past change introduced each bug, by running its test on older code.
+- **`aftershock prove --today`** proves a test for a gap: it must fail with that fix undone and pass on today's code, three times each.
 - **`--reviewer`** shows an AI reviewer the real changes that introduced past bugs, mixed with changes that have no known bug, and reports what it noticed and its false alarms. Works with Claude or any reviewer that has a command. Nothing is sent before you confirm. See [the Drill](docs/drill.md).
 
 ### Fixed: results that could be wrong

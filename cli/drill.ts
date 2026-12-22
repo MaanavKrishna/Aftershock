@@ -3,15 +3,19 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { renderDrill } from "@/lib/drill/render";
+import { proveToday } from "@/lib/drill/prove";
 import { RepoReader } from "@/lib/drill/repo";
 import { CONFIG_PATH, parseRepoConfig } from "@/lib/config/repoConfig";
 import { drill, type DrillOptions } from "@/lib/drill/run";
 import { resolveModelConfig } from "@/lib/model/provider";
 import { askModel, commandReviewer, modelReviewer } from "@/lib/reviewers/reviewers";
+import type { RunResult } from "@/lib/domain/verdict";
+import { isSourcePath } from "@/lib/history/find";
+import { DockerWorkspace } from "@/lib/runner/batch";
 import { exec } from "@/lib/runner/exec";
-import { frameworkDef } from "@/lib/runner/frameworks";
-import { detectRecipe } from "@/lib/runner/recipe";
-import type { Args } from "./args";
+import { frameworkDef, type Framework } from "@/lib/runner/frameworks";
+import { detectRecipe, type Recipe } from "@/lib/runner/recipe";
+import { exitCodeForProve, type Args } from "./args";
 
 /** `--reviewer claude`, or any command that reviews the branch `change` against `main` in its folder. */
 export function reviewerFor(name: string, a: { reviews: number; yes: boolean }, out: (s: string) => void): DrillOptions["review"] {
@@ -39,13 +43,13 @@ export function reviewerFor(name: string, a: { reviews: number; yes: boolean }, 
   };
 }
 
-/** `aftershock drill`: brings back the repository's own past bugs, locally, and shows what catches them. */
-export async function runDrill(a: Extract<Args, { command: "drill" }>, out: (s: string) => void): Promise<number> {
+/** What to run and how, from the repository's files, its settings file and the options, in rising order of weight. */
+async function prepare(a: { repo: string; head: string; dir?: string; framework?: Framework; install?: string }) {
   const dir = path.resolve(a.repo);
   const repo = new RepoReader(dir);
   const head = await repo.resolve(a.head);
   if (!head) throw new Error(`${a.head} is not a commit in ${dir}`);
-  if ((await exec("docker", ["info"], { timeoutMs: 20_000 })).code !== 0) throw new Error("The drill runs old code in Docker, with no network, so it can't touch your machine. Start Docker and try again.");
+  if ((await exec("docker", ["info"], { timeoutMs: 20_000 })).code !== 0) throw new Error("This runs code in Docker, with no network, so it can't touch your machine. Start Docker and try again.");
   const found = await detectRecipe(repo.reader(head, a.dir));
   // The same settings file the app reads, from the working copy so a change can be tried before it is committed.
   const file = path.join(dir, CONFIG_PATH);
@@ -53,13 +57,46 @@ export async function runDrill(a: Extract<Args, { command: "drill" }>, out: (s: 
   const mine = (a.dir && config.packages?.find((p) => p.path === a.dir)) || config;
   const framework = a.framework ?? mine.framework;
   const install = a.install ?? mine.installCmd;
-  const recipe = { ...found, ...(framework ? { framework, unsupported: undefined } : {}), ...(install ? { install } : {}) };
-  if (recipe.unsupported) throw new Error(`This repository tests with ${recipe.unsupported}. The drill reads pytest, Vitest and Jest so far.`);
-  if (!frameworkDef(recipe.framework).suite) throw new Error(`The drill reads pytest, Vitest and Jest so far, not ${frameworkDef(recipe.framework).label}.`);
+  const recipe: Recipe = { ...found, ...(framework ? { framework, unsupported: undefined } : {}), ...(install ? { install } : {}) };
+  const supported = "The drill reads pytest, Vitest and Jest so far";
+  if (recipe.unsupported) throw new Error(`This repository tests with ${recipe.unsupported}. ${supported}.`);
+  if (!frameworkDef(recipe.framework).suite) throw new Error(`${supported}, not ${frameworkDef(recipe.framework).label}.`);
+  return { dir, repo, head, recipe };
+}
+
+/** `aftershock drill`: brings back the repository's own past bugs, locally, and shows what catches them. */
+export async function runDrill(a: Extract<Args, { command: "drill" }>, out: (s: string) => void): Promise<number> {
+  const { dir, repo, head, recipe } = await prepare(a);
   const review = a.reviewer ? reviewerFor(a.reviewer, a, out) : undefined;
   out(`${path.basename(dir)} at ${head.slice(0, 7)} · ${recipe.framework}${recipe.runtime ? ` ${recipe.runtime}` : ""} · ${recipe.install}`);
   const report = await drill({ dir, name: path.basename(dir), repo, head, recipe, workdir: a.dir, limit: a.limit, commits: a.commits, trace: a.trace, minutes: a.minutes, review, parallel: a.parallel ?? Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2))), say: out });
   if (a.json) fs.writeFileSync(path.resolve(a.json), `${JSON.stringify(report, null, 2)}\n`);
   out(renderDrill(report));
   return report.invalid ? 2 : 0;
+}
+
+/** `aftershock prove --today`: proves a test on today's code, with one past fix undone and in place. */
+export async function runProveToday(a: Extract<Args, { command: "prove" }>, out: (s: string) => void): Promise<number> {
+  const { dir, repo, head, recipe } = await prepare({ ...a, head: "HEAD" });
+  const sha = await repo.resolve(a.fix);
+  const parent = sha && (await repo.parentOf(sha));
+  if (!sha || !parent) throw new Error(`${a.fix} is not a commit with one before it`);
+  const file = path.resolve(a.test);
+  const inside = path.relative(fs.realpathSync(dir), fs.realpathSync(file));
+  if (inside.startsWith("..")) throw new Error("Put the test inside the repository, where its other tests are");
+  const sources = (await repo.stats(parent, sha)).map((f) => f.path).filter((f) => isSourcePath(recipe.framework, f));
+  if (!sources.length) throw new Error(`${a.fix} changes no source files`);
+  out(`Proving ${inside} on today's code · ${recipe.framework} · ${a.runs} runs with the fix undone and ${a.runs} with it`);
+  const opened = await DockerWorkspace.open({ repo: dir, sha: head, recipe, workdir: a.dir });
+  if ("error" in opened) throw new Error(`${opened.error}\n${opened.log.slice(-1_500)}`);
+  try {
+    const p = await proveToday(opened.workspace, { repo, head, framework: recipe.framework, fix: { sha, parent, sources }, test: { path: inside, content: fs.readFileSync(file, "utf8") }, runs: a.runs });
+    const show = (l: RunResult[]) => l.map((r) => `${r.outcome}${r.message ? ` (${r.message.slice(0, 160)})` : ""}`).join("\n    ");
+    if (p.undone.length) out(`  fix undone:\n    ${show(p.undone)}`);
+    if (p.today.length) out(`  today:\n    ${show(p.today)}`);
+    out(`\n${p.status.toUpperCase()}: ${p.reason}`);
+    return exitCodeForProve(p.status);
+  } finally {
+    await opened.workspace.close();
+  }
 }

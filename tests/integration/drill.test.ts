@@ -6,6 +6,7 @@ import { describe, expect, test } from "vitest";
 import { RepoReader } from "@/lib/drill/repo";
 import { headline, renderDrill } from "@/lib/drill/render";
 import { linesBeforeFix } from "@/lib/drill/introduced";
+import { proveToday } from "@/lib/drill/prove";
 import { undoFix } from "@/lib/drill/undo";
 import { drill, type OpenWorkspace } from "@/lib/drill/run";
 import { DockerWorkspace, type Change, type Workspace } from "@/lib/runner/batch";
@@ -148,6 +149,21 @@ const T_CENTS = "from shop.cart import total\n\n\ndef test_cents():\n    assert 
 /** The bug arrives in a refactor, and is fixed later with a test. */
 const regressed = () => history(["feat: cart", { ...base, "shop/cart.py": CENTS(true), "tests/test_items.py": "def test_ok():\n    from shop.cart import total\n    assert total(3, 1) == 2\n" }], ["chore: notes", { "NOTES.md": "a\n" }], ["refactor: simplify total", { "shop/cart.py": CENTS(false) }], ["chore: more notes", { "NOTES.md": "b\n" }], ["Fix cents drifting", { "shop/cart.py": CENTS(true), "tests/test_cents.py": T_CENTS }]);
 const bornWithIt = () => history(["feat: start", { "requirements.txt": "", "shop/__init__.py": "", "shop/other.py": "x = 1\n", "tests/test_ok.py": "def test_ok():\n    from shop.other import x\n    assert x == 1\n" }], ["feat: cart totals", { "shop/cart.py": CENTS(false) }], ["Fix cents drifting", { "shop/cart.py": CENTS(true), "tests/test_cents.py": T_CENTS }]);
+
+describe("proving a new test on today's code", () => {
+  const prove = async (content: string) => {
+    const h = lead(); // "Fix wrong tax rate", with no test
+    const opened = await fakeOpen(h.dir)(h.head);
+    if ("error" in opened) throw new Error(opened.error);
+    return proveToday(opened.workspace, { repo: new RepoReader(h.dir), head: h.head, framework: "pytest", fix: { sha: h.head, parent: h.git("rev-parse", "HEAD~1"), sources: ["shop/cart.py"] }, test: { path: "tests/test_tax.py", content }, runs: 3 });
+  };
+  test("one that fails with the fix undone and passes with it is proven", async () => {
+    expect(await prove("from shop.cart import tax\n\n\ndef test_tax():\n    assert tax(10) == 2\n")).toMatchObject({ status: "proven", reason: "Failed 3/3 with the fix undone and passed 3/3 on today's code.", undone: { length: 3 }, today: { length: 3 } });
+  });
+  test("one that doesn't notice the bug is rejected without running the rest", async () => {
+    expect(await prove("def test_nothing():\n    assert True\n")).toMatchObject({ status: "rejected", today: [] });
+  });
+});
 
 describe.runIf(dockerAvailable())("drill in Docker", () => {
   test.each([
