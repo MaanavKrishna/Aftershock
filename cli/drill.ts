@@ -58,7 +58,7 @@ export async function runDrill(a: Extract<Args, { command: "drill" }>, out: (s: 
   if (!frameworkDef(recipe.framework).suite) throw new Error(`The drill reads pytest, Vitest and Jest so far, not ${frameworkDef(recipe.framework).label}.`);
   const review = a.reviewer ? reviewerFor(a.reviewer, a, out) : undefined;
   out(`${path.basename(dir)} at ${head.slice(0, 7)} · ${recipe.framework}${recipe.runtime ? ` ${recipe.runtime}` : ""} · ${recipe.install}`);
-  const report = await drill({ dir, name: path.basename(dir), repo, head, recipe, workdir: a.dir, limit: a.limit, commits: a.commits, trace: a.trace, review, parallel: a.parallel ?? Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2))), say: out });
+  const report = await drill({ dir, name: path.basename(dir), repo, head, recipe, workdir: a.dir, limit: a.limit, commits: a.commits, trace: a.trace, minutes: a.minutes, review, parallel: a.parallel ?? Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2))), say: out });
   if (a.json) fs.writeFileSync(path.resolve(a.json), `${JSON.stringify(report, null, 2)}\n`);
   out(renderDrill(report));
   return report.invalid ? 2 : 0;

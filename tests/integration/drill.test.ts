@@ -117,6 +117,13 @@ describe("drill", () => {
     expect(renderDrill(r)).toMatch(/could not run/);
   });
 
+  test("a time limit keeps what was done and says what wasn't", async () => {
+    const h = caughtByAnother();
+    const r = await drill({ dir: h.dir, name: "shop", repo: new RepoReader(h.dir), head: h.head, recipe: { framework: "pytest", install: "true", language: "Python" }, limit: 5, parallel: 1, minutes: 1e-9, say: () => undefined, open: fakeOpen(h.dir) });
+    expect(r).toMatchObject({ results: [], stoppedEarly: { planned: 1 } });
+    expect(headline(r)).toMatch(/0 of 1 .* before time ran out/);
+  });
+
   test("half the fixes picked have no test of their own, where gaps hide", async () => {
     const steps: [string, Files][] = [["feat: cart", base]];
     for (let i = 0; i < 4; i++) steps.push([`Fix wrong value ${i}`, { [`shop/m${i}.py`]: `x = ${i}\n`, [`tests/test_m${i}.py`]: `def test_m${i}():\n    assert True\n` }]);

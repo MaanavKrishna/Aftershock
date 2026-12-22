@@ -59,6 +59,7 @@ Two limits: a change with no *known* bug may still have one, and a model may rem
 |---|---|
 | `--repo`, `--head`, `--dir` | The repository, the commit to test (default `HEAD`), and a folder inside a monorepo |
 | `--limit 30` | How many fixes to undo. Half have a test of their own, half don't |
+| `--minutes` | Start no new replay after this many minutes, and report what was done |
 | `--commits 2000` | How far back to look |
 | `--parallel` | Runs at once. Each may use 2 CPUs and 4 GB of memory |
 | `--install`, `--framework` | Override what was detected. The same keys work in `.aftershock/config.yaml` |

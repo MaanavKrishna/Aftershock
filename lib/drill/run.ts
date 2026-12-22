@@ -25,6 +25,8 @@ export type DrillOptions = {
   limit: number;
   commits?: number;
   parallel: number;
+  /** Start no new replay after this long. */
+  minutes?: number;
   /** Also find the change that introduced each proven bug. */
   trace?: boolean;
   /** Also show an AI reviewer the past changes that introduced bugs, mixed with sound ones. */
@@ -69,13 +71,15 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
     if (!(await control(bench, picked))) return done("Breaking your code on purpose made no test fail, so the tests aren't running against this copy of the code.");
 
     o.say(`${steady.size} steady tests. Bringing back ${picked.length} old bugs, one at a time…`);
-    report.results = await pool(picked, o.parallel, async ({ fix: c, undone }) => {
+    const until = o.minutes ? started + o.minutes * 60_000 : Infinity;
+    report.results = await pool(picked, o.parallel, () => Date.now() < until, async ({ fix: c, undone }) => {
       const r = await replay(bench, c, undone).catch((err): Judged => ({ outcome: "unclear", proven: false, by: [], reason: err instanceof Error ? err.message : String(err) }));
       const introduced = o.trace && r.proven ? await withProof(bench, c, (proof) => introducedBy(o.repo, c, proof)).catch(() => null) : null;
       o.say(`  ${r.outcome.padEnd(9)} ${c.sha.slice(0, 7)} ${c.title.slice(0, 80)}`);
       const { sha, date, title, pr, sources } = c;
       return { ...r, ...(introduced ? { introduced } : {}), fix: { sha, date, title, sources, ...(pr ? { pr } : {}) } } satisfies DrillResult;
     });
+    if (report.results.length < picked.length) report.stoppedEarly = { planned: picked.length };
     if (o.review) report.reviewer = (await reviewLane(bench, likely, o.review)) ?? undefined;
     return done();
   } finally {
@@ -231,11 +235,11 @@ const addedBy = (o: DrillOptions, c: Candidate, diff: string) => (t: Broken) => 
 /** Reports name files from the folder tests run in; history names them from the repository root. */
 const inRepo = <T extends { file: string }>(o: DrillOptions, t: T): T => (o.workdir && !t.file.startsWith(`${o.workdir}/`) ? { ...t, file: `${o.workdir}/${t.file}` } : t);
 
-async function pool<T, R>(items: T[], size: number, fn: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
+async function pool<T, R>(items: T[], size: number, more: () => boolean, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
-    while (next < items.length) {
+    while (next < items.length && more()) {
       const i = next++;
       out[i] = await fn(items[i]);
     }

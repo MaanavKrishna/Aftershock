@@ -26,6 +26,7 @@ export function headline(r: DrillReport): string {
   if (n("lead")) lines.push(`${plural(n("lead"), "fix", "fixes")} could be undone without anything failing. These are leads, not proven bugs.`);
   if (n("own-test")) lines.push(`${plural(n("own-test"), "bug")} would be caught, but only by the test written for ${n("own-test") === 1 ? "it" : "them"}.`);
   if (n("tests", "types")) lines.push(`${plural(n("tests", "types"), "bug")} would be caught by your other checks.`);
+  if (r.stoppedEarly) lines[0] = `Brought back ${r.results.length} of ${r.stoppedEarly.planned} past fixes' bugs before time ran out.`;
   if (n("unclear")) lines.push(`${n("unclear")} could not be judged.`);
   return lines.join("\n");
 }

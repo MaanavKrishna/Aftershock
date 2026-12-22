@@ -17,6 +17,8 @@ export type DrillReport = {
   /** Set when the drill can't be trusted; there are no results then. */
   invalid?: string;
   results: DrillResult[];
+  /** Set when time ran out before every picked fix was tried. */
+  stoppedEarly?: { planned: number };
   rate: Rate;
   /** Present when an AI reviewer was tested too. Never combined with the results above. */
   reviewer?: ReviewerReport;
