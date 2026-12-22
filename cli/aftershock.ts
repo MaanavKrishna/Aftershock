@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, exitCodeForCheck, exitCodeForProve, type Framework } from "./args";
+import { runDrill } from "./drill";
 import { DockerRunner } from "@/lib/runner/docker";
 import { frameworkDef } from "@/lib/runner/frameworks";
 import { detectRecipe } from "@/lib/runner/recipe";
@@ -112,7 +113,7 @@ async function verify(a: Extract<ReturnType<typeof parseArgs>, { command: "verif
 async function main() {
   try {
     const a = parseArgs(process.argv.slice(2));
-    const code = a.command === "prove" ? await prove(a) : a.command === "check" ? await check(a) : await verify(a);
+    const code = a.command === "prove" ? await prove(a) : a.command === "check" ? await check(a) : a.command === "drill" ? await runDrill(a, out) : await verify(a);
     process.exit(code);
   } catch (err) {
     process.stderr.write(`aftershock: ${err instanceof Error ? err.message : String(err)}\n`);

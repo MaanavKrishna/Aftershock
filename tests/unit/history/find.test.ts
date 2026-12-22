@@ -1,0 +1,53 @@
+import { describe, expect, test } from "vitest";
+import { scoreCommit, titleOf } from "@/lib/history/find";
+import { isOwn, ownTests, testBlocks } from "@/lib/history/ownTests";
+
+const files = (...paths: string[]) => paths.map((path) => ({ path, changed: 5 }));
+const score = (title: string, paths: string[], extra: { body?: string; branch?: string } = {}) => scoreCommit({ title, body: "", ...extra }, files(...paths), "pytest");
+
+describe("which commits look like bug fixes", () => {
+  test("a fix with its test ranks above one without", () => {
+    const [a, b] = [score("Fix crash on empty cart", ["shop/cart.py", "tests/test_cart.py"])!, score("Fix crash on empty cart", ["shop/cart.py"])!];
+    expect(a.score).toBeGreaterThan(b.score);
+    expect(a).toMatchObject({ sources: ["shop/cart.py"], tests: ["tests/test_cart.py"] });
+  });
+  test.each([
+    ["Fix typo in docs", ["shop/cart.py"]], ["Fix mypy errors", ["shop/cart.py"]], ["Add refunds", ["shop/cart.py"]], ["Fix crash", ["docs/conf.py", "README.md"]],
+    ["Fix crash", ["tests/test_cart.py"]], ["Revert \"Fix crash\"", ["shop/cart.py"]], ["Fix everything", Array.from({ length: 9 }, (_, i) => `shop/m${i}.py`)],
+  ])("%s is not a candidate", (title, paths) => expect(score(title, paths)).toBeNull());
+  test("an issue it closes, or the branch it came from, is enough", () => {
+    expect(score("Handle empty cart", ["shop/cart.py"], { body: "Fixes #12" })).not.toBeNull();
+    expect(score("Handle empty cart", ["shop/cart.py"], { branch: "ann/fix-empty" })).not.toBeNull();
+  });
+  test("titles come from the pull request, not the merge", () => {
+    expect(titleOf("Merge pull request #12 from a/b", "\nFix empty cart\n")).toEqual({ title: "Fix empty cart", pr: 12 });
+    expect(titleOf("Fix empty cart (#13)", "")).toEqual({ title: "Fix empty cart", pr: 13 });
+  });
+});
+
+describe("the tests that came with a fix", () => {
+  const before = "import cart\n\n@param(1)\ndef test_a(x):\n    assert x\n\n\nclass TestB:\n    def test_b(self):\n        assert 1\n";
+  test("only added or changed tests belong to it", () => {
+    const own = ownTests([{ path: "tests/test_c.py", parent: before, fix: `${before.replace("assert 1", "assert 2")}\ndef test_new():\n    pass\n` }], "pytest");
+    expect(own).toEqual([{ file: "tests/test_c.py", names: ["test_b", "test_new"], wholeFile: false }]);
+    expect(isOwn(own, { file: "tests/test_c.py", name: "tests.test_c.TestB > test_b" })).toBe(true);
+    expect(isOwn(own, { file: "tests/test_c.py", name: "tests.test_c > test_new[1-2]" })).toBe(true);
+    expect(isOwn(own, { file: "tests/test_c.py", name: "tests.test_c > test_a[1]" })).toBe(false);
+    expect(isOwn(own, { file: "tests/test_d.py", name: "test_new" })).toBe(false);
+  });
+  test("a changed parameter list changes the test under it", () => {
+    expect(ownTests([{ path: "t.py", parent: before, fix: before.replace("@param(1)", "@param(2)") }], "pytest")[0].names).toEqual(["test_a"]);
+  });
+  test("a new file, or a change outside any test, counts whole", () => {
+    expect(ownTests([{ path: "t.py", parent: null, fix: before }], "pytest")[0].wholeFile).toBe(true);
+    expect(ownTests([{ path: "t.py", parent: before, fix: before.replace("import cart", "import cart2") }], "pytest")[0].wholeFile).toBe(true);
+  });
+  test("JavaScript tests, with templates and groups", () => {
+    const js = "describe('Cart', () => {\n  it('adds', () => { x(1) })\n  test.each([1])(`total is ${n} now`, () => {})\n})";
+    expect(testBlocks(js, "vitest").map((b) => b.name)).toEqual(["adds", "total is ${n} now"]);
+    const own = ownTests([{ path: "a.test.ts", parent: "x", fix: js }], "vitest");
+    expect(isOwn(own, { file: "a.test.ts", name: "Cart > adds" })).toBe(true);
+    expect(isOwn(own, { file: "a.test.ts", name: "Cart > total is 4 now" })).toBe(true);
+    expect(isOwn(own, { file: "a.test.ts", name: "Cart > removes" })).toBe(false);
+  });
+});

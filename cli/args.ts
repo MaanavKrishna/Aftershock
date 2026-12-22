@@ -7,18 +7,20 @@ export type { Framework };
 export type Args =
   | { command: "prove"; fix: string; test: string; repo: string; framework?: Framework; install?: string; runs: number }
   | { command: "check"; head: string; repo: string; tests: string; framework?: Framework; install?: string; runs: number; inPlace: boolean; pr?: number; report: boolean }
-  | { command: "verify"; incident: number };
+  | { command: "verify"; incident: number }
+  | { command: "drill"; repo: string; head: string; dir?: string; framework?: Framework; install?: string; limit: number; commits?: number; parallel?: number; json?: string };
 
 const FLAGS: Record<string, string[]> = {
   prove: ["--fix", "--test", "--repo", "--framework", "--install", "--runs"],
   check: ["--head", "--repo", "--tests", "--framework", "--install", "--runs", "--in-place", "--pr", "--report"],
   verify: [],
+  drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--json"],
 };
 const BOOL = new Set(["--in-place", "--report"]);
 
 export function parseArgs(argv: string[]): Args {
   const [command, ...rest] = argv;
-  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use prove, check or verify.`);
+  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use drill, prove, check or verify.`);
   const flags: Record<string, string | true> = {};
   const positional: string[] = [];
   for (let i = 0; i < rest.length; i++) {
@@ -41,6 +43,16 @@ export function parseArgs(argv: string[]): Args {
   const framework = str("--framework") as Framework | undefined;
   if (framework && !isFramework(framework)) throw new Error(`--framework must be one of: ${FRAMEWORK_IDS.join(", ")}`);
 
+  if (command === "drill") {
+    const whole = (k: string, max: number) => {
+      const v = str(k);
+      if (v === undefined) return undefined;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`${k} must be a whole number from 1 to ${max}`);
+      return n;
+    };
+    return { command, repo: str("--repo") ?? ".", head: str("--head") ?? "HEAD", dir: str("--dir")?.replace(/^\.\/|\/+$/g, ""), framework, install: str("--install"), limit: whole("--limit", 200) ?? 30, commits: whole("--commits", 20_000), parallel: whole("--parallel", 16), json: str("--json") };
+  }
   if (command === "verify") {
     const m = positional[0]?.match(/^[A-Za-z]+-(\d+)$|^(\d+)$/);
     if (!m) throw new Error("verify needs an incident like INC-12");

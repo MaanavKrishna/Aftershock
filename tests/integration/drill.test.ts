@@ -1,0 +1,129 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, test } from "vitest";
+import { RepoReader } from "@/lib/drill/repo";
+import { headline, renderDrill } from "@/lib/drill/render";
+import { drill, type OpenWorkspace } from "@/lib/drill/run";
+import { DockerWorkspace, type Change, type Workspace } from "@/lib/runner/batch";
+import type { TestCase } from "@/lib/runner/junit";
+import { dockerAvailable } from "../support/fixtureRepo";
+
+type Files = Record<string, string | null>;
+function history(...commits: [string, Files][]) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aftershock-drill-"));
+  const git = (...a: string[]) => execFileSync("git", ["-C", dir, "-c", "user.email=f@example.invalid", "-c", "user.name=F", ...a], { encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  for (const [message, files] of commits) {
+    for (const [f, c] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      if (c === null) fs.rmSync(path.join(dir, f));
+      else fs.writeFileSync(path.join(dir, f), c);
+    }
+    git("add", "-A");
+    git("commit", "-qm", message);
+  }
+  return { dir, git, head: git("rev-parse", "HEAD") };
+}
+
+const CART = (clamp: boolean, tax = false) => `def total(subtotal, coupon):\n    t = subtotal - coupon\n${clamp ? "    if t < 0:\n        return 0\n" : ""}    return t\n\n\ndef items(n):\n    return [1] * n\n\n\ndef tax(x):\n    return x * ${tax ? "0.2" : "2"}\n`;
+const T_CLAMP = "from shop.cart import total\n\n\ndef test_never_negative():\n    assert total(1, 5) == 0\n";
+const T_ITEMS = "from shop.cart import items\n\n\ndef test_items():\n    assert len(items(2)) == 2\n";
+const T_FLOW = "from shop.cart import total\n\n\ndef test_checkout_flow():\n    assert total(3, 9) >= 0\n";
+
+/** A stand-in for Docker: "runs" the fixture's tests by reading the code. */
+function fakeOpen(dir: string, o: { flaky?: string; isolated?: boolean } = {}): OpenWorkspace {
+  let n = 0;
+  return async (sha) => {
+    const at = (f: string) => { try { return execFileSync("git", ["-C", dir, "show", `${sha}:${f}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
+    const names = execFileSync("git", ["-C", dir, "ls-tree", "-r", "--name-only", sha], { encoding: "utf8" }).split("\n").filter((f) => /test_\w+\.py$/.test(f));
+    const ws: Workspace = {
+      async suite({ changes = [], files = [] } = {}) {
+        n++;
+        const read = (f: string) => { const c = (o.isolated ? [] : changes).find((x: Change) => x.path === f); return c ? c.content : at(f); };
+        const cart = read("shop/cart.py");
+        const cases = names.filter((f) => !files.length || files.includes(f)).flatMap((f): TestCase[] => [...at(f)!.matchAll(/def (test_\w+)\(\):\n\s+assert (.*)/g)].map(([, name, expr]) => {
+          const broken = !cart || cart.includes("aftershock control");
+          const ok = /total\(/.test(expr) ? cart?.includes("return 0") : /tax\(/.test(expr) ? cart?.includes("0.2") : true;
+          const noise = name === o.flaky && n === 4;
+          return { file: f, name: `tests > ${name}`, outcome: broken || !ok || noise ? "failed" : "passed", ...(broken || !ok ? { message: `assert ${expr}` } : {}) };
+        }));
+        return { ok: true, cases, ms: 1000, log: "" };
+      },
+      command: async () => ({ code: 0, out: "", timedOut: false, ms: 1 }),
+      close: async () => undefined,
+    };
+    return { workspace: ws };
+  };
+}
+const run = (h: { dir: string; head: string }, open?: OpenWorkspace) => drill({ dir: h.dir, name: "shop", repo: new RepoReader(h.dir), head: h.head, recipe: { framework: "pytest", install: "true", language: "Python" }, limit: 20, parallel: 1, say: () => undefined, open });
+const base: Files = { "requirements.txt": "", "shop/__init__.py": "", "shop/cart.py": CART(false), "tests/test_items.py": T_ITEMS };
+
+const caughtByAnother = () => history(["feat: cart", base], ["Fix negative total", { "shop/cart.py": CART(true), "tests/test_total.py": T_CLAMP }], ["test: checkout", { "tests/test_flow.py": T_FLOW }]);
+const ownOnly = () => history(["feat: cart", base], ["Fix negative total", { "shop/cart.py": CART(true), "tests/test_total.py": T_CLAMP }]);
+const gotThrough = () => history(["feat: cart", base], ["Fix negative total", { "shop/cart.py": CART(true), "tests/test_total.py": T_CLAMP }], ["test: drop slow tests", { "tests/test_total.py": null }]);
+const lead = () => history(["feat: cart", base], ["Fix wrong tax rate", { "shop/cart.py": CART(false, true) }]);
+const movedOn = () => history(["feat: cart", base], ["Fix negative total", { "shop/cart.py": CART(true) }], ["refactor", { "shop/cart.py": "def total(subtotal, coupon):\n    return max(0, subtotal - coupon)\n\n\ndef items(n):\n    return [1] * n\n" }]);
+
+describe("drill", () => {
+  test.each([
+    ["another test catches it", caughtByAnother, { outcome: "tests", proven: true, provenBy: "own test", by: ["tests/test_flow.py::tests > test_checkout_flow"] }],
+    ["only its own test does", ownOnly, { outcome: "own-test", proven: true }],
+    ["its test is gone and nothing else notices", gotThrough, { outcome: "through", proven: true }],
+    ["there was never a test", lead, { outcome: "lead", proven: false }],
+    ["the code has been rewritten", movedOn, { outcome: "moved-on" }],
+  ])("%s", async (_n, make, expected) => {
+    const h = make();
+    const r = await run(h, fakeOpen(h.dir));
+    expect(r.invalid).toBeUndefined();
+    expect(r.results).toHaveLength(1);
+    expect(r.results[0]).toMatchObject(expected);
+  });
+
+  test("a failure that doesn't repeat is not a catch", async () => {
+    const h = lead();
+    const r = await run(h, fakeOpen(h.dir, { flaky: "test_items" })); // the fourth run is the replay: baseline, baseline, control, replay
+    expect(r.results[0].outcome).toBe("lead");
+  });
+
+  test("tests that run against another copy of the code make the drill invalid, not perfect", async () => {
+    const h = caughtByAnother();
+    const r = await run(h, fakeOpen(h.dir, { isolated: true }));
+    expect(r.invalid).toMatch(/aren't running against this copy/);
+    expect(r.results).toEqual([]);
+    expect(renderDrill(r)).toMatch(/could not run/);
+  });
+
+  test("the report gives counts, never a promise, and no rate from too little evidence", async () => {
+    const h = caughtByAnother();
+    const text = headline(await run(h, fakeOpen(h.dir)));
+    expect(text).toMatch(/1 of 1/);
+    expect(text).toMatch(/not enough evidence for a rate/);
+    expect(text).not.toMatch(/safe|100%/i);
+  });
+});
+
+describe.runIf(dockerAvailable())("drill in Docker", () => {
+  test("replays real bugs with real pytest runs", async () => {
+    const h = history(["feat: cart", base], ["Fix negative total", { "shop/cart.py": CART(true), "tests/test_total.py": T_CLAMP }], ["Fix wrong tax rate", { "shop/cart.py": CART(true, true) }], ["test: drop slow tests", { "tests/test_total.py": null }]);
+    const r = await run(h);
+    expect(r.invalid).toBeUndefined();
+    expect(Object.fromEntries(r.results.map((x) => [x.fix.title, x.outcome]))).toEqual({ "Fix negative total": "through", "Fix wrong tax rate": "lead" });
+  }, 300_000);
+
+  test("a run can't reach the network, and never changes the copy the next run gets", async () => {
+    const h = history(["feat: cart", base]);
+    const opened = await DockerWorkspace.open({ repo: h.dir, sha: h.head, recipe: { framework: "pytest", install: "true", language: "Python" } });
+    if ("error" in opened) throw new Error(`${opened.error}\n${opened.log}`);
+    try {
+      const w = opened.workspace;
+      expect((await w.command("python -c \"import urllib.request as u; u.urlopen('https://pypi.org', timeout=5)\"")).code).not.toBe(0);
+      expect((await w.command("rm -rf shop tests && ls")).out).not.toContain("shop");
+      expect((await w.command("cat shop/cart.py; ls tests", [{ path: "tests/test_items.py", content: null }, { path: "shop/new.py", content: "x = 1\n" }])).out).toMatch(/def total/);
+      expect((await w.command("ls shop tests; ls .git")).out).not.toMatch(/new\.py/);
+    } finally {
+      await opened.workspace.close();
+    }
+  }, 300_000);
+});
