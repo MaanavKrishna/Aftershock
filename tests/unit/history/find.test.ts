@@ -53,6 +53,8 @@ describe("the tests that came with a fix", () => {
     expect(isOwn(own, { file: "a.test.ts", name: "Cart > adds" })).toBe(true);
     expect(isOwn(own, { file: "a.test.ts", name: "Cart > total is 4 now" })).toBe(true);
     expect(isOwn(own, { file: "a.test.ts", name: "Cart > removes" })).toBe(false);
+    expect(isOwn(own, { file: "a.test.ts", name: "Cart > adds (node)" })).toBe(true); // a helper that runs it on several platforms
+    expect(isOwn(own, { file: "a.test.ts", name: "Cart > adds twice" })).toBe(false);
   });
   test("a test ends where its brackets do, whatever its strings hold", () => {
     const js = (extra: string) => `describe('Cart', () => {\n  it('a', () => { x(')', "}", \`(\`, /[)/]/) })\n${extra}})\n`;

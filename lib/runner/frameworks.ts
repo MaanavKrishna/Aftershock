@@ -106,7 +106,7 @@ const js = (id: "vitest" | "jest"): FrameworkDef => ({
       ? `${BIN} && vitest ${related.length ? "related --run" : "run"} --reporter=junit --outputFile=${q(j)} --coverage.enabled=false --bail=0 ${args} ${paths}`
       : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
   },
-  isTestFile: (p) => /(^|[./])(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
+  isTestFile: (p) => /(^|[./])(test|spec)(-d)?\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),
   definesTest: (code) => /\b(test|it)(\.each\([^)]*\))?\s*\(/.test(code),
   testName: (code) => code.match(/\b(?:test|it)\(\s*["'`]([^"'`]+)/)?.[1],

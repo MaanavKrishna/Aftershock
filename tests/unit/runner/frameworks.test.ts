@@ -30,6 +30,7 @@ test("test files, setup files and test names per framework", () => {
   expect(py.testName("def test_total(cart):\n  pass")).toBe("test_total");
   const vt = frameworkDef("vitest");
   expect(vt.isTestFile("src/cart.test.ts")).toBe(true);
+  expect(vt.isTestFile("src/cart.test-d.ts")).toBe(true);
   expect(vt.isSetupFile("vitest.config.ts")).toBe(true);
   expect(vt.testName(`it("keeps totals positive", () => {})`)).toBe("keeps totals positive");
 });

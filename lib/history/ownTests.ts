@@ -93,13 +93,13 @@ export function isOwn(own: OwnTests, t: { file: string; name: string }): boolean
   return own.some((o) => {
     if (o.file !== t.file && !o.file.endsWith(`/${t.file}`)) return false;
     if (o.wholeFile) return true;
-    // Reported names carry groups ("Cart > total") and parameters ("test_total[0]").
+    // Reported names carry groups ("Cart > total"), parameters ("test_total[0]") and what a project's own helper adds ("total (node)").
     return o.tests.some(({ group, name }) => {
       const says = (title: string) => t.name.includes(title) || (filledIn(title)?.test(t.name) ?? false);
       // A group that is all placeholder can't be compared.
       if (!group.every((g) => says(g) || /^\W*(\$\{[^}]*\}|%[sdifjo#%]|\$[\w.]+)\W*$/.test(g))) return false;
       const last = t.name.split(" > ").at(-1)!;
-      return last === name || last.startsWith(`${name}[`) || (filledIn(name)?.test(t.name) ?? false) || t.name.endsWith(` ${name}`);
+      return last === name || last.startsWith(`${name}[`) || last.startsWith(`${name} (`) || (filledIn(name)?.test(t.name) ?? false) || t.name.endsWith(` ${name}`);
     });
   });
 }
