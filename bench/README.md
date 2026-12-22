@@ -9,7 +9,7 @@ Results first, then the rules. The rules were written before any of the 20 repos
 | Does it run? | 12 of 20 | **16 of 20** | Pass |
 | Are there enough bugs? | 8 of 20 with 10 or more | **9 of 20** | Pass |
 | Are misses worth fixing? | 5 of 10 applications | **3 of 10** | Fail |
-| Can a reviewer be tested? | 3 repositories with 8 or more | Still being counted | |
+| Can a reviewer be tested? | 3 repositories with 8 or more | 2 so far, two more being counted | |
 
 Every past fix replayed, every catch and every introducing change is in [`results.json`](results.json). The cards the judges saw and what they answered are in [`judging/`](judging).
 
@@ -27,6 +27,8 @@ Every past fix replayed, every catch and every introducing change is in [`result
 So in about 9 of 10 cases, the test that came with a fix is the only thing keeping that bug out. This isn't a rate for all bugs: fixes with a test of their own were picked for half of the places, and bugs with no test at all show up as "nothing noticed".
 
 **Misses.** New tests were drafted for 13 suspected misses, picking the ones that looked most like real bugs, so this isn't a sample. 9 were proven, and the judges would fix 7, in cookiecutter (2), sqlite-utils (2), httpx (2) and slidev (1). httpx is a library, so it doesn't count for the question. They turned down actual's (a bad amount is refused either way) and umami's (an empty download is harmless). The judges agreed on every card and got all five controls right. Two notes against this result: actual needed a second draft, because the first tested the wrong thing, and actual and umami replayed only 6 and 2 of 20 fixes before time ran out, because their tests take minutes.
+
+**Changes that introduced a bug.** In sqlite-utils and rich, 8 different changes each could be proven to have introduced one. The first count stopped at 12 proven bugs per repository, which isn't in the rules and settled the question by itself, so the unfinished repositories were counted again without it. immer has 8 such bugs but only 2 different changes behind them, so it doesn't qualify. In most other cases the bug is older than the oldest version whose dependencies still install.
 
 **What didn't run.** zod needs a package manager that isn't on npm. mkdocs names its test files in a way the Drill doesn't know (`*_tests.py`). mermaid's tests take more than 10 minutes. prettier's take about five, and none of the three bugs replayed gave a clear answer, so it counts as not run.
 
