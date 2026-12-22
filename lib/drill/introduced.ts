@@ -40,7 +40,12 @@ export async function proveInHistory(ws: Workspace, c: Pick<Candidate, "sha" | "
 
 /** What the proving tests say about one commit. */
 async function probeAt(p: Proof, sha: string): Promise<Probe> {
-  const run = await p.ws.suite({ tree: sha, changes: p.tests, files: p.files });
+  const r = await probeWith(p, sha, false);
+  // Old test configuration may not suit the tools installed today.
+  return r === "error" ? probeWith(p, sha, true) : r;
+}
+async function probeWith(p: Proof, sha: string, ownSetup: boolean): Promise<Probe> {
+  const run = await p.ws.suite({ tree: sha, changes: p.tests, files: p.files, ownSetup });
   if (!run.ok) return "error";
   const failed = brokenTests(p.keys, run.cases);
   if (!failed.length) return run.cases.some((t) => p.keys.has(caseKey(t)) && t.outcome === "passed") ? "pass" : "error";

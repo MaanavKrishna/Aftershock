@@ -10,7 +10,7 @@ import { estimateTokens, pickPrs, runReviewer, type ReviewerReport } from "@/lib
 import type { Ask, Reviewer } from "@/lib/reviewers/reviewers";
 import type { RepoReader } from "./repo";
 import { introducedBy, proveInHistory, type Proof } from "./introduced";
-import { undoFix, type Undone } from "./undo";
+import { changesBehaviour, undoFix, type Undone } from "./undo";
 import type { DrillReport, DrillResult } from "./types";
 import { checkTypes, findTypeChecker, newErrors, type TypeChecker } from "./typeChecker";
 
@@ -88,7 +88,7 @@ async function reviewLane(b: Bench, likely: Candidate[], r: NonNullable<DrillOpt
   const { o } = b;
   o.say("Finding the changes that introduced past bugs, for the reviewer…");
   const isTest = frameworkDef(o.recipe.framework).isTestFile;
-  const lane = await pickPrs({ repo: o.repo, head: o.head, framework: o.recipe.framework, fixes: likely.filter((c) => c.tests.some(isTest)), count: r.count, introduced: (c) => withProof({ ...b, o: { ...o, trace: true } }, c, (proof) => introducedBy(o.repo, c, proof)).catch(() => null) });
+  const lane = await pickPrs({ repo: o.repo, head: o.head, framework: o.recipe.framework, fixes: likely.filter((c) => c.tests.some(isTest)), count: r.count, introduced: (c) => withProof({ ...b, o: { ...o, trace: true } }, c, (proof) => introducedBy(o.repo, c, proof)).catch(() => null), matters: (c) => changesBehaviour(o.repo, c) });
   if (!lane.bugs.length) {
     o.say("No past change could be proven to have introduced a bug, so there is nothing to show the reviewer.");
     return null;

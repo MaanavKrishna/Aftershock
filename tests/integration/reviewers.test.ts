@@ -35,7 +35,7 @@ const askSays = (match: number): Ask => async () => JSON.stringify({ match, why:
 async function lane(h: ReturnType<typeof shop>) {
   const repo = new RepoReader(h.dir);
   const { found } = await findFixes(h.dir, h.head, "pytest");
-  return { repo, lane: await pickPrs({ repo, head: h.head, framework: "pytest", fixes: found, count: 4, introduced: async () => ({ sha: h.bug, parent: h.git("rev-parse", `${h.bug}^`), subject: "refactor: simplify total (#7)", arrivedWithCode: false, runs: 2 }) }) };
+  return { repo, lane: await pickPrs({ repo, head: h.head, framework: "pytest", fixes: found, count: 4, introduced: async () => ({ sha: h.bug, parent: h.git("rev-parse", `${h.bug}^`), subject: "refactor: simplify total (#7)", arrivedWithCode: false, runs: 2 }), matters: async () => true }) };
 }
 
 describe("a past pull request, as it looked on the day", () => {

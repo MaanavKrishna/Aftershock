@@ -23,12 +23,15 @@ export type Lane = { bugs: BugPr[]; good: Pr[]; skipped: Record<string, number> 
  * Finds past changes that provably introduced a bug, and as many with no known bug. The original change is
  * replayed, not an undone fix: that would be too easy to spot.
  */
-export async function pickPrs(o: { repo: RepoReader; head: string; framework: Framework; fixes: Candidate[]; count: number; introduced: (c: Candidate) => Promise<Introduced | null> }): Promise<Lane> {
+export async function pickPrs(o: { repo: RepoReader; head: string; framework: Framework; fixes: Candidate[]; count: number; introduced: (c: Candidate) => Promise<Introduced | null>; /** Whether a fix changed behaviour at all. */ matters: (c: Candidate) => Promise<boolean> }): Promise<Lane> {
   const bugs: BugPr[] = [];
   const skipped: Record<string, number> = {};
   const skip = (why: string) => void (skipped[why] = (skipped[why] ?? 0) + 1);
-  for (const fix of o.fixes.slice(0, o.count * 4)) {
-    if (bugs.length >= o.count) break;
+  let tried = 0;
+  for (const fix of o.fixes) {
+    if (bugs.length >= o.count || tried >= o.count * 4) break;
+    if (!(await o.matters(fix))) continue;
+    tried++;
     const i = await o.introduced(fix);
     if (!i) skip("its test doesn't prove it");
     else if ("unavailable" in i) skip("the change that introduced it can't be proven");

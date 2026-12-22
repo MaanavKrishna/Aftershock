@@ -36,6 +36,15 @@ export async function mergeUndo(head: string, fix: string, parent: string): Prom
   }
 }
 
+/** Whether a fix changed what its code does, not only types, comments or layout. */
+export async function changesBehaviour(repo: RepoReader, c: Pick<Candidate, "sha" | "parent" | "sources">): Promise<boolean> {
+  for (const p of c.sources) {
+    const [a, b] = await Promise.all([repo.file(c.parent, p), repo.file(c.sha, p)]);
+    if (a === null || b === null || !sameBehaviour(p, a, b)) return true;
+  }
+  return false;
+}
+
 /** Today's code with one fix undone, keeping every later change; or why that isn't possible. */
 export async function undoFix(repo: RepoReader, head: string, files: Set<string>, c: Pick<Candidate, "sha" | "parent" | "sources">): Promise<Undone> {
   const sources = await Promise.all(

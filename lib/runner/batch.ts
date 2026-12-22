@@ -16,8 +16,8 @@ export type CommandRun = Exec;
 
 /** One installed commit, ready to run many times. Every run starts from the same untouched copy. */
 export interface Workspace {
-  /** `related`: only tests that import these files. `tree` runs another commit's code in this commit's installation; `changes` go on top. */
-  suite(opts?: { changes?: Change[]; files?: string[]; related?: string[]; tree?: string }): Promise<SuiteRun>;
+  /** `related`: only tests that import these files. `tree` runs another commit's code in this commit's installation; `changes` go on top. `ownSetup` keeps this commit's test configuration. */
+  suite(opts?: { changes?: Change[]; files?: string[]; related?: string[]; tree?: string; ownSetup?: boolean }): Promise<SuiteRun>;
   command(cmd: string, changes?: Change[]): Promise<CommandRun>;
   close(): Promise<void>;
 }
@@ -40,6 +40,7 @@ function cleanUpWhenInterrupted() {
 
 const LIMITS = ["--memory", "4g", "--cpus", "2", "-e", "HOME=/tmp", "-e", "CI=1"];
 const OUT = ".aftershock-out";
+const CONFIG = /^([^/]+\/){0,2}(package\.json|(vitest|vite|jest|babel)\.(config|workspace)\.[cm]?[jt]s|\.babelrc|tsconfig[^/]*\.json|pytest\.ini|pyproject\.toml|setup\.cfg|tox\.ini)$/;
 const GONE = ".aftershock-gone";
 
 /**
@@ -90,10 +91,10 @@ export class DockerWorkspace implements Workspace {
     }
   }
 
-  async suite({ changes = [], files = [], related = [], tree }: { changes?: Change[]; files?: string[]; related?: string[]; tree?: string } = {}): Promise<SuiteRun> {
+  async suite({ changes = [], files = [], related = [], tree, ownSetup }: Parameters<Workspace["suite"]>[0] = {}): Promise<SuiteRun> {
     const junit = `${this.workdir}/${OUT}/suite.xml`;
     const here = (l: string[]) => l.map((f) => path.posix.relative(this.workdir, `/w/${safeTestPath(f)}`));
-    const { run, output } = await this.inContainer(frameworkDef(this.recipe.framework).suite!(junit, { files: here(files), related: here(related), args: this.recipe.testArgs }), changes, junit, tree);
+    const { run, output } = await this.inContainer(frameworkDef(this.recipe.framework).suite!(junit, { files: here(files), related: here(related), args: this.recipe.testArgs }), changes, junit, tree, ownSetup);
     if (run.timedOut) return { ok: false, reason: `The tests took longer than ${Math.round(this.timeoutMs / 60_000)} minutes`, ms: run.ms, log: run.out };
     const cases = parseCases(output ?? "");
     if (!cases.length) return { ok: false, reason: `The tests did not run: ${lastLine(run.out)}`, ms: run.ms, log: run.out };
@@ -104,7 +105,7 @@ export class DockerWorkspace implements Workspace {
     return (await this.inContainer(cmd, changes)).run;
   }
 
-  private async inContainer(cmd: string, changes: Change[], collect?: string, tree?: string): Promise<{ run: Exec; output: string | null }> {
+  private async inContainer(cmd: string, changes: Change[], collect?: string, tree?: string, ownSetup = false): Promise<{ run: Exec; output: string | null }> {
     const name = `aftershock-drill-${randomUUID().slice(0, 12)}`;
     const base = tempDir("case");
     made.containers.add(name);
@@ -117,7 +118,9 @@ export class DockerWorkspace implements Workspace {
       if (tree) {
         await exportCommit(this.repo, tree, undefined, code);
         const placed = new Set(changes.map((c) => c.path));
-        gone.push(...(await this.onlyHere(tree)).filter((f) => !placed.has(f)));
+        const keep = ownSetup ? await this.setupFiles() : new Set<string>();
+        for (const f of keep) fs.rmSync(path.join(code, f), { force: true });
+        gone.push(...(await this.onlyHere(tree)).filter((f) => !placed.has(f) && !keep.has(f)));
       }
       const created = await exec("docker", ["create", "--name", name, "--network", "none", ...LIMITS, "-w", this.workdir, this.tag, "sh", "-c", `${gone.length ? `xargs -0 rm -f < /w/${GONE} && rm -f /w/${GONE}; ` : ""}${cmd}`], { timeoutMs: 60_000 });
       if (created.code !== 0) return failed(created);
@@ -145,6 +148,18 @@ export class DockerWorkspace implements Workspace {
       removeTree(base);
       made.folders.delete(base);
     }
+  }
+
+  private setup?: Promise<Set<string>>;
+  /** Test configuration of the installed commit, and the files it names (such as a setup script). */
+  private setupFiles(): Promise<Set<string>> {
+    const git = async (...a: string[]) => (await exec("git", ["-C", this.repo, "-c", "core.quotePath=false", ...a], { timeoutMs: 60_000, tail: 16_000_000, stdoutOnly: true })).out;
+    return (this.setup ??= (async () => {
+      const files = (await git("ls-tree", "-r", "--name-only", this.sha)).split("\n").filter(Boolean);
+      const configs = files.filter((f) => CONFIG.test(f) && !f.includes("node_modules/"));
+      const text = (await Promise.all(configs.slice(0, 40).map((f) => git("show", `${this.sha}:${f}`)))).join("\n");
+      return new Set([...configs, ...files.filter((f) => f.includes("/") && /\.([cm]?[jt]sx?|json)$/.test(f) && text.includes(f))]);
+    })());
   }
 
   /** Files of the installed commit that `tree` doesn't have. */
