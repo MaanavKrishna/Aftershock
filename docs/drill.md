@@ -1,0 +1,69 @@
+# The Drill
+
+```bash
+npx aftershock drill
+```
+
+The Drill finds bugs your repository has already fixed, brings each one back into today's code, and shows what notices. It needs Docker and a full clone. It needs no account and no AI key.
+
+> `aftershock` is not on npm yet. From a clone of this repository, run `npm run build:cli` and then `node dist/aftershock.mjs drill --repo <path>`.
+
+## What it does
+
+1. **Finds likely bug fixes** in your main branch's history, from commit messages, linked issues and what changed. It leaves out fixes that only touch types, comments or docs, because no test could notice them.
+2. **Installs today's code once** in Docker. After that, every run gets a fresh copy with no network.
+3. **Runs your tests twice.** Only tests that pass both times can count as noticing anything.
+4. **Breaks a file on purpose.** If no test notices, your tests aren't running against this copy, and the drill stops instead of giving you a wrong answer.
+5. **Undoes one fix at a time**, keeping every later change, then runs your tests and type checker. A failure must repeat to count.
+
+## What the results mean
+
+| Result | Meaning |
+|---|---|
+| **Got through** | The bug is proven, and nothing failed when it came back |
+| **Unproven lead** | Undoing the fix broke nothing, and no test proves it was a bug. It may be a gap, or may never have been a bug |
+| **Protected by one test** | Only the test written for that bug noticed. If someone removes or weakens it, the bug can return |
+| **Caught by your other tests** | A test written for something else failed |
+| **Caught by your type checker** | Types reported it |
+| **Can't tell** | The run didn't give a clear answer. The reason is shown |
+
+A bug is *proven* when a test fails with the fix undone and passes with it.
+
+**Expect few bugs to be caught by other tests.** Every bug here once slipped past the tests you had, so a low number is normal and isn't a score. The gaps are what to look at.
+
+The Drill can't tell you that code is safe. It only covers bugs you have already found once.
+
+## Which change introduced a bug
+
+`--trace` runs a bug's own test on older versions of your code until it finds the change where it started failing. When old code can't run, the report says so instead of guessing.
+
+## Testing an AI reviewer
+
+```bash
+aftershock drill --reviewer claude
+aftershock drill --reviewer 'your-review-command'
+```
+
+The reviewer sees the real past changes that introduced bugs, as they looked on the day: no later history, no fix, no pull request numbers. Changes with no known bug are mixed in, so a reviewer that flags everything doesn't look good.
+
+- `claude` sends each change and its files to Claude Sonnet 5.6 in one request.
+- A command runs in a folder with the change on the branch `change`, on top of `main`, and gets the diff on standard input. It can answer in plain words, or as `{"findings": [{"file", "line", "serious", "text"}]}`.
+
+A bug counts as noticed only when a **serious** finding in the right file describes that same bug. A separate model call decides, so `ANTHROPIC_API_KEY` is needed, and the finding is shown so you can disagree. You see the size and confirm before any code is sent.
+
+Two limits: a change with no *known* bug may still have one, and a model may remember the history of a public repository.
+
+## Options
+
+| Option | |
+|---|---|
+| `--repo`, `--head`, `--dir` | The repository, the commit to test (default `HEAD`), and a folder inside a monorepo |
+| `--limit 30` | How many fixes to undo. Half have a test of their own, half don't |
+| `--commits 2000` | How far back to look |
+| `--parallel` | Runs at once. Each may use 2 CPUs and 4 GB of memory |
+| `--install`, `--framework` | Override what was detected. The same keys work in `.aftershock/config.yaml` |
+| `--trace` | Find the change that introduced each proven bug |
+| `--reviewer`, `--reviews 10`, `--yes` | Test a reviewer, on how many bugs, without asking first |
+| `--json report.json` | Save the full result |
+
+Exit code 0 means the drill ran, whatever it found. 2 means it could not run.

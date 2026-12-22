@@ -24,17 +24,28 @@ export function steadyTests(runs: TestCase[][]): Set<string> {
 
 export type Broken = TestCase & { loadError?: boolean };
 
-/** Steady tests that fail in a run, including those that vanished because their file no longer loads. */
-export function brokenTests(steady: Set<string>, run: TestCase[]): Broken[] {
+/**
+ * Steady tests that fail in a run, including those that vanished because their file no longer loads.
+ * In a `partial` run a file that is simply absent was not selected, so only reported load failures count.
+ */
+export function brokenTests(steady: Set<string>, run: TestCase[], o: { partial?: boolean } = {}): Broken[] {
   const seen = new Set(run.map(caseKey));
   const failed: Broken[] = run.filter((t) => (t.outcome === "failed" || t.outcome === "error") && steady.has(caseKey(t)));
-  const filesSeen = new Set(run.filter((t) => t.outcome !== "error").map((t) => t.file));
+  // pytest and Jest report a file that doesn't load as an error; Vitest as a failed test named after the file.
+  const loadFailure = (t: TestCase) => t.outcome === "error" || (t.outcome === "failed" && t.name === t.file);
+  const filesSeen = new Set(run.filter((t) => !loadFailure(t)).map((t) => t.file));
   const missing = [...steady].filter((k) => !seen.has(k)).map((k) => ({ file: k.split("::")[0], name: k.slice(k.indexOf("::") + 2) }));
   const why = (file: string) => {
     const stem = file.replace(/\.\w+$/, "").replaceAll("/", ".");
-    return run.find((t) => t.outcome === "error" && !steady.has(caseKey(t)) && (t.file === file || t.name === stem || t.name.endsWith(stem)))?.message;
+    return run.find((t) => loadFailure(t) && !steady.has(caseKey(t)) && (t.file === file || t.name === stem || t.name.endsWith(stem)));
   };
-  return [...failed, ...missing.filter((m) => !filesSeen.has(m.file)).map((m) => ({ ...m, outcome: "error" as const, loadError: true, message: why(m.file) }))];
+  return [
+    ...failed,
+    ...missing.flatMap((m) => {
+      const load = why(m.file);
+      return filesSeen.has(m.file) || (o.partial && !load) ? [] : [{ ...m, outcome: "error" as const, loadError: true, message: load?.message }];
+    }),
+  ];
 }
 
 export type Evidence = {

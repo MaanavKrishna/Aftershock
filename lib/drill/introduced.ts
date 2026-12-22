@@ -10,9 +10,10 @@ export type Introduced = { sha: string; parent: string; subject: string; arrived
 
 /**
  * Runs a fix's own tests on the fix and on the commit before it, inside an installation that may belong
- * to another commit. Returns the tests that prove the bug, or null when they can't.
+ * to another commit. Returns the tests that prove the bug, or null when they can't. `slim` is the same
+ * tests without unrelated parts of their files, which code older than the fix may not support.
  */
-export async function proveInHistory(ws: Workspace, c: Pick<Candidate, "sha" | "parent">, tests: Change[], isOwn: (t: { file: string; name: string }) => boolean, only: { addedByFix: (t: Broken) => boolean; absent: (t: Broken) => boolean }): Promise<Proof | null> {
+export async function proveInHistory(ws: Workspace, c: Pick<Candidate, "sha" | "parent">, tests: Change[], isOwn: (t: { file: string; name: string }) => boolean, slim: Change[] | null, only: { addedByFix: (t: Broken) => boolean; absent: (t: Broken) => boolean }): Promise<Proof | null> {
   const files = tests.map((t) => t.path);
   const on = (tree: string) => ws.suite({ tree, changes: tests, files });
   const fixed = await on(c.sha);
@@ -27,7 +28,14 @@ export async function proveInHistory(ws: Workspace, c: Pick<Candidate, "sha" | "
   if (!two.ok) return null;
   const again = new Set(brokenTests(passing, two.cases).map(caseKey));
   const keys = new Set(failing.map(caseKey).filter((k) => again.has(k)));
-  return keys.size ? { ws, tests, files, keys, absent: only.absent } : null;
+  if (!keys.size) return null;
+  const proof: Proof = { ws, tests, files, keys, absent: only.absent };
+  // The slim version replaces the full one only if it proves the same bug.
+  if (slim) {
+    const lean = { ...proof, tests: slim };
+    if ((await probeAt(lean, c.sha)) === "pass" && (await probeAt(lean, c.parent)) === "fail") return lean;
+  }
+  return proof;
 }
 
 /** What the proving tests say about one commit. */
@@ -77,7 +85,7 @@ export function linesBeforeFix(diff: string): Map<string, number[]> {
  * passes, or its code doesn't exist, just before. Starts from the commits that last wrote the lines the
  * fix changed, then searches. Never guesses: when old code can't run, it says so.
  */
-export async function introducedBy(repo: RepoReader, c: Pick<Candidate, "sha" | "parent" | "sources">, proof: Proof, maxRuns = 14): Promise<Introduced> {
+export async function introducedBy(repo: RepoReader, c: Pick<Candidate, "sha" | "parent" | "sources">, proof: Proof, maxRuns = 26): Promise<Introduced> {
   const seen = new Map<string, Probe>();
   const probe = async (sha: string) => {
     const known = seen.get(sha);

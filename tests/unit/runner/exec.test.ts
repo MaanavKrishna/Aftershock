@@ -10,3 +10,6 @@ test("warnings never mix with output used as data, but explain a failure", async
   expect((await run(0)).out).toBe("data\n");
   expect((await run(3)).out).toMatch(/warning/);
 });
+test("a program that ignores its input is not an error", async () => {
+  expect((await exec("true", [], { timeoutMs: 10_000, input: Buffer.alloc(5_000_000) })).code).toBe(0);
+});

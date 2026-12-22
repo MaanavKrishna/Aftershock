@@ -53,3 +53,16 @@ describe("the rate", () => {
     expect(wilson(20, 20)[0]).toBeCloseTo(0.839, 2);
   });
 });
+
+describe("files that no longer load, in each framework's own words", () => {
+  const steady = steadyTests([[t("adds", "passed", "a.test.ts"), t("b", "passed", "b.test.ts")]]);
+  test.each([
+    ["Vitest", t("a.test.ts", "failed", "a.test.ts", "boom")],
+    ["Jest", t("", "error", "a.test.ts", "boom")],
+  ])("%s", (_n, entry) => {
+    const expected = [expect.objectContaining({ name: "adds", loadError: true, message: "boom" })];
+    expect(brokenTests(steady, [entry, t("b", "passed", "b.test.ts")])).toEqual(expected);
+    // Only a.test.ts was selected here; b.test.ts was never asked to run.
+    expect(brokenTests(steady, [entry], { partial: true })).toEqual(expected);
+  });
+});

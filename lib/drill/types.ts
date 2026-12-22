@@ -1,4 +1,5 @@
 import type { Judged, Rate } from "@/lib/domain/catch";
+import type { ReviewerReport } from "@/lib/reviewers/lane";
 import type { Introduced } from "./introduced";
 import type { Candidate } from "@/lib/history/find";
 
@@ -17,4 +18,6 @@ export type DrillReport = {
   invalid?: string;
   results: DrillResult[];
   rate: Rate;
+  /** Present when an AI reviewer was tested too. Never combined with the results above. */
+  reviewer?: ReviewerReport;
 };

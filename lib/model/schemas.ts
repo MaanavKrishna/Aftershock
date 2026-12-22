@@ -1,5 +1,9 @@
 /** The JSON each prompt asks for. Claude enforces it; every reply is still validated by its caller. */
 const strings = (...keys: string[]) => ({ type: "object", properties: Object.fromEntries(keys.map((k) => [k, { type: "string" }])), required: keys, additionalProperties: false });
+const FINDING = { type: "object", properties: { file: { type: "string" }, line: { type: "integer" }, serious: { type: "boolean" }, text: { type: "string" } }, required: ["file", "line", "serious", "text"], additionalProperties: false };
+export const FINDINGS_SCHEMA = { type: "object", properties: { findings: { type: "array", items: FINDING } }, required: ["findings"], additionalProperties: false };
+export const MATCH_SCHEMA = { type: "object", properties: { match: { type: "integer" }, why: { type: "string" } }, required: ["match", "why"], additionalProperties: false };
+
 const list = { type: "array", items: { type: "string" } };
 
 export const DRAFT_SCHEMA = strings("path", "code");

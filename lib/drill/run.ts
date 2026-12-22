@@ -2,9 +2,12 @@ import { brokenTests, caseKey, judge, steadyTests, testRate, type Broken, type J
 import { absentCode, addedByFix, missingName } from "@/lib/domain/missing";
 import { findFixes, type Candidate } from "@/lib/history/find";
 import { isOwn, ownTests } from "@/lib/history/ownTests";
+import { slimPytest } from "@/lib/history/slimTest";
 import { DockerWorkspace, type Change, type Workspace } from "@/lib/runner/batch";
 import { frameworkDef } from "@/lib/runner/frameworks";
 import type { Recipe } from "@/lib/runner/recipe";
+import { estimateTokens, pickPrs, runReviewer, type ReviewerReport } from "@/lib/reviewers/lane";
+import type { Ask, Reviewer } from "@/lib/reviewers/reviewers";
 import type { RepoReader } from "./repo";
 import { introducedBy, proveInHistory, type Proof } from "./introduced";
 import { undoFix, type Undone } from "./undo";
@@ -24,6 +27,8 @@ export type DrillOptions = {
   parallel: number;
   /** Also find the change that introduced each proven bug. */
   trace?: boolean;
+  /** Also show an AI reviewer the past changes that introduced bugs, mixed with sound ones. */
+  review?: { reviewer: Reviewer; ask: Ask; count: number; /** Asked once the size is known. No reviewer sees any code before this says yes. */ confirm: (o: { bugs: number; good: number; tokens: number | null }) => Promise<boolean> };
   say: (line: string) => void;
   /** Tests replace Docker. */
   open?: OpenWorkspace;
@@ -66,15 +71,31 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
     o.say(`${steady.size} steady tests. Bringing back ${picked.length} old bugs, one at a time…`);
     report.results = await pool(picked, o.parallel, async ({ fix: c, undone }) => {
       const r = await replay(bench, c, undone).catch((err): Judged => ({ outcome: "unclear", proven: false, by: [], reason: err instanceof Error ? err.message : String(err) }));
-      const introduced = o.trace && r.proven ? await withProof(bench, { fix: c, undone }, (proof) => introducedBy(o.repo, c, proof)).catch(() => null) : null;
+      const introduced = o.trace && r.proven ? await withProof(bench, c, (proof) => introducedBy(o.repo, c, proof)).catch(() => null) : null;
       o.say(`  ${r.outcome.padEnd(9)} ${c.sha.slice(0, 7)} ${c.title.slice(0, 80)}`);
       const { sha, date, title, pr, sources } = c;
       return { ...r, ...(introduced ? { introduced } : {}), fix: { sha, date, title, sources, ...(pr ? { pr } : {}) } } satisfies DrillResult;
     });
+    if (o.review) report.reviewer = (await reviewLane(bench, likely, o.review)) ?? undefined;
     return done();
   } finally {
     await ws.close();
   }
+}
+
+/** Bugs for a reviewer come from every fix with a test of its own, whether or not it can still be undone today. */
+async function reviewLane(b: Bench, likely: Candidate[], r: NonNullable<DrillOptions["review"]>): Promise<ReviewerReport | null> {
+  const { o } = b;
+  o.say("Finding the changes that introduced past bugs, for the reviewer…");
+  const isTest = frameworkDef(o.recipe.framework).isTestFile;
+  const lane = await pickPrs({ repo: o.repo, head: o.head, framework: o.recipe.framework, fixes: likely.filter((c) => c.tests.some(isTest)), count: r.count, introduced: (c) => withProof({ ...b, o: { ...o, trace: true } }, c, (proof) => introducedBy(o.repo, c, proof)).catch(() => null) });
+  if (!lane.bugs.length) {
+    o.say("No past change could be proven to have introduced a bug, so there is nothing to show the reviewer.");
+    return null;
+  }
+  if (!(await r.confirm({ bugs: lane.bugs.length, good: lane.good.length, tokens: await estimateTokens(o.dir, lane, r.reviewer) }))) return null;
+  o.say(`Showing ${lane.bugs.length + lane.good.length} past changes to the reviewer: ${r.reviewer.label}`);
+  return runReviewer({ dir: o.dir, repo: o.repo, lane, reviewer: r.reviewer, ask: r.ask, parallel: Math.min(2, o.parallel), say: o.say });
 }
 
 type Picked = { fix: Candidate; undone: Extract<Undone, { ok: true }> };
@@ -126,9 +147,17 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
     isOwn: (t: { file: string; name: string }) => isOwn(own, inRepo(o, t)),
     onlyMissingCode: addedBy(o, c, diff),
   };
-  const run = await b.ws.suite({ changes: undone.changes });
-  if (!run.ok) return judge({ ...evidence, unclear: run.reason });
-  evidence.broken = brokenTests(b.steady, run.cases);
+  // Tests that import the changed files come first, because a full suite can take minutes. Only a full run can say nothing failed.
+  const present = undone.changes.filter((x) => x.content !== null).map((x) => x.path);
+  if (frameworkDef(o.recipe.framework).findsRelated && present.length === undone.changes.length) {
+    const quick = await b.ws.suite({ changes: undone.changes, related: present });
+    if (quick.ok) evidence.broken = brokenTests(b.steady, quick.cases, { partial: true });
+  }
+  if (!evidence.broken.some((t) => !evidence.isOwn(t) && !evidence.onlyMissingCode(t))) {
+    const run = await b.ws.suite({ changes: undone.changes });
+    if (!run.ok) return judge({ ...evidence, broken: [], unclear: run.reason });
+    evidence.broken = brokenTests(b.steady, run.cases);
+  }
   if (evidence.broken.length) {
     // A failure that doesn't repeat is noise, not a catch.
     const files = [...new Set(evidence.broken.map((t) => inRepo(o, t).file))].slice(0, 40);
@@ -145,7 +174,7 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
   }
   const verdict = judge(evidence);
   if (verdict.proven || verdict.outcome === "unclear" || !own.length) return verdict;
-  evidence.provenInHistory = (await withProof(b, { fix: c, undone }, async () => true)) ?? false;
+  evidence.provenInHistory = (await withProof(b, c, async () => true)) ?? false;
   return judge(evidence);
 }
 
@@ -153,27 +182,37 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
  * Proves a bug at the time of its fix: its own test fails just before the fix and passes on it. Tried in
  * today's installation first, which needs no new install, then in one made for that commit.
  */
-async function withProof<T>(b: Bench, p: Picked, use: (proof: Proof) => Promise<T>): Promise<T | null> {
+async function withProof<T>(b: Bench, fix: Candidate, use: (proof: Proof) => Promise<T>): Promise<T | null> {
   const { o } = b;
-  const { own, tests, diff } = await ownOf(o, p.fix);
+  const { own, tests, diff } = await ownOf(o, fix);
   const files = tests.flatMap((t) => (t.fix === null ? [] : [{ path: t.path, content: t.fix }]));
   if (!files.length || !own.length) return null;
   const mine = (t: { file: string; name: string }) => isOwn(own, inRepo(o, t));
   const code = files.map((f) => f.content).join("\n");
+  const slim = o.trace && o.recipe.framework === "pytest" ? slimTests(files, own) : null;
   const only = {
-    addedByFix: addedBy(o, p.fix, diff),
+    addedByFix: addedBy(o, fix, diff),
     absent: (t: Broken) => absentCode({ outcome: "failed", durationMs: 0, message: t.message }, { framework: o.recipe.framework, testCode: code }),
   };
-  const here = await proveInHistory(b.ws, p.fix, files, mine, only);
+  const here = await proveInHistory(b.ws, fix, files, mine, slim, only);
   if (here) return use(here);
-  const opened = await b.open(p.fix.sha);
+  const opened = await b.open(fix.sha);
   if ("error" in opened) return null;
   try {
-    const then = await proveInHistory(opened.workspace, p.fix, files, mine, only);
+    const then = await proveInHistory(opened.workspace, fix, files, mine, slim, only);
     return then && (await use(then));
   } finally {
     await opened.workspace.close();
   }
+}
+
+/** Each test file reduced to the tests that arrived with the fix, or null when that isn't possible for all of them. */
+export function slimTests(files: { path: string; content: string }[], own: ReturnType<typeof ownTests>): Change[] | null {
+  const out = files.map((f) => {
+    const mine = own.find((t) => t.file === f.path);
+    return { path: f.path, content: mine?.names.length ? slimPytest(f.content, mine.names) : null };
+  });
+  return out.every((f) => f.content !== null) ? out : null;
 }
 
 /** The tests that arrived with a fix, and what the fix changed. */

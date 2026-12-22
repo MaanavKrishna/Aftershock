@@ -38,6 +38,7 @@ export function exec(cmd: string, args: string[], opts: { timeoutMs: number; inp
       clearTimeout(timer);
       resolve({ code: -1, out: String(err), timedOut, ms: Date.now() - started });
     });
+    child.stdin.on("error", () => undefined); // a program may finish without reading its input
     if (opts.input) child.stdin.end(opts.input);
     else child.stdin.end();
   });

@@ -63,15 +63,20 @@ export type TestCase = { file: string; name: string; outcome: RunOutcome | "skip
 
 /** Every test in a suite's report, each with its own result: one skipped or broken test says nothing about the others. */
 export function parseCases(xml: string): TestCase[] {
-  return (xml.match(/<testcase\b[\s\S]*?(?:\/>|<\/testcase>)/g) ?? []).map((c) => {
+  return (xml.match(/<testcase\b[\s\S]*?(?:\/>|<\/testcase>)/g) ?? []).flatMap((c): TestCase[] => {
     const tag = c.match(/<testcase\b[^>]*>/)![0];
+    // Jest reports a file that doesn't load twice: the reason as an error, then an empty failure.
+    if (attr(tag, "classname") === "Test suite failed to run") {
+      const file = (attr(tag, "file") ?? attr(tag, "name") ?? "").replace(/^\/w\//, "");
+      return /<error\b/.test(c) ? [{ file, name: file, outcome: "error", message: reason(undefined, c.match(/<error\b[^>]*>([\s\S]*?)<\/error>/)?.[1].replace(/●\s*Test suite failed to run/, "")) }] : [];
+    }
     // pytest and jest-junit name the file; Vitest uses it as the class name.
     const file = (attr(tag, "file") ?? attr(tag, "classname") ?? "").replace(/^\/w\//, "");
     const group = (attr(tag, "classname") ?? "").trim();
     const own = (attr(tag, "name") ?? "").trim();
     const name = attr(tag, "file") && group && !own.startsWith(group) ? `${group} > ${own}` : own;
-    if (/<skipped\b/.test(c)) return { file, name, outcome: "skipped" as const };
+    if (/<skipped\b/.test(c)) return [{ file, name, outcome: "skipped" }];
     const r = parseJUnit(c, 0);
-    return { file, name, outcome: r.outcome, ...(r.message ? { message: r.message } : {}) };
+    return [{ file, name, outcome: r.outcome, ...(r.message ? { message: r.message } : {}) }];
   });
 }

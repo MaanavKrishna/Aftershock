@@ -106,5 +106,10 @@ export async function complete(workspaceId: string, messages: Message[], opts?: 
   const cfg = await workspaceModel(workspaceId);
   if (!cfg) throw new Error("No model is configured. Connect one in Integrations, or set ANTHROPIC_API_KEY on the server.");
   if (cfg.provider === "custom" && !override) await (await import("@/lib/net/safeFetch")).assertPublicHost(cfg.baseURL);
+  return completeWith(cfg, messages, opts);
+}
+
+/** One call with a known configuration, for the command line, which has no workspace. */
+export function completeWith(cfg: ModelConfig, messages: Message[], opts?: CompleteOptions): Promise<Completion> {
   return (override ?? (cfg.provider === "claude" ? claudeClient : openaiClient))(cfg, messages, opts);
 }

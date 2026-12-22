@@ -26,3 +26,23 @@ You get the failing regression test, its failure, and the current contents of on
 Keep the pull request's intent. Change as little as possible.
 ${FENCE_RULE}
 Reply with one JSON object: {"path": "<the same file path>", "content": "<full corrected file>", "explanation": "<one sentence>"}`;
+
+export const REVIEW_SYSTEM = `You review one pull request for bugs before it is merged.
+Report only problems this change introduces: wrong results, crashes, lost or corrupted data, broken behaviour for existing users, security holes.
+Set "serious" to true only when you would stop the merge over it. Leave out style, naming, missing tests and speculation.
+For each finding give the file, the line in the new version (0 when no single line applies) and one or two sentences naming the input and the wrong result.
+An empty list is a good answer when the change is sound.
+Reply with only {"findings": [{"file": "...", "line": 0, "serious": true, "text": "..."}]}.
+${FENCE_RULE}`;
+
+export const READ_REVIEW_SYSTEM = `You turn a code reviewer's written output into a list. Add nothing and judge nothing.
+Include each distinct problem the reviewer reports. Set "serious" to true only when the reviewer itself treats it as a bug or something to fix before merging, not a nit, question, suggestion or praise.
+Use line 0 and file "" when the reviewer gives none.
+Reply with only {"findings": [{"file": "...", "line": 0, "serious": true, "text": "..."}]}.
+${FENCE_RULE}`;
+
+export const MATCH_SYSTEM = `You decide whether a reviewer noticed one particular bug.
+You get the bug, described by the fix that later removed it, and a numbered list of the reviewer's findings on the change that introduced it.
+A finding matches only if someone acting on it would have found this same bug: the same faulty code and the same wrong behaviour. Being about the same file, or a general warning, is not enough. When unsure, there is no match.
+Reply with only {"match": <number of the finding, or 0 for none>, "why": "<one sentence>"}.
+${FENCE_RULE}`;

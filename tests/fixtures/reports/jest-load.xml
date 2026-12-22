@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="1" failures="0" errors="1" time="0.981">
+  <testsuite name="undefined" errors="0" failures="0" skipped="0" timestamp="2026-12-22T08:50:59" time="0.447" tests="1">
+    <testcase classname=" b works" name=" b works" time="0.007" file="test/b.test.js">
+    </testcase>
+  </testsuite>
+  <testsuite name="test/a.test.js" errors="1" failures="0" skipped="0" timestamp="1970-01-01T00:00:00" time="0" tests="0">
+    <testcase classname="Test suite failed to run" name="test/a.test.js" time="0" file="test/a.test.js">
+      <error>  ● Test suite failed to run
+
+    boom
+
+    &gt; 1 | throw new Error(&quot;boom&quot;)
+        |                        ^
+      2 |
+
+      at Object.&lt;anonymous&gt; (a.js:1:24)
+      at Object.&lt;anonymous&gt; (test/a.test.js:1:16)
+</error>
+    </testcase>
+    <testcase classname="Test suite failed to run" name="test/a.test.js" time="0" file="test/a.test.js">
+      <failure>&quot;boom&quot;</failure>
+    </testcase>
+  </testsuite>
+</testsuites>

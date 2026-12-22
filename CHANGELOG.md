@@ -4,6 +4,11 @@ All notable changes to Aftershock are recorded here. Versions follow [Semantic V
 
 ## [Unreleased]
 
+### Added: the Drill
+- **`aftershock drill`** brings your repository's own past bugs back into today's code, one at a time, and shows what notices: other tests, the type checker, only the test written for that bug, or nothing. It runs locally in Docker with no network, and needs no account or AI key. pytest, Vitest and Jest for now.
+- **`--trace`** also proves which past change introduced each bug, by running its test on older code.
+- **`--reviewer`** shows an AI reviewer the real changes that introduced past bugs, mixed with changes that have no known bug, and reports what it noticed and its false alarms. Works with Claude or any reviewer that has a command. Nothing is sent before you confirm. See [the Drill](docs/drill.md).
+
 ### Fixed: results that could be wrong
 - **False "Proven":** a test that failed before the fix only because it called something the fix added (a function, module, export or new argument) is no longer admitted, in the app and in `aftershock prove`. The next draft is told why. Existing tests proven that way are marked **Needs re-proof** in the weekly check.
 - **Missed recurrences:** `'NoneType' object has no attribute …`, or a method called on the wrong kind of value, could be read as "this branch predates the code" and end *Inconclusive*. They now fail the check when the behaviour really broke.

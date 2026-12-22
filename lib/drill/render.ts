@@ -1,4 +1,5 @@
-import type { Outcome } from "@/lib/domain/catch";
+import { MIN_FOR_RATE, type Outcome, type Rate } from "@/lib/domain/catch";
+import type { ReviewerReport } from "@/lib/reviewers/lane";
 import type { DrillReport, DrillResult } from "./types";
 
 const GROUPS: [Outcome, string, string][] = [
@@ -31,6 +32,23 @@ export function headline(r: DrillReport): string {
 
 const line = (x: DrillResult) => `  ${x.fix.sha.slice(0, 7)}  ${x.fix.date}  ${x.fix.title.slice(0, 90)}${x.fix.pr ? ` (#${x.fix.pr})` : ""}`;
 
+const range = (x: Rate) => (x.range ? ` (95% range ${Math.round(x.range[0] * 100)}% to ${Math.round(x.range[1] * 100)}%)` : "");
+
+function renderReviewer(r: ReviewerReport): string[] {
+  const out = ["", `AI reviewer · ${r.reviewer}`, `  Noticed ${r.caught.caught} of ${r.caught.total} past changes that introduced a bug${range(r.caught)}.`, `  Raised a serious alarm on ${r.alarms.caught} of ${r.alarms.total} changes with no known bug${range(r.alarms)}.`];
+  if (r.caught.total < MIN_FOR_RATE) out.push(`  Under ${MIN_FOR_RATE} changes is not enough evidence for a rate.`);
+  for (const x of [...r.bugs, ...r.good]) {
+    out.push(`  ${x.outcome.padEnd(11)}  ${x.sha.slice(0, 7)}  ${x.title.slice(0, 80)}`);
+    if (x.fix) out.push(`               bug: ${x.fix.title.slice(0, 100)}`);
+    if (x.outcome === "caught" || x.outcome === "false-alarm") out.push(`               said: ${x.finding.text.replace(/\s+/g, " ").slice(0, 160)}`);
+    if (x.outcome === "failed") out.push(`               ${x.reason.slice(0, 160)}`);
+  }
+  const skipped = Object.entries(r.skipped).map(([why, n]) => `${n}: ${why}`);
+  if (skipped.length) out.push(`  Not used: ${skipped.join("; ")}.`);
+  out.push("  A model may remember the history of a public repository, so private ones give a fairer result.");
+  return out;
+}
+
 export function renderDrill(r: DrillReport): string {
   const out = ["", headline(r)];
   if (r.invalid) return out.join("\n");
@@ -46,6 +64,7 @@ export function renderDrill(r: DrillReport): string {
       if (outcome === "unclear") out.push(`             ${x.reason}`);
     }
   }
+  if (r.reviewer) out.push(...renderReviewer(r.reviewer));
   out.push("", `${plural(r.suite.steady, "steady test")} of ${r.suite.tests}${r.suite.types ? `, plus ${r.suite.types}` : ""} · ${r.searched.commits} commits searched · ${r.minutes} minutes`);
   if (r.searched.movedOn) out.push(`${plural(r.searched.movedOn, "better-ranked fix", "better-ranked fixes")} had been rewritten since and couldn't be brought back.`);
   if (r.searched.shallow) out.push("This is a shallow clone, so older fixes were not searched.");

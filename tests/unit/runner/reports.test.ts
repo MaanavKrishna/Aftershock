@@ -46,3 +46,10 @@ test("one skipped or broken test says nothing about the others in a suite", () =
     { file: "t.py", name: "t.T > a", outcome: "passed" }, { file: "t.py", name: "t.T > b", outcome: "skipped" }, { file: "t.py", name: "t > c", outcome: "failed", message: "no" },
   ]);
 });
+
+test("Jest: a file that doesn't load is one error with its reason", () => {
+  expect(parseCases(report("jest-load"))).toEqual([
+    { file: "test/b.test.js", name: "b works", outcome: "passed" },
+    { file: "test/a.test.js", name: "test/a.test.js", outcome: "error", message: "boom" },
+  ]);
+});

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -15,10 +16,26 @@ export type CommandRun = Exec;
 
 /** One installed commit, ready to run many times. Every run starts from the same untouched copy. */
 export interface Workspace {
-  /** `tree` runs another commit's code in this commit's installation; `changes` go on top. */
-  suite(opts?: { changes?: Change[]; files?: string[]; tree?: string }): Promise<SuiteRun>;
+  /** `related`: only tests that import these files. `tree` runs another commit's code in this commit's installation; `changes` go on top. */
+  suite(opts?: { changes?: Change[]; files?: string[]; related?: string[]; tree?: string }): Promise<SuiteRun>;
   command(cmd: string, changes?: Change[]): Promise<CommandRun>;
   close(): Promise<void>;
+}
+
+/** Containers, images and folders this process made. An interrupted run removes them, so they never pile up on disk. */
+const made = { containers: new Set<string>(), images: new Set<string>(), folders: new Set<string>() };
+let watching = false;
+function cleanUpWhenInterrupted() {
+  if (watching) return;
+  watching = true;
+  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
+    process.once(signal, () => {
+      if (made.containers.size) spawnSync("docker", ["rm", "-f", ...made.containers], { stdio: "ignore", timeout: 60_000 });
+      if (made.images.size) spawnSync("docker", ["rmi", "-f", ...made.images], { stdio: "ignore", timeout: 120_000 });
+      made.folders.forEach(removeTree);
+      process.exit(code);
+    });
+  }
 }
 
 const LIMITS = ["--memory", "4g", "--cpus", "2", "-e", "HOME=/tmp", "-e", "CI=1"];
@@ -47,16 +64,19 @@ export class DockerWorkspace implements Workspace {
     const name = `aftershock-install-${id}`;
     const tag = `aftershock-drill:${id}`;
     const base = tempDir("install");
+    cleanUpWhenInterrupted();
+    made.containers.add(name);
     try {
       const work = path.join(base, "w");
       await exportCommit(o.repo, o.sha, undefined, work);
       const dir = o.workdir ? `/w/${safeTestPath(o.workdir)}` : "/w";
-      const made = await exec("docker", ["create", "--name", name, ...LIMITS, "-w", dir, imageForRecipe(o.recipe, def.dockerImage), "sh", "-c", `${def.setup(o.recipe.install)} && mkdir -p ${OUT}`], { timeoutMs: 10 * 60_000 });
-      if (made.code !== 0) return { error: `Docker could not start: ${lastLine(made.out)}`, log: made.out };
+      const created = await exec("docker", ["create", "--name", name, ...LIMITS, "-w", dir, imageForRecipe(o.recipe, def.dockerImage), "sh", "-c", `${def.setup(o.recipe.install)} && mkdir -p ${OUT}`], { timeoutMs: 10 * 60_000 });
+      if (created.code !== 0) return { error: `Docker could not start: ${lastLine(created.out)}`, log: created.out };
       const copied = await exec("docker", ["cp", `${work}/.`, `${name}:/w`], { timeoutMs: 5 * 60_000 });
       if (copied.code !== 0) return { error: `The code could not be copied into Docker: ${lastLine(copied.out)}`, log: copied.out };
       const install = await exec("docker", ["start", "-a", name], { timeoutMs: o.installTimeoutMs ?? 10 * 60_000 });
       if (install.code !== 0) return { error: install.timedOut ? "Installing dependencies took too long" : `Installing dependencies failed (exit ${install.code})`, log: install.out };
+      made.images.add(tag);
       const saved = await exec("docker", ["commit", name, tag], { timeoutMs: 5 * 60_000 });
       if (saved.code !== 0) return { error: `The installed copy could not be saved: ${lastLine(saved.out)}`, log: saved.out };
       return { workspace: new DockerWorkspace(tag, o.repo, o.sha, o.recipe, dir, o.timeoutMs ?? 10 * 60_000), log: install.out };
@@ -64,14 +84,16 @@ export class DockerWorkspace implements Workspace {
       return { error: err instanceof Error ? err.message : String(err), log: "" };
     } finally {
       await exec("docker", ["rm", "-f", name], { timeoutMs: 60_000 });
+      made.containers.delete(name);
       removeTree(base);
+      made.folders.delete(base);
     }
   }
 
-  async suite({ changes = [], files = [], tree }: { changes?: Change[]; files?: string[]; tree?: string } = {}): Promise<SuiteRun> {
+  async suite({ changes = [], files = [], related = [], tree }: { changes?: Change[]; files?: string[]; related?: string[]; tree?: string } = {}): Promise<SuiteRun> {
     const junit = `${this.workdir}/${OUT}/suite.xml`;
-    const rel = files.map((f) => path.posix.relative(this.workdir, `/w/${safeTestPath(f)}`));
-    const { run, output } = await this.inContainer(frameworkDef(this.recipe.framework).suite!(junit, { files: rel, args: this.recipe.testArgs }), changes, junit, tree);
+    const here = (l: string[]) => l.map((f) => path.posix.relative(this.workdir, `/w/${safeTestPath(f)}`));
+    const { run, output } = await this.inContainer(frameworkDef(this.recipe.framework).suite!(junit, { files: here(files), related: here(related), args: this.recipe.testArgs }), changes, junit, tree);
     if (run.timedOut) return { ok: false, reason: `The tests took longer than ${Math.round(this.timeoutMs / 60_000)} minutes`, ms: run.ms, log: run.out };
     const cases = parseCases(output ?? "");
     if (!cases.length) return { ok: false, reason: `The tests did not run: ${lastLine(run.out)}`, ms: run.ms, log: run.out };
@@ -85,6 +107,7 @@ export class DockerWorkspace implements Workspace {
   private async inContainer(cmd: string, changes: Change[], collect?: string, tree?: string): Promise<{ run: Exec; output: string | null }> {
     const name = `aftershock-drill-${randomUUID().slice(0, 12)}`;
     const base = tempDir("case");
+    made.containers.add(name);
     const failed = (r: Exec) => ({ run: { ...r, code: r.code || -1 }, output: null });
     try {
       const code = path.join(base, "w");
@@ -96,8 +119,8 @@ export class DockerWorkspace implements Workspace {
         const placed = new Set(changes.map((c) => c.path));
         gone.push(...(await this.onlyHere(tree)).filter((f) => !placed.has(f)));
       }
-      const made = await exec("docker", ["create", "--name", name, "--network", "none", ...LIMITS, "-w", this.workdir, this.tag, "sh", "-c", `${gone.length ? `xargs -0 rm -f < /w/${GONE} && rm -f /w/${GONE}; ` : ""}${cmd}`], { timeoutMs: 60_000 });
-      if (made.code !== 0) return failed(made);
+      const created = await exec("docker", ["create", "--name", name, "--network", "none", ...LIMITS, "-w", this.workdir, this.tag, "sh", "-c", `${gone.length ? `xargs -0 rm -f < /w/${GONE} && rm -f /w/${GONE}; ` : ""}${cmd}`], { timeoutMs: 60_000 });
+      if (created.code !== 0) return failed(created);
       const files = changes.filter((c): c is { path: string; content: string } => c.content !== null);
       if (gone.length) fs.writeFileSync(path.join(code, GONE), gone.map((f) => `/w/${f}\0`).join(""));
       for (const f of files) {
@@ -118,7 +141,9 @@ export class DockerWorkspace implements Workspace {
       return { run, output };
     } finally {
       await exec("docker", ["rm", "-f", name], { timeoutMs: 60_000 });
+      made.containers.delete(name);
       removeTree(base);
+      made.folders.delete(base);
     }
   }
 
@@ -131,6 +156,7 @@ export class DockerWorkspace implements Workspace {
 
   async close(): Promise<void> {
     await exec("docker", ["rmi", "-f", this.tag], { timeoutMs: 120_000 });
+    made.images.delete(this.tag);
   }
 }
 
@@ -138,5 +164,7 @@ const lastLine = (s: string) => s.trim().split("\n").at(-1)?.slice(0, 300) ?? ""
 function tempDir(kind: string): string {
   const root = process.env.AFTERSHOCK_WORK_DIR ?? path.join(os.homedir(), ".cache", "aftershock", "runs");
   fs.mkdirSync(root, { recursive: true });
-  return fs.realpathSync(fs.mkdtempSync(path.join(root, `${kind}-`)));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(root, `${kind}-`)));
+  made.folders.add(dir);
+  return dir;
 }

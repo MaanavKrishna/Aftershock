@@ -8,15 +8,15 @@ export type Args =
   | { command: "prove"; fix: string; test: string; repo: string; framework?: Framework; install?: string; runs: number }
   | { command: "check"; head: string; repo: string; tests: string; framework?: Framework; install?: string; runs: number; inPlace: boolean; pr?: number; report: boolean }
   | { command: "verify"; incident: number }
-  | { command: "drill"; repo: string; head: string; dir?: string; framework?: Framework; install?: string; limit: number; commits?: number; parallel?: number; trace: boolean; json?: string };
+  | { command: "drill"; repo: string; head: string; dir?: string; framework?: Framework; install?: string; limit: number; commits?: number; parallel?: number; trace: boolean; reviewer?: string; reviews: number; yes: boolean; json?: string };
 
 const FLAGS: Record<string, string[]> = {
   prove: ["--fix", "--test", "--repo", "--framework", "--install", "--runs"],
   check: ["--head", "--repo", "--tests", "--framework", "--install", "--runs", "--in-place", "--pr", "--report"],
   verify: [],
-  drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--trace", "--json"],
+  drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--trace", "--reviewer", "--reviews", "--yes", "--json"],
 };
-const BOOL = new Set(["--in-place", "--report", "--trace"]);
+const BOOL = new Set(["--in-place", "--report", "--trace", "--yes"]);
 
 export function parseArgs(argv: string[]): Args {
   const [command, ...rest] = argv;
@@ -51,7 +51,7 @@ export function parseArgs(argv: string[]): Args {
       if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`${k} must be a whole number from 1 to ${max}`);
       return n;
     };
-    return { command, repo: str("--repo") ?? ".", head: str("--head") ?? "HEAD", dir: str("--dir")?.replace(/^\.\/|\/+$/g, ""), framework, install: str("--install"), limit: whole("--limit", 200) ?? 30, commits: whole("--commits", 20_000), parallel: whole("--parallel", 16), trace: flags["--trace"] === true, json: str("--json") };
+    return { command, repo: str("--repo") ?? ".", head: str("--head") ?? "HEAD", dir: str("--dir")?.replace(/^\.\/|\/+$/g, ""), framework, install: str("--install"), limit: whole("--limit", 200) ?? 30, commits: whole("--commits", 20_000), parallel: whole("--parallel", 16), trace: flags["--trace"] === true, reviewer: str("--reviewer"), reviews: whole("--reviews", 50) ?? 10, yes: flags["--yes"] === true, json: str("--json") };
   }
   if (command === "verify") {
     const m = positional[0]?.match(/^[A-Za-z]+-(\d+)$|^(\d+)$/);

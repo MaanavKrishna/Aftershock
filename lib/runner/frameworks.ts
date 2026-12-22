@@ -22,8 +22,12 @@ export type FrameworkDef = {
   command(testPath: string, junitPath: string): string;
   /** The same, run directly in a checkout that is already set up (CI / --in-place). */
   inPlaceCommand(testPath: string, junitPath: string): string;
-  /** Runs many tests at once (the whole suite when `files` is empty). Only frameworks the Drill supports have it. */
-  suite?(junitPath: string, opts: { files?: string[]; args?: string }): string;
+  /**
+   * Runs many tests at once (the whole suite when `files` is empty). Only frameworks the Drill supports have it.
+   * `related` limits the run to tests that import those source files, where the framework can work that out.
+   */
+  suite?(junitPath: string, opts: { files?: string[]; related?: string[]; args?: string }): string;
+  findsRelated?: boolean;
   isTestFile(path: string): boolean;
   isSetupFile(path: string): boolean;
   definesTest(code: string): boolean;
@@ -88,10 +92,13 @@ const js = (id: "vitest" | "jest"): FrameworkDef => ({
     id === "vitest"
       ? `npx vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}`
       : `JEST_JUNIT_OUTPUT_FILE=${q(j)} npx jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
-  suite: (j, { files = [], args = "" }) =>
-    id === "vitest"
-      ? `npx vitest run --reporter=junit --outputFile=${q(j)} --coverage.enabled=false ${args} ${files.map(q).join(" ")}`
-      : `JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true npx jest --ci --coverage=false --reporters=default --reporters=jest-junit ${args} ${files.map(q).join(" ")}`,
+  findsRelated: true,
+  suite: (j, { files = [], related = [], args = "" }) => {
+    const paths = (related.length ? related : files).map(q).join(" ");
+    return id === "vitest"
+      ? `npx vitest ${related.length ? "related --run" : "run"} --reporter=junit --outputFile=${q(j)} --coverage.enabled=false ${args} ${paths}`
+      : `JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true npx jest --ci --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
+  },
   isTestFile: (p) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),
   definesTest: (code) => /\b(test|it)(\.each\([^)]*\))?\s*\(/.test(code),
