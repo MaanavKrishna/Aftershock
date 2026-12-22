@@ -7,6 +7,8 @@ const pkg = (o: object) => JSON.stringify({ devDependencies: { vitest: "3" }, ..
 describe("Node", () => {
   test.each([
     ["pnpm lock", { "package.json": pkg({}), "pnpm-lock.yaml": "" }, /pnpm install --frozen-lockfile$/],
+    ["the pnpm version the project insists on", { "package.json": pkg({ engines: { pnpm: "12.3.4" } }), "pnpm-lock.yaml": "" }, /corepack prepare 'pnpm@12\.3\.4' --activate && pnpm install --frozen-lockfile$/],
+    ["a range any new version fits", { "package.json": pkg({ engines: { pnpm: ">=9" } }), "pnpm-lock.yaml": "" }, /--install-directory "[^"]+" && pnpm install/],
     ["yarn classic", { "package.json": pkg({}), "yarn.lock": "" }, /yarn install --frozen-lockfile$/],
     ["yarn berry", { "package.json": pkg({}), "yarn.lock": "", ".yarnrc.yml": "" }, /yarn install --immutable$/],
     ["bun", { "package.json": pkg({}), "bun.lock": "" }, /^npx --yes bun install/],

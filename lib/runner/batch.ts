@@ -76,7 +76,7 @@ export class DockerWorkspace implements Workspace {
       const copied = await exec("docker", ["cp", `${work}/.`, `${name}:/w`], { timeoutMs: 5 * 60_000 });
       if (copied.code !== 0) return { error: `The code could not be copied into Docker: ${lastLine(copied.out)}`, log: copied.out };
       const install = await exec("docker", ["start", "-a", name], { timeoutMs: o.installTimeoutMs ?? 10 * 60_000 });
-      if (install.code !== 0) return { error: install.timedOut ? "Installing dependencies took too long" : `Installing dependencies failed (exit ${install.code})`, log: install.out };
+      if (install.code !== 0) return { error: install.timedOut ? "Installing dependencies took too long" : `Installing dependencies failed (exit ${install.code}): ${lastLine(install.out)}`, log: install.out };
       made.images.add(tag);
       const saved = await exec("docker", ["commit", name, tag], { timeoutMs: 5 * 60_000 });
       if (saved.code !== 0) return { error: `The installed copy could not be saved: ${lastLine(saved.out)}`, log: saved.out };

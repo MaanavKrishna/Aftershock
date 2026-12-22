@@ -28,19 +28,25 @@ async function firstOf(read: Read, files: string[]): Promise<string | null> {
 // ---- Node ----
 
 type NodeTool = { name: string; version?: string };
-type PackageJson = { packageManager?: string; engines?: { node?: string }; devEngines?: { runtime?: NodeTool | NodeTool[] }; scripts?: Record<string, string>; dependencies?: object; devDependencies?: object };
+type PackageJson = { packageManager?: string; engines?: { node?: string; pnpm?: string; yarn?: string }; devEngines?: { runtime?: NodeTool | NodeTool[] }; scripts?: Record<string, string>; dependencies?: object; devDependencies?: object };
 
 /** Corepack supplies pnpm and yarn at the version the repository pins, without needing root. */
 const corepack = (cmd: string) => `export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH="$HOME/.aftershock-bin:$PATH" && mkdir -p "$HOME/.aftershock-bin" && corepack enable --install-directory "$HOME/.aftershock-bin" && ${cmd}`;
+
+/** Without `packageManager`, corepack takes the newest version, which a project that names one in `engines` refuses. */
+const wanted = (pkg: PackageJson, pm: "pnpm" | "yarn") => {
+  const range = pkg.packageManager ? undefined : pkg.engines?.[pm]?.trim();
+  return range && /^[~^]?\d+(\.(\d+|x|\*)){0,2}$/.test(range) ? `corepack prepare '${pm}@${range}' --activate && ` : "";
+};
 
 export async function nodeInstall(read: Read, pkg: PackageJson): Promise<string> {
   // A manager we don't know (or none) is settled by the lockfile.
   const named = pkg.packageManager?.split("@")[0] ?? "";
   const pm = ["pnpm", "yarn", "bun", "npm"].includes(named) ? named : undefined;
-  if (pm === "pnpm" || (!pm && (await has(read, "pnpm-lock.yaml")))) return corepack("pnpm install --frozen-lockfile");
+  if (pm === "pnpm" || (!pm && (await has(read, "pnpm-lock.yaml")))) return corepack(`${wanted(pkg, "pnpm")}pnpm install --frozen-lockfile`);
   if (pm === "yarn" || (!pm && (await has(read, "yarn.lock")))) {
     const berry = /^yarn@[2-9]/.test(pkg.packageManager ?? "") || (await has(read, ".yarnrc.yml"));
-    return corepack(`yarn install ${berry ? "--immutable" : "--frozen-lockfile"}`);
+    return corepack(`${wanted(pkg, "yarn")}yarn install ${berry ? "--immutable" : "--frozen-lockfile"}`);
   }
   if (pm === "bun" || (await firstOf(read, ["bun.lock", "bun.lockb"]))) return "npx --yes bun install --frozen-lockfile";
   return (await firstOf(read, ["package-lock.json", "npm-shrinkwrap.json"])) ? "npm ci" : "npm install";

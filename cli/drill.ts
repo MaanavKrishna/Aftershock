@@ -67,7 +67,7 @@ async function prepare(a: { repo: string; head: string; dir?: string; framework?
 
 /** `aftershock drill`: brings back the repository's own past bugs, locally, and shows what catches them. */
 export async function runDrill(a: Extract<Args, { command: "drill" }>, out: (s: string) => void): Promise<number> {
-  if (a.json) fs.closeSync(fs.openSync(path.resolve(a.json), "a")); // a path that can't be written should fail now, not after the drill
+  if (a.json) fs.accessSync(path.dirname(path.resolve(a.json)), fs.constants.W_OK); // fail now, not after the drill
   const { dir, repo, head, recipe } = await prepare(a);
   const review = a.reviewer ? reviewerFor(a.reviewer, a, out) : undefined;
   out(`${path.basename(dir)} at ${head.slice(0, 7)} · ${recipe.framework}${recipe.runtime ? ` ${recipe.runtime}` : ""} · ${recipe.install}`);

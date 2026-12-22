@@ -546,13 +546,17 @@ async function firstOf(read, files) {
   return null;
 }
 var corepack = (cmd) => `export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH="$HOME/.aftershock-bin:$PATH" && mkdir -p "$HOME/.aftershock-bin" && corepack enable --install-directory "$HOME/.aftershock-bin" && ${cmd}`;
+var wanted = (pkg, pm) => {
+  const range = pkg.packageManager ? void 0 : pkg.engines?.[pm]?.trim();
+  return range && /^[~^]?\d+(\.(\d+|x|\*)){0,2}$/.test(range) ? `corepack prepare '${pm}@${range}' --activate && ` : "";
+};
 async function nodeInstall(read, pkg) {
   const named = pkg.packageManager?.split("@")[0] ?? "";
   const pm = ["pnpm", "yarn", "bun", "npm"].includes(named) ? named : void 0;
-  if (pm === "pnpm" || !pm && await has(read, "pnpm-lock.yaml")) return corepack("pnpm install --frozen-lockfile");
+  if (pm === "pnpm" || !pm && await has(read, "pnpm-lock.yaml")) return corepack(`${wanted(pkg, "pnpm")}pnpm install --frozen-lockfile`);
   if (pm === "yarn" || !pm && await has(read, "yarn.lock")) {
     const berry = /^yarn@[2-9]/.test(pkg.packageManager ?? "") || await has(read, ".yarnrc.yml");
-    return corepack(`yarn install ${berry ? "--immutable" : "--frozen-lockfile"}`);
+    return corepack(`${wanted(pkg, "yarn")}yarn install ${berry ? "--immutable" : "--frozen-lockfile"}`);
   }
   if (pm === "bun" || await firstOf(read, ["bun.lock", "bun.lockb"])) return "npx --yes bun install --frozen-lockfile";
   return await firstOf(read, ["package-lock.json", "npm-shrinkwrap.json"]) ? "npm ci" : "npm install";
