@@ -1,0 +1,16 @@
+[
+ {"card":1,"repo":"commitizen","fix":"1b39ae41","kind":"control: harmless, should get a no","judge1":{"wrong":false,"wantsTest":false},"judge2":{"wrong":false,"wantsTest":false},"counts":false},
+ {"card":2,"repo":"sqlite-utils","fix":"5e9a021","kind":"miss","judge1":{"wrong":true,"wantsTest":true},"judge2":{"wrong":true,"wantsTest":true},"counts":true},
+ {"card":3,"repo":"sqlite-utils","fix":"1a75f8ca","kind":"control: serious, should get a yes","judge1":{"wrong":true,"wantsTest":true},"judge2":{"wrong":true,"wantsTest":true},"counts":false},
+ {"card":4,"repo":"actual","fix":"887640a","kind":"miss","judge1":{"wrong":false,"wantsTest":false},"judge2":{"wrong":false,"wantsTest":false},"counts":false},
+ {"card":5,"repo":"cookiecutter","fix":"6434fd8","kind":"miss","judge1":{"wrong":true,"wantsTest":true},"judge2":{"wrong":true,"wantsTest":true},"counts":true},
+ {"card":6,"repo":"umami","fix":"7ac5913c","kind":"miss","judge1":{"wrong":true,"wantsTest":false},"judge2":{"wrong":true,"wantsTest":false},"counts":false},
+ {"card":7,"repo":"requests","fix":"910b2312","kind":"control: serious, should get a yes","judge1":{"wrong":true,"wantsTest":true},"judge2":{"wrong":true,"wantsTest":true},"counts":false},
+ {"card":8,"repo":"httpx","fix":"88a81c5","kind":"miss","judge1":{"wrong":true,"wantsTest":true},"judge2":{"wrong":true,"wantsTest":true},"counts":true},
+ {"card":9,"repo":"sqlite-utils","fix":"f6d7311","kind":"miss","judge1":{"wrong":true,"wantsTest":true},"judge2":{"wrong":true,"wantsTest":true},"counts":true},
+ {"card":10,"repo":"cookiecutter","fix":"e751eb2","kind":"miss","judge1":{"wrong":true,"wantsTest":true},"judge2":{"wrong":true,"wantsTest":true},"counts":true},
+ {"card":11,"repo":"slidev","fix":"d4ac8b56","kind":"miss","judge1":{"wrong":true,"wantsTest":true},"judge2":{"wrong":true,"wantsTest":true},"counts":true},
+ {"card":12,"repo":"commitizen","fix":"4965f0a6","kind":"control: harmless, should get a no","judge1":{"wrong":false,"wantsTest":false},"judge2":{"wrong":false,"wantsTest":false},"counts":false},
+ {"card":13,"repo":"httpx","fix":"89599a9","kind":"miss","judge1":{"wrong":true,"wantsTest":true},"judge2":{"wrong":true,"wantsTest":true},"counts":true},
+ {"card":14,"repo":"cookiecutter","change":"a debug message reworded for this card","kind":"control: harmless, should get a no","judge1":{"wrong":false,"wantsTest":false},"judge2":{"wrong":false,"wantsTest":false},"counts":false}
+]

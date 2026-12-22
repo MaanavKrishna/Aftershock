@@ -1,6 +1,36 @@
-# Drill pilot: rules
+# Drill pilot
 
-Written before any of the 20 repositories was run, so the rules can't follow the results.
+Results first, then the rules. The rules were written before any of the 20 repositories was run, so they can't follow the results.
+
+## Results
+
+| Question | Pass mark | Result | |
+|---|---|---|---|
+| Does it run? | 12 of 20 | **16 of 20** | Pass |
+| Are there enough bugs? | 8 of 20 with 10 or more | **9 of 20** | Pass |
+| Are misses worth fixing? | 5 of 10 applications | **3 of 10** | Fail |
+| Can a reviewer be tested? | 3 repositories with 8 or more | Still being counted | |
+
+Every past fix replayed, every catch and every introducing change is in [`results.json`](results.json). The cards the judges saw and what they answered are in [`judging/`](judging).
+
+**What replaying 211 past fixes showed** (counts from the newest run of each repository)
+
+| | |
+|---|---|
+| Something noticed the bug | 120 |
+| of those, only the test written for that bug | 107 |
+| of those, a test written for something else | 10 |
+| of those, the type checker | 3 |
+| Nothing noticed, and nothing proves it was a bug yet | 68 |
+| Couldn't be judged | 23 |
+
+So in about 9 of 10 cases, the test that came with a fix is the only thing keeping that bug out. This isn't a rate for all bugs: fixes with a test of their own were picked for half of the places, and bugs with no test at all show up as "nothing noticed".
+
+**Misses.** New tests were drafted for 13 suspected misses, picking the ones that looked most like real bugs, so this isn't a sample. 9 were proven, and the judges would fix 7, in cookiecutter (2), sqlite-utils (2), httpx (2) and slidev (1). httpx is a library, so it doesn't count for the question. They turned down actual's (a bad amount is refused either way) and umami's (an empty download is harmless). The judges agreed on every card and got all five controls right. Two notes against this result: actual needed a second draft, because the first tested the wrong thing, and actual and umami replayed only 6 and 2 of 20 fixes before time ran out, because their tests take minutes.
+
+**What didn't run.** zod needs a package manager that isn't on npm. mkdocs names its test files in a way the Drill doesn't know (`*_tests.py`). mermaid's tests take more than 10 minutes. prettier's take about five, and none of the three bugs replayed gave a clear answer, so it counts as not run.
+
+**One setting each:** date-fns and actual (`--dir`), slidev (`--install`, to add a build).
 
 ## Repositories
 
@@ -48,5 +78,14 @@ Faults the first pass showed, all fixed before the second:
 - A fix's own tests weren't always recognised, which overstated what *other* tests catch (3 results).
 - Installing failed for projects that pin an exact pnpm version, ask for a Node version that no longer ships corepack, refuse `npx`, or have setup scripts that need git or a terminal.
 - Older commits were installed with today's recipe, which hid most of what can be proven in history.
+
+The second pass showed more. rich, h3, zod, date-fns, actual, slidev and pre-commit were run a third time after these fixes. The other repositories keep their second-pass results.
+
+- Tests that only pass as part of the whole suite were thrown away when a failure was repeated. That hid everything in rich.
+- Six of slidev's catches came from one test that fails on *any* edit to those files. A catch must now also pass with a harmless edit to the same files.
+- Packages inside a larger repository weren't installed from its lockfile, and test reports written to a place of the project's own choosing weren't found (actual).
+- A fix's own tests weren't recognised when a helper renames them (h3), or after they moved to another file. The last was found while writing this up and corrected from the saved results in date-fns, cookiecutter and httpx, marked `corrected` there. httpx's was also renamed, which the Drill still can't follow.
+
+Two of the ten catches by "a test written for something else" are generous: one each in rich and commitizen was written within a day of the fix, as a follow-up to it.
 
 Limits of the machine it ran on, not of the projects or the Drill: Docker Hub's download limit and Yarn's download site were worked round with Google's mirror of the same images and the same Yarn release from npm.
