@@ -68,9 +68,8 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
   const ws = opened.workspace;
   try {
     o.say("Running your tests twice, to know which ones are steady…");
-    const first = await ws.suite();
+    const [first, second] = await Promise.all([ws.suite(), ws.suite()]);
     if (!first.ok) return done(first.reason);
-    const second = await ws.suite();
     if (!second.ok) return done(second.reason);
     const steady = steadyTests([first.cases, second.cases]);
     report.suite = { tests: first.cases.length, steady: steady.size, seconds: Math.round(second.ms / 1000), types: null };
@@ -205,22 +204,24 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
 
 /**
  * Of these failures, the ones that happen again and don't happen without the bug, which a busy machine
- * can cause for several runs in a row. Their files are run alone first, because a full suite can take
+ * can cause for several runs in a row. The run without the bug still edits the same files, because some tests
+ * (a snapshot of a build, a style check) fail on any edit. Their files are run alone first, because a full suite can take
  * minutes. Some tests only pass as part of the whole suite, so what that doesn't settle is run whole.
  */
 async function confirmed(b: Bench, changes: Change[], broken: Broken[]): Promise<{ broken: Broken[] } | { unclear: string }> {
   const files = [...new Set(broken.map((t) => inRepo(b, t).file))].slice(0, 40);
+  const harmless = await harmlessEdit(b.o, changes);
   let open = broken.filter((t) => files.includes(inRepo(b, t).file));
   const sure: Broken[] = [];
   let without = false;
   for (const only of [files, undefined]) {
-    const again = await b.ws.suite({ changes, files: only });
+    // Side by side, so both see the same machine.
+    const [again, sound] = await Promise.all([b.ws.suite({ changes, files: only }), b.ws.suite({ changes: harmless, files: only })]);
     if (!again.ok) return { unclear: again.reason };
+    if (!sound.ok) return { unclear: sound.reason };
     const twice = repeated(open, again.cases);
     without = false;
     if (twice.length) {
-      const sound = await b.ws.suite({ files: only });
-      if (!sound.ok) return { unclear: sound.reason };
       const healthy = steadyTests([sound.cases]);
       const real = twice.filter((t) => healthy.has(caseKey(t)));
       without = real.length < twice.length;
@@ -230,6 +231,16 @@ async function confirmed(b: Bench, changes: Change[], broken: Broken[]): Promise
     if (!open.length) break;
   }
   return !sure.length && without ? { unclear: "The tests that failed then failed without the bug too" } : { broken: sure };
+}
+
+/** Today's version of the changed files with a comment, or at least an empty line, added at the end. */
+async function harmlessEdit(o: DrillOptions, changes: Change[]): Promise<Change[]> {
+  const edited = await Promise.all(changes.map(async ({ path }) => {
+    const today = await o.repo.file(o.head, path);
+    const note = path.endsWith(".py") ? "# aftershock\n" : /\.[cm]?[jt]sx?$/.test(path) ? "// aftershock\n" : "";
+    return today === null ? [] : [{ path, content: `${today}\n${note}` }];
+  }));
+  return edited.flat();
 }
 
 /**

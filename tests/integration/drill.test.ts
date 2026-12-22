@@ -81,8 +81,10 @@ describe("drill", () => {
 
   test("a failure that also happens without the bug is not a catch", async () => {
     const h = history(["feat: cart", base], ["fix: never go below zero", { "shop/cart.py": CART(true) }]);
-    const r = await run(h, fakeOpen(h.dir, { flaky: "test_items", during: [4, 5, 6] })); // the replay, its repeat, and the same tests on healthy code
-    expect(r.results[0]).toMatchObject({ outcome: "unclear", proven: false, reason: expect.stringContaining("without the bug too") });
+    // The replay, then its repeat beside healthy code: first those files alone, then the whole suite.
+    const during = async (runs: number[]) => (await run(h, fakeOpen(h.dir, { flaky: "test_items", during: runs }))).results[0];
+    expect(await during([4, 5, 6, 7, 8])).toMatchObject({ outcome: "unclear", proven: false, reason: expect.stringContaining("without the bug too") });
+    expect(await during([4, 5, 6])).toMatchObject({ outcome: "lead", proven: false }); // the whole suite then ran with the bug, and nothing failed
   });
   test("a failure that doesn't repeat is not a catch", async () => {
     const h = lead();

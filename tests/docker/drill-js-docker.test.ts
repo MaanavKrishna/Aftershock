@@ -22,6 +22,8 @@ describe.runIf(dockerAvailable())("the Drill reads JavaScript suites", () => {
       "test/a.test.js": `${head}${use("a", "../src/a.js")}test("a works", () => expect(a()).toBe(1));\n`,
       "test/b.test.js": `${head}${use("b", "../src/b.js")}test("b works", () => expect(b()).toBe(2));\n`,
     };
+    // A project whose own settings say where the report goes.
+    if (esm) files["vitest.config.js"] = 'export default { test: { reporters: ["default", ["junit", { outputFile: "./reports/junit.xml" }]] } };\n';
     for (const [f, c] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
       fs.writeFileSync(path.join(dir, f), c);

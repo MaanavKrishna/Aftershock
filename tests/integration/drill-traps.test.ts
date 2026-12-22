@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { RepoReader } from "@/lib/drill/repo";
 import { undoFix } from "@/lib/drill/undo";
@@ -55,6 +56,13 @@ describe.runIf(pytestAvailable())("bringing the whole bug back (pytest)", () => 
     const q = (s: string) => `Q = (\n    "SELECT name FROM t "\n    "${s}"\n)\n\n\ndef run(c):\n    return c.execute(Q).fetchall()\n`;
     const h = history(["feat", { ...start, "shop/db.py": q("WHERE 1 = 1"), "tests/test_ok.py": "def test_ok():\n    import shop.db\n" }], ["Fix deleted rows leaking", { "shop/db.py": q("WHERE deleted = 0"), "tests/test_db.py": "import sqlite3\nfrom shop.db import run\n\n\ndef test_deleted():\n    c = sqlite3.connect(':memory:')\n    c.execute('create table t(name, deleted)')\n    c.execute(\"insert into t values ('a', 1)\")\n    assert run(c) == []\n" }]);
     expect(await only(h)).toMatchObject({ outcome: "own-test", proven: true });
+  });
+
+  test("a test that fails on any edit to the file isn't a catch", async () => {
+    // Like a snapshot of a built package, or a style check.
+    const pinned = `import hashlib, pathlib\n\n\ndef test_unchanged():\n    code = (pathlib.Path(__file__).parent.parent / "shop/cart.py").read_bytes()\n    assert hashlib.sha256(code).hexdigest() == "${createHash("sha256").update(cart(true)).digest("hex")}"\n`;
+    const h = history(["feat", plainSource], ["Fix negative total", { "shop/cart.py": cart(true) }], ["test: pin", { "tests/test_pin.py": pinned }]);
+    expect(await only(h)).toMatchObject({ outcome: "unclear", proven: false, reason: expect.stringContaining("without the bug too") });
   });
 
   test("a bug whose own test can't run here isn't called a gap", async () => {
