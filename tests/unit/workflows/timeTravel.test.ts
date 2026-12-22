@@ -6,8 +6,8 @@ import type { RunResult } from "@/lib/domain/verdict";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
-import { ledgerWorld } from "../support/world";
-import { makeRepo } from "../support/fixtureRepo";
+import { ledgerWorld } from "../../support/world";
+import { makeRepo } from "../../support/fixtureRepo";
 
 const r = (o: RunResult["outcome"], message?: string): RunResult => ({ outcome: o, durationMs: 5, message });
 

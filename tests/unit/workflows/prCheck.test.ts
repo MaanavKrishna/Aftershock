@@ -6,8 +6,8 @@ import { prCheck } from "@/lib/workflows/prCheck";
 import { setDeps } from "@/lib/timetravel/deps";
 import { setGithubApi } from "@/lib/github/api";
 import { setModelClient } from "@/lib/model/provider";
-import { ledgerWorld } from "../support/world";
-import { LEDGER_TEST } from "../support/fixtureRepo";
+import { ledgerWorld } from "../../support/world";
+import { LEDGER_TEST } from "../../support/fixtureRepo";
 import type { Runner } from "@/lib/runner/types";
 
 let completed: { conclusion: string }[] = [];

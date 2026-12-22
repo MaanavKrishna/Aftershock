@@ -59,7 +59,7 @@ lib/workflows/         time travel, PR check, suggested fix, epicenter, retro-ch
 lib/http/              absolute URLs, rate limiting
 cli/                   aftershock CLI (bundled with esbuild)
 drizzle/               SQL migrations
-tests/unit, tests/integration, e2e/
+tests/unit, tests/integration, tests/docker, e2e/
 ```
 
 ## Lists and paging

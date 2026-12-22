@@ -8,27 +8,13 @@ import * as s from "@/lib/db/schema";
 import { setDeps } from "@/lib/timetravel/deps";
 import { setStartOverride } from "@/lib/workflows/start";
 import type { RunSpec } from "@/lib/runner/types";
-import { ledgerWorld } from "../support/world";
-import { LEDGER_TEST, dockerAvailable, makeRepo } from "../support/fixtureRepo";
+import { makeRepo } from "../support/fixtureRepo";
+import { provenWorld } from "../support/reproofWorld";
 
 afterEach(() => {
   setDeps({});
   setStartOverride(null);
 });
-
-async function provenWorld(code = LEDGER_TEST) {
-  const w = await ledgerWorld();
-  const db = await getDb();
-  await db.update(s.workspaces).set({ settings: { flags: { reproof: true } } }).where(eq(s.workspaces.id, w.ws.id));
-  await db.update(s.incidents).set({ status: "proven", parentSha: w.git.parent }).where(eq(s.incidents.id, w.incident.id));
-  const [mem] = await db.insert(s.memoryTests).values({ workspaceId: w.ws.id, incidentId: w.incident.id, repoId: w.repo.id, path: "tests/aftershock/test_inc_1.py", fn: "test_retry_is_rejected", code }).returning();
-  const reload = async () => (await db.select().from(s.memoryTests).where(eq(s.memoryTests.id, mem.id)))[0];
-  const commit = (file: string, content: string) => {
-    fs.writeFileSync(path.join(w.git.dir, file), content);
-    execFileSync("git", ["-C", w.git.dir, "commit", "-qam", "later change"]);
-  };
-  return { ...w, mem, reload, commit };
-}
 
 const fakeRunner = (outcome: "passed" | "failed", seen: RunSpec[]) =>
   setDeps({ runner: () => ({ kind: "docker", run: async (spec) => (seen.push(spec), { installOk: true, results: Array.from({ length: spec.runs }, () => ({ outcome, durationMs: 1 })), log: "", cpuMs: 5, wallMs: 5 }) }) });
@@ -109,14 +95,4 @@ describe("re-proof", () => {
     expect(sun.reproved).toBeGreaterThanOrEqual(1);
     expect((await w.reload()).guardStatus).toBe("guarding");
   });
-});
-
-describe.runIf(dockerAvailable())("re-proof in Docker", () => {
-  test("a real proven test still guards; a test that asserts nothing is weak", async () => {
-    const w = await provenWorld();
-    const { runReproof } = await import("@/lib/workflows/reproof");
-    expect(await runReproof(w.mem.id)).toBe("guarding");
-    const weak = await provenWorld("def test_nothing():\n    assert True\n");
-    expect(await runReproof(weak.mem.id)).toBe("weak");
-  }, 240_000);
 });

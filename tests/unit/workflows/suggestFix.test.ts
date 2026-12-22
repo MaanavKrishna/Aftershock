@@ -5,8 +5,8 @@ import * as s from "@/lib/db/schema";
 import { suggestFix } from "@/lib/workflows/suggestFix";
 import { setDeps } from "@/lib/timetravel/deps";
 import { setModelClient } from "@/lib/model/provider";
-import { ledgerWorld } from "../support/world";
-import { LEDGER_TEST } from "../support/fixtureRepo";
+import { ledgerWorld } from "../../support/world";
+import { LEDGER_TEST } from "../../support/fixtureRepo";
 import type { Runner } from "@/lib/runner/types";
 
 async function recurCheck() {

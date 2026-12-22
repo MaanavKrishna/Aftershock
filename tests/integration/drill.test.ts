@@ -1,7 +1,4 @@
 import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { RepoReader } from "@/lib/drill/repo";
 import { headline, renderDrill } from "@/lib/drill/render";
@@ -9,30 +6,10 @@ import { linesBeforeFix } from "@/lib/drill/introduced";
 import { proveToday } from "@/lib/drill/prove";
 import { undoFix } from "@/lib/drill/undo";
 import { drill, type OpenWorkspace } from "@/lib/drill/run";
-import { DockerWorkspace, type Change, type Workspace } from "@/lib/runner/batch";
+import type { Change, Workspace } from "@/lib/runner/batch";
 import type { TestCase } from "@/lib/runner/junit";
-import { dockerAvailable } from "../support/fixtureRepo";
+import { base, CART, history, run, T_CLAMP, type Files } from "../support/drillRepo";
 
-type Files = Record<string, string | null>;
-function history(...commits: [string, Files][]) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aftershock-drill-"));
-  const git = (...a: string[]) => execFileSync("git", ["-C", dir, "-c", "user.email=f@example.invalid", "-c", "user.name=F", ...a], { encoding: "utf8" }).trim();
-  git("init", "-q", "-b", "main");
-  for (const [message, files] of commits) {
-    for (const [f, c] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-      if (c === null) fs.rmSync(path.join(dir, f));
-      else fs.writeFileSync(path.join(dir, f), c);
-    }
-    git("add", "-A");
-    git("commit", "-qm", message);
-  }
-  return { dir, git, head: git("rev-parse", "HEAD") };
-}
-
-const CART = (clamp: boolean, tax = false) => `def total(subtotal, coupon):\n    t = subtotal - coupon\n${clamp ? "    if t < 0:\n        return 0\n" : ""}    return t\n\n\ndef items(n):\n    return [1] * n\n\n\ndef tax(x):\n    return x * ${tax ? "0.2" : "2"}\n`;
-const T_CLAMP = "from shop.cart import total\n\n\ndef test_never_negative():\n    assert total(1, 5) == 0\n";
-const T_ITEMS = "from shop.cart import items\n\n\ndef test_items():\n    assert len(items(2)) == 2\n";
 const T_FLOW = "from shop.cart import total\n\n\ndef test_checkout_flow():\n    assert total(3, 9) >= 0\n";
 
 /** A stand-in for Docker: "runs" the fixture's tests by reading the code. */
@@ -61,8 +38,6 @@ function fakeOpen(dir: string, o: { flaky?: string; isolated?: boolean } = {}): 
     return { workspace: ws };
   };
 }
-const run = (h: { dir: string; head: string }, open?: OpenWorkspace) => drill({ dir: h.dir, name: "shop", repo: new RepoReader(h.dir), head: h.head, recipe: { framework: "pytest", install: "true", language: "Python" }, limit: 20, parallel: 1, say: () => undefined, open });
-const base: Files = { "requirements.txt": "", "shop/__init__.py": "", "shop/cart.py": CART(false), "tests/test_items.py": T_ITEMS };
 
 const caughtByAnother = () => history(["feat: cart", base], ["Fix negative total", { "shop/cart.py": CART(true), "tests/test_total.py": T_CLAMP }], ["test: checkout", { "tests/test_flow.py": T_FLOW }]);
 const ownOnly = () => history(["feat: cart", base], ["Fix negative total", { "shop/cart.py": CART(true), "tests/test_total.py": T_CLAMP }]);
@@ -144,12 +119,6 @@ describe("drill", () => {
   });
 });
 
-const CENTS = (rounded: boolean) => `def total(subtotal, coupon):\n    return ${rounded ? "round(subtotal - coupon, 2)" : "subtotal - coupon"}\n`;
-const T_CENTS = "from shop.cart import total\n\n\ndef test_cents():\n    assert total(0.3, 0.1) == 0.2\n";
-/** The bug arrives in a refactor, and is fixed later with a test. */
-const regressed = () => history(["feat: cart", { ...base, "shop/cart.py": CENTS(true), "tests/test_items.py": "def test_ok():\n    from shop.cart import total\n    assert total(3, 1) == 2\n" }], ["chore: notes", { "NOTES.md": "a\n" }], ["refactor: simplify total", { "shop/cart.py": CENTS(false) }], ["chore: more notes", { "NOTES.md": "b\n" }], ["Fix cents drifting", { "shop/cart.py": CENTS(true), "tests/test_cents.py": T_CENTS }]);
-const bornWithIt = () => history(["feat: start", { "requirements.txt": "", "shop/__init__.py": "", "shop/other.py": "x = 1\n", "tests/test_ok.py": "def test_ok():\n    from shop.other import x\n    assert x == 1\n" }], ["feat: cart totals", { "shop/cart.py": CENTS(false) }], ["Fix cents drifting", { "shop/cart.py": CENTS(true), "tests/test_cents.py": T_CENTS }]);
-
 describe("proving a new test on today's code", () => {
   const prove = async (content: string) => {
     const h = lead(); // "Fix wrong tax rate", with no test
@@ -163,38 +132,4 @@ describe("proving a new test on today's code", () => {
   test("one that doesn't notice the bug is rejected without running the rest", async () => {
     expect(await prove("def test_nothing():\n    assert True\n")).toMatchObject({ status: "rejected", today: [] });
   });
-});
-
-describe.runIf(dockerAvailable())("drill in Docker", () => {
-  test.each([
-    ["a later change broke it", regressed, "refactor: simplify total", false],
-    ["it was there from the start", bornWithIt, "feat: cart totals", true],
-  ])("finds the change that introduced a bug by running its test on older code: %s", async (_n, make, subject, arrivedWithCode) => {
-    const h = make();
-    const r = await drill({ dir: h.dir, name: "shop", repo: new RepoReader(h.dir), head: h.head, recipe: { framework: "pytest", install: "true", language: "Python" }, limit: 5, parallel: 1, trace: true, say: () => undefined });
-    expect(r.invalid).toBeUndefined();
-    expect(r.results[0]).toMatchObject({ outcome: "own-test", introduced: { subject, arrivedWithCode } });
-  }, 300_000);
-
-  test("replays real bugs with real pytest runs", async () => {
-    const h = history(["feat: cart", base], ["Fix negative total", { "shop/cart.py": CART(true), "tests/test_total.py": T_CLAMP }], ["Fix wrong tax rate", { "shop/cart.py": CART(true, true) }], ["test: drop slow tests", { "tests/test_total.py": null }]);
-    const r = await run(h);
-    expect(r.invalid).toBeUndefined();
-    expect(Object.fromEntries(r.results.map((x) => [x.fix.title, x.outcome]))).toEqual({ "Fix negative total": "through", "Fix wrong tax rate": "lead" });
-  }, 300_000);
-
-  test("a run can't reach the network, and never changes the copy the next run gets", async () => {
-    const h = history(["feat: cart", base]);
-    const opened = await DockerWorkspace.open({ repo: h.dir, sha: h.head, recipe: { framework: "pytest", install: "true", language: "Python" } });
-    if ("error" in opened) throw new Error(`${opened.error}\n${opened.log}`);
-    try {
-      const w = opened.workspace;
-      expect((await w.command("python -c \"import urllib.request as u; u.urlopen('https://pypi.org', timeout=5)\"")).code).not.toBe(0);
-      expect((await w.command("rm -rf shop tests && ls")).out).not.toContain("shop");
-      expect((await w.command("cat shop/cart.py; ls tests", [{ path: "tests/test_items.py", content: null }, { path: "shop/new.py", content: "x = 1\n" }])).out).toMatch(/def total/);
-      expect((await w.command("ls shop tests; ls .git")).out).not.toMatch(/new\.py/);
-    } finally {
-      await opened.workspace.close();
-    }
-  }, 300_000);
 });

@@ -125,7 +125,9 @@ needed.
 
 ```bash
 npm run typecheck
-npm test                  # unit + integration (Docker tests skip when Docker is absent)
+npm test                  # every test (those in tests/docker skip when Docker is absent)
+npm run test:fast         # everything except tests/docker
+npm run test:docker       # only tests/docker
 npm run test:e2e          # Playwright; E2E_PORT picks the port (default 3000)
 npm run verify            # typecheck, tests, build, CLI and audit, as CI does
 ```
