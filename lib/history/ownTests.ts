@@ -81,6 +81,29 @@ export function ownTests(files: { path: string; parent: string | null; fix: stri
   });
 }
 
+/**
+ * Tests of a fix that have since moved to another file: same name, mostly the same body, and not in that file at the
+ * time of the fix. `today` holds files of today's code, with `then` as they were when the fix landed.
+ */
+export function movedTests(own: OwnTests, atFix: { path: string; fix: string | null }[], today: { path: string; now: string; then: string | null }[], framework: Framework): OwnTests {
+  const mine = own.flatMap((o) => {
+    const blocks = testBlocks(atFix.find((f) => f.path === o.file)?.fix ?? "", framework);
+    return blocks.filter((b) => o.tests.some((t) => t.name === b.name && t.group.join() === b.group.join())).map((b) => ({ ...b, file: o.file }));
+  });
+  return today.flatMap((f) => {
+    const then = new Set(testBlocks(f.then ?? "", framework).map((b) => b.name));
+    const tests = testBlocks(f.now, framework).filter((b) => !then.has(b.name) && mine.some((m) => m.file !== f.path && m.name === b.name && mostlyIn(m.body, b.body)));
+    return tests.length ? [{ file: f.path, tests: tests.map(({ group, name }) => ({ group, name })), wholeFile: false }] : [];
+  });
+}
+
+/** Whether at least half of the lines of `a` are still in `b`. */
+function mostlyIn(a: string, b: string): boolean {
+  const lines = (code: string) => code.split("\n").map((l) => l.trim()).filter((l) => /\w/.test(l));
+  const [was, is] = [lines(a), new Set(lines(b))];
+  return was.filter((l) => is.has(l)).length * 2 >= was.length;
+}
+
 /** Titles may hold placeholders that a report fills in. Null when there are none, or too little else to go by. */
 function filledIn(title: string): RegExp | null {
   const parts = title.split(/\$\{[^}]*\}|%[sdifjo#%]|\$[\w.]+/);

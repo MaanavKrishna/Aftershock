@@ -65,6 +65,11 @@ describe.runIf(pytestAvailable())("bringing the whole bug back (pytest)", () => 
     expect(await only(h)).toMatchObject({ outcome: "unclear", proven: false, reason: expect.stringContaining("without the bug too") });
   });
 
+  test("its own test isn't somebody else's after it moves to another file", async () => {
+    const h = history(["feat", plainSource], ["Fix negative total", { "shop/cart.py": cart(true), "tests/test_aclamp.py": T_CLAMP }], ["test: split", { "tests/test_aclamp.py": null, "tests/test_totals.py": T_CLAMP }]);
+    expect(await only(h)).toMatchObject({ outcome: "own-test", by: [expect.stringContaining("test_totals")] });
+  });
+
   test("a bug whose own test can't run here isn't called a gap", async () => {
     // Like a test that needs git in a container without it: it fails with and without the bug.
     const broken = T_CLAMP.replace("    assert", "    open('/nowhere/tool')\n    assert");

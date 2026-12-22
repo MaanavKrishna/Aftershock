@@ -27,6 +27,9 @@ export class RepoReader {
   };
   diff = async (from: string, to: string) => (await this.git("diff", ...PLAIN_DIFF, "--unified=3", from, to)) ?? "";
   files = async (sha: string) => new Set(((await this.git("ls-tree", "-r", "--name-only", sha)) ?? "").split("\n").filter(Boolean));
+  /** Files that hold any of these texts, word for word. */
+  holding = async (sha: string, texts: string[]) =>
+    texts.length ? ((await this.git("grep", "-lzF", "--no-color", ...texts.flatMap((t) => ["-e", t]), sha, "--")) ?? "").split("\0").filter(Boolean).map((f) => f.slice(sha.length + 1)) : [];
   resolve = async (ref: string) => (await this.git("rev-parse", "--verify", "--quiet", `${ref}^{commit}`))?.trim() ?? null;
   stats = async (from: string, to: string) => ((await this.git("diff", "--no-ext-diff", "--numstat", "--no-renames", from, to)) ?? "").split("\n").flatMap((l) => {
     const m = l.match(/^(\d+)\t(\d+)\t(.+)$/);

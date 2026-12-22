@@ -1,7 +1,7 @@
 import { brokenTests, judge, repeated, steadyTests, caseKey, testRate, type Broken, type Judged } from "@/lib/domain/catch";
 import { absentCode, addedByFix, ARITY, changesSignature, missingName } from "@/lib/domain/missing";
 import { findFixes, isSourcePath, isTestPath, type Candidate } from "@/lib/history/find";
-import { isOwn, ownTests } from "@/lib/history/ownTests";
+import { isOwn, movedTests, ownTests, type OwnTests } from "@/lib/history/ownTests";
 import { slimPytest } from "@/lib/history/slimTest";
 import { DockerWorkspace, type Change, type Workspace } from "@/lib/runner/batch";
 import { frameworkDef } from "@/lib/runner/frameworks";
@@ -167,7 +167,8 @@ async function control({ o, ws, steady }: Bench, picked: Picked[]): Promise<bool
 /** Brings one bug back into today's code and sees what notices. */
 async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise<Judged> {
   const { o } = b;
-  const { own, diff } = await ownOf(o, c);
+  const { own: landed, tests, diff } = await ownOf(o, c);
+  const own = [...landed, ...(await movedSince(o, c, landed, tests))];
   const evidence = {
     broken: [] as Broken[], typeErrors: [] as string[], provenInHistory: false, ownPassing: [] as string[],
     isOwn: (t: { file: string; name: string }) => isOwn(own, inRepo(b, t)),
@@ -288,6 +289,15 @@ async function ownOf(o: DrillOptions, c: Candidate) {
   const isTest = frameworkDef(o.recipe.framework).isTestFile;
   const tests = await Promise.all(c.tests.filter(isTest).map(async (path) => ({ path, parent: await o.repo.file(c.parent, path), fix: await o.repo.file(c.sha, path) })));
   return { tests, own: ownTests(tests, o.recipe.framework), diff: await o.repo.diff(c.parent, c.sha) };
+}
+
+/** Where a fix's tests are now, for those that later moved to another file. */
+async function movedSince(o: DrillOptions, c: Candidate, own: OwnTests, tests: { path: string; fix: string | null }[]): Promise<OwnTests> {
+  const names = own.flatMap((t) => t.tests.map((x) => x.name)).filter((n) => !n.includes("\n"));
+  const isTest = frameworkDef(o.recipe.framework).isTestFile;
+  const files = (await o.repo.holding(o.head, names)).filter(isTest).slice(0, 40);
+  const today = await Promise.all(files.map(async (path) => ({ path, now: (await o.repo.file(o.head, path)) ?? "", then: await o.repo.file(c.sha, path) })));
+  return movedTests(own, tests, today, o.recipe.framework);
 }
 
 /** Whether a failure only says that something this fix added is gone. */

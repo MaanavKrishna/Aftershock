@@ -22,7 +22,7 @@ The Drill finds bugs your repository has already fixed, brings each one back int
 |---|---|
 | **Got through** | The bug is proven, and nothing failed when it came back |
 | **Unproven lead** | Undoing the fix broke nothing, and no test proves it was a bug. It may be a gap, or may never have been a bug |
-| **Protected by one test** | Only the test written for that bug noticed. If someone removes or weakens it, the bug can return |
+| **Protected by one test** | Only the test written for that bug noticed, even if it has moved to another file since. If someone removes or weakens it, the bug can return |
 | **Caught by your other tests** | A test written for something else failed |
 | **Caught by your type checker** | Types reported it |
 | **Can't tell** | The run didn't give a clear answer, for example because the bug's own test still passed with the fix undone. The reason is shown |

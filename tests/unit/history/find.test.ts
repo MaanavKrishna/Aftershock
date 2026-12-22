@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { otherFiles, scoreCommit, titleOf } from "@/lib/history/find";
-import { isOwn, ownTests, testBlocks } from "@/lib/history/ownTests";
+import { isOwn, movedTests, ownTests, testBlocks } from "@/lib/history/ownTests";
 
 const files = (...paths: string[]) => paths.map((path) => ({ path, changed: 5 }));
 const score = (title: string, paths: string[], extra: { body?: string; branch?: string } = {}) => scoreCommit({ title, body: "", ...extra }, files(...paths), "pytest");
@@ -86,5 +86,22 @@ describe("tests that arrived with a fix, in shapes real projects use", () => {
   test("a row added to a parametrised Python test", () => {
     const code = (row: string) => `X = 1\n\n\n@pytest.mark.parametrize(\n    "v",\n    (\n        1,\n${row}        True,\n        # last\n        b"x",\n    ),\n)\ndef test_default(v):\n    assert v\n\n\ndef test_other():\n    pass\n`;
     expect(own("tests/test_a.py", code(""), code('        "O\'Brien",\n'))[0]).toMatchObject({ tests: [{ name: "test_default" }], wholeFile: false });
+  });
+});
+
+describe("a fix's tests that later moved", () => {
+  const block = (name: string, body: string) => `it("${name}", () => {\n  const month = parse("10");\n  ${body}\n});\n`;
+  const fix = [{ path: "zh/cn.test.ts", parent: "it('old', () => {})\n", fix: `it('old', () => {})\n${block("parses October", "expect(month).toBe(9);")}` }];
+  const moved = (now: string, then: string | null = null) => movedTests(ownTests(fix, "vitest"), fix, [{ path: "zh/hk.test.ts", now, then }], "vitest");
+
+  test("are still its own", () => {
+    const own = moved(`describe("zh-HK", () => {\n${block("parses October", "expect(month).toEqual(9);")}});\n`);
+    expect(isOwn(own, { file: "zh/hk.test.ts", name: "zh-HK > parses October" })).toBe(true);
+  });
+
+  test("but not one that only shares the name, or was already there", () => {
+    expect(moved('it("parses October", () => {\n  expect(names[9]).toBe("October");\n});\n')).toEqual([]);
+    const same = block("parses October", "expect(month).toBe(9);");
+    expect(moved(same, same)).toEqual([]);
   });
 });
