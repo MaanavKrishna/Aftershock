@@ -16,6 +16,8 @@ export type Recipe = {
   testArgs?: string;
   /** Set when the repository uses a test runner Aftershock can't read yet. */
   unsupported?: string;
+  /** The install command was given by the user, so it isn't worked out again for older commits. */
+  custom?: true;
 };
 type Read = (path: string) => Promise<string | null>;
 
@@ -142,9 +144,17 @@ export function setupExtras(cfg: string, py: string): string[] {
   return [...fromCfg, ...keys];
 }
 
-export function pythonRuntime(constraint: string | undefined, pin: string | null): string | undefined {
+const PYTHON_DEFAULT = 12;
+/** When each Python 3 minor version came out. */
+const PYTHON_RELEASED: [number, string][] = [[12, "2023-10-02"], [11, "2022-10-24"], [10, "2021-10-04"], [9, "2020-10-05"], [8, "2019-10-14"], [7, "2018-06-27"]];
+/** The Python a project most likely used on a date: the newest that had been out for half a year. */
+export function pythonThen(date: Date): number {
+  return PYTHON_RELEASED.find(([, out]) => date.getTime() - Date.parse(out) > 182 * 86_400_000)?.[0] ?? 6;
+}
+
+export function pythonRuntime(constraint: string | undefined, pin: string | null, asOf?: Date): string | undefined {
   const pinned = pin?.trim().match(/^3\.(\d+)/)?.[1];
-  const DEFAULT = 12;
+  const DEFAULT = asOf ? pythonThen(asOf) : PYTHON_DEFAULT;
   let minor = pinned ? Number(pinned) : DEFAULT;
   if (!pinned && constraint) {
     const low = Number(constraint.match(/>=?\s*3\.(\d+)/)?.[1] ?? 0);
@@ -152,17 +162,20 @@ export function pythonRuntime(constraint: string | undefined, pin: string | null
     const top = high ? Number(high[2]) - (high[1] ? 0 : 1) : Infinity;
     minor = Math.max(Math.min(DEFAULT, top), low);
   }
-  return minor === DEFAULT || minor < 8 ? undefined : `3.${minor}`;
+  return minor === PYTHON_DEFAULT || minor < (asOf ? 6 : 8) ? undefined : `3.${minor}`;
 }
 
 /** Version tools read the version from git, which a run never has. Only this project's own version is supplied. */
 const pretendVersion = (name: string) => `export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_${name.replace(/[-_.]+/g, "_").toUpperCase()}=99.0.0 PDM_BUILD_SCM_VERSION=99.0.0`;
 
-async function pythonRecipe(read: Read): Promise<Recipe | null> {
+/** Today's pip can only install a project in place with a setuptools from after this date. */
+const EDITABLE_SINCE = Date.parse("2022-10-01");
+
+async function pythonRecipe(read: Read, asOf?: Date): Promise<Recipe | null> {
   const toml = await read("pyproject.toml");
   const base = { framework: "pytest" as const, language: "Python" };
   const constraint = toml?.match(/^\s*requires-python\s*=\s*["']([^"']+)["']/m)?.[1] ?? toml?.match(/^\s*python\s*=\s*["']([^"']+)["']/m)?.[1]?.replace(/^\^/, ">=");
-  const runtime = pythonRuntime(constraint, await read(".python-version"));
+  const runtime = pythonRuntime(constraint, await read(".python-version"), asOf);
   const packaged = Boolean(toml && /^\s*\[(project|build-system|tool\.poetry)\]/m.test(toml)) || (await firstOf(read, ["setup.py", "setup.cfg"])) !== null;
   if (!packaged && !(await firstOf(read, ["requirements.txt", ...TEST_REQUIREMENTS]))) return null;
 
@@ -181,6 +194,8 @@ async function pythonRecipe(read: Read): Promise<Recipe | null> {
     steps.push("python -m venv .aftershock-tools && .aftershock-tools/bin/pip install -q poetry", "(.aftershock-tools/bin/poetry install -q --no-interaction --all-extras --all-groups || .aftershock-tools/bin/poetry install -q --no-interaction)");
     return { ...base, runtime, install: steps.join(" && ") };
   }
+  // Without a lockfile, today's newest packages may no longer suit old code. pip can leave out what was published later.
+  if (asOf) steps.push(`pip install -q -U pip && export PIP_UPLOADED_PRIOR_TO=${new Date(Math.max(asOf.getTime() + 86_400_000, EDITABLE_SINCE)).toISOString().slice(0, 10)}`);
   const declared = [...(toml ? tomlKeys(toml, "project.optional-dependencies") : []), ...setupExtras((await read("setup.cfg")) ?? "", (await read("setup.py")) ?? "")];
   const extras = [...new Set(declared)].filter((k) => TEST_GROUP.test(k));
   const groups = toml ? tomlKeys(toml, "dependency-groups").filter((k) => TEST_GROUP.test(k)) : [];
@@ -196,10 +211,10 @@ async function pythonRecipe(read: Read): Promise<Recipe | null> {
 
 // ---- Everything else ----
 
-/** Picks the framework and install command from the repository's manifests. */
-export async function detectRecipe(read: Read): Promise<Recipe> {
+/** Picks the framework and install command from the repository's manifests. `asOf` sets up an old commit the way it was set up then. */
+export async function detectRecipe(read: Read, asOf?: Date): Promise<Recipe> {
   const pkg = await read("package.json");
-  const python = async () => pythonRecipe(read);
+  const python = async () => pythonRecipe(read, asOf);
   if (pkg) {
     const node = await nodeRecipe(read, pkg);
     // Python projects often carry a package.json for docs or assets: follow the one with a real test setup.

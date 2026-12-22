@@ -58,7 +58,7 @@ async function prepare(a: { repo: string; head: string; dir?: string; framework?
   const mine = (a.dir && config.packages?.find((p) => p.path === a.dir)) || config;
   const framework = a.framework ?? mine.framework;
   const install = a.install ?? mine.installCmd;
-  const recipe: Recipe = { ...found, ...(framework ? { framework, unsupported: undefined } : {}), ...(install ? { install } : {}) };
+  const recipe: Recipe = { ...found, ...(framework ? { framework, unsupported: undefined } : {}), ...(install ? { install, custom: true as const } : {}) };
   const supported = "The drill reads pytest, Vitest and Jest so far";
   if (recipe.unsupported) throw new Error(`This repository tests with ${recipe.unsupported}. ${supported}.`);
   if (!frameworkDef(recipe.framework).suite) throw new Error(`${supported}, not ${frameworkDef(recipe.framework).label}.`);

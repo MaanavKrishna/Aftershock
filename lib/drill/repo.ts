@@ -61,6 +61,7 @@ export class RepoReader {
     const path = ((await this.git("rev-list", "--ancestry-path", "--first-parent", "--reverse", `${sha}..${upTo}`)) ?? "").split("\n").filter(Boolean);
     return path.find((p) => main.has(p)) ?? null;
   };
+  date = async (sha: string) => new Date(((await this.git("log", "-1", "--format=%cI", sha, "--")) ?? "").trim());
   parentOf = async (sha: string) => this.resolve(`${sha}^1`);
   reader = (sha: string, within = "") => (f: string) => this.file(sha, within ? `${within}/${f}` : f);
 }

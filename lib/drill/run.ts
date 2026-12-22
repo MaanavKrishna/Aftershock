@@ -5,7 +5,7 @@ import { isOwn, ownTests } from "@/lib/history/ownTests";
 import { slimPytest } from "@/lib/history/slimTest";
 import { DockerWorkspace, type Change, type Workspace } from "@/lib/runner/batch";
 import { frameworkDef } from "@/lib/runner/frameworks";
-import type { Recipe } from "@/lib/runner/recipe";
+import { detectRecipe, type Recipe } from "@/lib/runner/recipe";
 import { estimateTokens, pickPrs, runReviewer, type ReviewerReport } from "@/lib/reviewers/lane";
 import type { Ask, Reviewer } from "@/lib/reviewers/reviewers";
 import type { RepoReader } from "./repo";
@@ -36,9 +36,22 @@ export type DrillOptions = {
   open?: OpenWorkspace;
 };
 
+/** Installs a commit. An older one is set up the way it was then: its own package manager, and the Python and packages of its time. */
+export function installer(o: Pick<DrillOptions, "dir" | "repo" | "head" | "recipe" | "workdir">): OpenWorkspace {
+  return async (sha) => {
+    let recipe = o.recipe;
+    if (sha !== o.head && !recipe.custom) {
+      const then = await detectRecipe(o.repo.reader(sha, o.workdir), await o.repo.date(sha));
+      if (then.framework !== recipe.framework) return { error: `This commit was tested with ${then.framework}` };
+      recipe = then;
+    }
+    return DockerWorkspace.open({ repo: o.dir, sha, recipe, workdir: o.workdir });
+  };
+}
+
 export async function drill(o: DrillOptions): Promise<DrillReport> {
   const started = Date.now();
-  const open: OpenWorkspace = o.open ?? ((sha) => DockerWorkspace.open({ repo: o.dir, sha, recipe: o.recipe, workdir: o.workdir }));
+  const open: OpenWorkspace = o.open ?? installer(o);
   const { found: likely, searched, shallow } = await findFixes(o.dir, o.head, o.recipe.framework, { commits: o.commits, within: o.workdir });
   const { picked, movedOn } = await replayable(o, likely);
   const report: DrillReport = {
@@ -76,7 +89,7 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
     const until = o.minutes ? started + o.minutes * 60_000 : Infinity;
     report.results = await pool(picked, o.parallel, () => Date.now() < until, async ({ fix: c, undone }) => {
       const r = await replay(bench, c, undone).catch((err): Judged => ({ outcome: "unclear", proven: false, by: [], reason: err instanceof Error ? err.message : String(err) }));
-      const introduced = o.trace && r.proven ? await withProof(bench, c, (proof) => introducedBy(o.repo, c, proof)).catch(() => null) : null;
+      const introduced = o.trace && r.proven ? await withProof(bench, c, (proof) => introducedBy(o.repo, c, proof, open)).catch(() => null) : null;
       o.say(`  ${r.outcome.padEnd(9)} ${c.sha.slice(0, 7)} ${c.title.slice(0, 80)}`);
       const { sha, date, title, pr, sources } = c;
       return { ...r, ...(introduced ? { introduced } : {}), fix: { sha, date, title, sources, ...(pr ? { pr } : {}) } } satisfies DrillResult;
@@ -100,7 +113,7 @@ async function reviewLane(b: Bench, likely: Candidate[], r: NonNullable<DrillOpt
   const { o } = b;
   o.say("Finding the changes that introduced past bugs, for the reviewer…");
   const isTest = frameworkDef(o.recipe.framework).isTestFile;
-  const lane = await pickPrs({ repo: o.repo, head: o.head, framework: o.recipe.framework, fixes: likely.filter((c) => c.tests.some(isTest)), count: r.count, introduced: (c) => withProof({ ...b, o: { ...o, trace: true } }, c, (proof) => introducedBy(o.repo, c, proof)).catch(() => null), matters: (c) => changesBehaviour(o.repo, c) });
+  const lane = await pickPrs({ repo: o.repo, head: o.head, framework: o.recipe.framework, fixes: likely.filter((c) => c.tests.some(isTest)), count: r.count, introduced: (c) => withProof({ ...b, o: { ...o, trace: true } }, c, (proof) => introducedBy(o.repo, c, proof, b.open)).catch(() => null), matters: (c) => changesBehaviour(o.repo, c) });
   if (!lane.bugs.length) {
     o.say("No past change could be proven to have introduced a bug, so there is nothing to show the reviewer.");
     return null;
@@ -179,6 +192,14 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
     if (!again.ok) return judge({ ...evidence, broken: [], unclear: again.reason });
     const checked = new Set(files);
     evidence.broken = repeated(evidence.broken.filter((t) => checked.has(inRepo(b, t).file)), again.cases);
+    // Nor is one that happens without the bug too, which a busy machine can cause for several runs in a row.
+    if (evidence.broken.length) {
+      const without = await b.ws.suite({ files });
+      if (!without.ok) return judge({ ...evidence, broken: [], unclear: without.reason });
+      const healthy = steadyTests([without.cases]);
+      evidence.broken = evidence.broken.filter((t) => healthy.has(caseKey(t)));
+      if (!evidence.broken.length) return judge({ ...evidence, unclear: "The tests that failed then failed without the bug too" });
+    }
   }
   if (b.checker) {
     const after = await checkTypes(b.ws, b.checker, undone.changes);

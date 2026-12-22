@@ -54,6 +54,13 @@ describe("Python", () => {
   test.each([[">=3.8", null, undefined], [">=3.13", null, "3.13"], [">=3.9,<3.12", null, "3.11"], [undefined, "3.10.4", "3.10"], [">=2.7", null, undefined]])("version for %s / %s → %s", (c, pin, expected) => {
     expect(pythonRuntime(c, pin)).toBe(expected);
   });
+  test("an old commit gets the Python and packages of its time", async () => {
+    const at = (d: string) => new Date(`${d}T00:00:00Z`);
+    expect([pythonRuntime(undefined, null, at("2017-05-01")), pythonRuntime(undefined, null, at("2021-01-01")), pythonRuntime(undefined, null, at("2021-06-01")), pythonRuntime(">=3.10", null, at("2021-06-01")), pythonRuntime(undefined, null, at("2026-01-01"))]).toEqual(["3.6", "3.8", "3.9", "3.10", undefined]);
+    expect((await detectRecipe(reader({ "setup.py": "" }), at("2023-06-01"))).install).toBe("pip install -q -U pip && export PIP_UPLOADED_PRIOR_TO=2023-06-02 && pip install -e .");
+    expect((await detectRecipe(reader({ "setup.py": "" }), at("2019-06-01"))).install).toContain("PRIOR_TO=2022-10-01");
+    expect((await detectRecipe(reader({ "pyproject.toml": "[project]", "uv.lock": "" }), at("2025-01-01"))).install).not.toContain("PRIOR_TO");
+  });
   test("reads table keys past nested lists and strings with brackets", () => {
     expect(tomlKeys('[a]\nx = ["p[q]", # [note\n "r"]\n"y-z" = 1\n[b]\nw = 1', "a")).toEqual(["x", "y-z"]);
   });

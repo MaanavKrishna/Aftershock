@@ -4,6 +4,7 @@ import { findEpicenter, type Probe } from "@/lib/domain/epicenter";
 import type { Candidate } from "@/lib/history/find";
 import type { Change, Workspace } from "@/lib/runner/batch";
 import type { RepoReader } from "./repo";
+import type { OpenWorkspace } from "./run";
 
 /**
  * A bug proven in history: these tests fail before its fix and pass on it, in this installation.
@@ -98,20 +99,55 @@ export function linesBeforeFix(diff: string): Map<string, number[]> {
 /**
  * The main-line change that introduced a proven bug, established by running its test: it fails there and
  * passes, or its code doesn't exist, just before. Starts from the commits that last wrote the lines the
- * fix changed, then searches. Never guesses: when old code can't run, it says so.
+ * fix changed, then searches. When a commit is too old for this installation, it is installed the way it was
+ * then (at most `INSTALLS` times). Never guesses: when old code still can't run, it says so.
  */
-export async function introducedBy(repo: RepoReader, c: Pick<Candidate, "sha" | "parent" | "sources">, proof: Proof, maxRuns = 26): Promise<Introduced> {
-  const seen = new Map<string, Probe>();
-  const probe = async (sha: string) => {
-    const known = seen.get(sha);
-    if (known) return known;
-    const r = await probeAt(proof, sha);
-    seen.set(sha, r);
-    return r;
+const INSTALLS = 3;
+export async function introducedBy(repo: RepoReader, c: Pick<Candidate, "sha" | "parent" | "sources">, proof: Proof, open?: OpenWorkspace, maxRuns = 26): Promise<Introduced> {
+  const seen = new Map<string, { result: Probe; by: Proof }>();
+  const installed: Proof[] = [];
+  let attempts = 0;
+  const run = async (sha: string): Promise<{ result: Probe; by: Proof }> => {
+    // The oldest installation suits older commits best, and the search mostly goes back in time.
+    for (const by of [...installed].reverse().concat(proof)) {
+      const result = await probeAt(by, sha);
+      if (result !== "error") return { result, by };
+    }
+    if (open && attempts < INSTALLS) {
+      attempts++;
+      const opened = await open(sha);
+      if ("workspace" in opened) {
+        const by = { ...proof, ws: opened.workspace };
+        installed.push(by);
+        return { result: await probeAt(by, sha), by };
+      }
+    }
+    return { result: "error", by: proof };
   };
+  const probe = async (sha: string) => {
+    if (!seen.has(sha)) seen.set(sha, await run(sha));
+    return seen.get(sha)!.result;
+  };
+  // Different installations could disagree about the same code, so both sides must be seen in one.
+  const inOne = async (sha: string, before: string) => {
+    const [a, b] = [seen.get(sha)!, seen.get(before)!];
+    return a.by === b.by || (await probeAt(b.by, sha)) === "fail" || (await probeAt(a.by, before)) === b.result;
+  };
+  try {
+    return await search(repo, c, { probe, inOne, runs: () => seen.size, maxRuns });
+  } finally {
+    for (const p of installed) await p.ws.close();
+  }
+}
+
+type Tries = { probe: (sha: string) => Promise<Probe>; inOne: (sha: string, before: string) => Promise<boolean>; runs: () => number; maxRuns: number };
+async function search(repo: RepoReader, c: Pick<Candidate, "sha" | "parent" | "sources">, { probe, inOne, runs, maxRuns }: Tries): Promise<Introduced> {
   const chain = await repo.mainline(c.parent, 2000);
   const at = new Map(chain.map((x, i) => [x.sha, i]));
-  const result = async (i: number, before: Probe): Promise<Introduced> => ({ sha: chain[i].sha, parent: chain[i + 1].sha, subject: chain[i].subject, arrivedWithCode: before === "absent", runs: seen.size });
+  const result = async (i: number, before: Probe): Promise<Introduced> =>
+    (await inOne(chain[i].sha, chain[i + 1].sha))
+      ? { sha: chain[i].sha, parent: chain[i + 1].sha, subject: chain[i].subject, arrivedWithCode: before === "absent", runs: runs() }
+      : { unavailable: "The commits on either side only run with different dependencies, so the change that introduced it isn't certain" };
 
   const lines = linesBeforeFix(await repo.diff(c.parent, c.sha));
   const suspects: number[] = [];
@@ -127,7 +163,7 @@ export async function introducedBy(repo: RepoReader, c: Pick<Candidate, "sha" | 
     const before = await probe(chain[i + 1].sha);
     if (before === "pass" || before === "absent") return result(i, before);
   }
-  const left = maxRuns - seen.size;
+  const left = maxRuns - runs();
   if (left < 2) return { unavailable: "Could not tell which change introduced it" };
   const r = await findEpicenter(chain, probe, left, { reachedRoot: chain.length < 2000 });
   if ("unavailable" in r) return r;

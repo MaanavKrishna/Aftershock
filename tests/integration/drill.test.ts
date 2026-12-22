@@ -13,7 +13,7 @@ import { base, CART, history, run, T_CLAMP, type Files } from "../support/drillR
 const T_FLOW = "from shop.cart import total\n\n\ndef test_checkout_flow():\n    assert total(3, 9) >= 0\n";
 
 /** A stand-in for Docker: "runs" the fixture's tests by reading the code. */
-function fakeOpen(dir: string, o: { flaky?: string; isolated?: boolean } = {}): OpenWorkspace {
+function fakeOpen(dir: string, o: { flaky?: string; /** Runs in which it fails. */ during?: number[]; isolated?: boolean } = {}): OpenWorkspace {
   let n = 0;
   return async (sha) => {
     const show = (at: string, f: string) => { try { return execFileSync("git", ["-C", dir, "show", `${at}:${f}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
@@ -27,7 +27,7 @@ function fakeOpen(dir: string, o: { flaky?: string; isolated?: boolean } = {}): 
         const cases = names.filter((f) => !files.length || files.includes(f)).flatMap((f): TestCase[] => [...at(f)!.matchAll(/def (test_\w+)\(\):\n\s+assert (.*)/g)].map(([, name, expr]) => {
           const broken = !cart || cart.includes("aftershock control");
           const ok = /total\(/.test(expr) ? cart?.includes("return 0") : /tax\(/.test(expr) ? cart?.includes("0.2") : true;
-          const noise = name === o.flaky && n === 4;
+          const noise = name === o.flaky && (o.during ?? [4]).includes(n);
           return { file: f, name: `tests > ${name}`, outcome: broken || !ok || noise ? "failed" : "passed", ...(broken || !ok ? { message: `assert ${expr}` } : {}) };
         }));
         return { ok: true, cases, ms: 1000, log: "" };
@@ -79,6 +79,11 @@ describe("drill", () => {
     expect(Object.fromEntries(linesBeforeFix(diff))).toEqual({ "a.py": [4, 20, 21] });
   });
 
+  test("a failure that also happens without the bug is not a catch", async () => {
+    const h = history(["feat: cart", base], ["fix: never go below zero", { "shop/cart.py": CART(true) }]);
+    const r = await run(h, fakeOpen(h.dir, { flaky: "test_items", during: [4, 5, 6] })); // the replay, its repeat, and the same tests on healthy code
+    expect(r.results[0]).toMatchObject({ outcome: "unclear", proven: false, reason: expect.stringContaining("without the bug too") });
+  });
   test("a failure that doesn't repeat is not a catch", async () => {
     const h = lead();
     const r = await run(h, fakeOpen(h.dir, { flaky: "test_items" })); // the fourth run is the replay: baseline, baseline, control, replay

@@ -9,10 +9,9 @@ import fs from "node:fs";
 import { parseArgs } from "node:util";
 import { introducedBy } from "@/lib/drill/introduced";
 import { RepoReader } from "@/lib/drill/repo";
-import { withProof, type OpenWorkspace } from "@/lib/drill/run";
+import { installer, withProof } from "@/lib/drill/run";
 import { changesBehaviour } from "@/lib/drill/undo";
 import { findFixes } from "@/lib/history/find";
-import { DockerWorkspace } from "@/lib/runner/batch";
 import { frameworkDef } from "@/lib/runner/frameworks";
 import { detectRecipe } from "@/lib/runner/recipe";
 
@@ -20,10 +19,10 @@ const { positionals: [dir, commit, want, minutes, out], values } = parseArgs({ a
 const started = Date.now();
 const repo = new RepoReader(dir);
 const recipe = await detectRecipe(repo.reader(commit, values.dir));
-if (values.install) recipe.install = values.install;
+if (values.install) Object.assign(recipe, { install: values.install, custom: true });
 const isTest = frameworkDef(recipe.framework).isTestFile;
 const { found } = await findFixes(dir, commit, recipe.framework, { within: values.dir });
-const open: OpenWorkspace = (sha) => DockerWorkspace.open({ repo: dir, sha, recipe, workdir: values.dir });
+const open = installer({ dir, repo, head: commit, recipe, workdir: values.dir });
 const today = await open(commit);
 if ("error" in today) throw new Error(today.error);
 const o = { dir, name: dir, repo, head: commit, recipe, workdir: values.dir, limit: 1, parallel: 1, trace: true, say: () => undefined };
@@ -41,7 +40,7 @@ await Promise.all([1, 2, 3].map(async () => {
     const t = Date.now();
     const row: (typeof rows)[number] = { sha: c.sha, title: c.title, proven: false, seconds: 0 };
     try {
-      const i = await withProof(bench, c, (p) => introducedBy(repo, c, p));
+      const i = await withProof(bench, c, (p) => introducedBy(repo, c, p, open));
       if (i) Object.assign(row, { proven: true, introduced: i });
     } catch (err) {
       row.error = String(err).slice(0, 200);
