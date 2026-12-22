@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { RepoReader } from "@/lib/drill/repo";
 import { headline, renderDrill } from "@/lib/drill/render";
+import { linesBeforeFix } from "@/lib/drill/introduced";
 import { undoFix } from "@/lib/drill/undo";
 import { drill, type OpenWorkspace } from "@/lib/drill/run";
 import { DockerWorkspace, type Change, type Workspace } from "@/lib/runner/batch";
@@ -37,12 +38,13 @@ const T_FLOW = "from shop.cart import total\n\n\ndef test_checkout_flow():\n    
 function fakeOpen(dir: string, o: { flaky?: string; isolated?: boolean } = {}): OpenWorkspace {
   let n = 0;
   return async (sha) => {
-    const at = (f: string) => { try { return execFileSync("git", ["-C", dir, "show", `${sha}:${f}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
-    const names = execFileSync("git", ["-C", dir, "ls-tree", "-r", "--name-only", sha], { encoding: "utf8" }).split("\n").filter((f) => /test_\w+\.py$/.test(f));
+    const show = (at: string, f: string) => { try { return execFileSync("git", ["-C", dir, "show", `${at}:${f}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
     const ws: Workspace = {
-      async suite({ changes = [], files = [] } = {}) {
+      async suite({ changes = [], files = [], tree = sha } = {}) {
         n++;
-        const read = (f: string) => { const c = (o.isolated ? [] : changes).find((x: Change) => x.path === f); return c ? c.content : at(f); };
+        const at = (f: string) => changes.find((x) => x.path === f)?.content ?? show(tree, f);
+        const names = [...new Set([...execFileSync("git", ["-C", dir, "ls-tree", "-r", "--name-only", tree], { encoding: "utf8" }).split("\n"), ...changes.map((x) => x.path)])].filter((f) => /test_\w+\.py$/.test(f));
+        const read = (f: string) => { const c = (o.isolated ? [] : changes).find((x: Change) => x.path === f); return c ? c.content : show(tree, f); };
         const cart = read("shop/cart.py");
         const cases = names.filter((f) => !files.length || files.includes(f)).flatMap((f): TestCase[] => [...at(f)!.matchAll(/def (test_\w+)\(\):\n\s+assert (.*)/g)].map(([, name, expr]) => {
           const broken = !cart || cart.includes("aftershock control");
@@ -96,6 +98,11 @@ describe("drill", () => {
     expect(u).toMatchObject({ ok: true, changes: [{ path: "src/shop/cart.py", content: CART(false).replace("return [1] * n", "return [2] * n") }] });
   });
 
+  test("the lines a fix replaced, or the ones beside an addition, numbered as before it", () => {
+    const diff = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -3,4 +3,4 @@\n x\n-old\n+new\n y\n@@ -20,2 +20,3 @@\n p\n+added\n q\ndiff --git a/new.py b/new.py\n--- /dev/null\n+++ b/new.py\n@@ -0,0 +1 @@\n+z\n";
+    expect(Object.fromEntries(linesBeforeFix(diff))).toEqual({ "a.py": [4, 20, 21] });
+  });
+
   test("a failure that doesn't repeat is not a catch", async () => {
     const h = lead();
     const r = await run(h, fakeOpen(h.dir, { flaky: "test_items" })); // the fourth run is the replay: baseline, baseline, control, replay
@@ -129,7 +136,23 @@ describe("drill", () => {
   });
 });
 
+const CENTS = (rounded: boolean) => `def total(subtotal, coupon):\n    return ${rounded ? "round(subtotal - coupon, 2)" : "subtotal - coupon"}\n`;
+const T_CENTS = "from shop.cart import total\n\n\ndef test_cents():\n    assert total(0.3, 0.1) == 0.2\n";
+/** The bug arrives in a refactor, and is fixed later with a test. */
+const regressed = () => history(["feat: cart", { ...base, "shop/cart.py": CENTS(true), "tests/test_items.py": "def test_ok():\n    from shop.cart import total\n    assert total(3, 1) == 2\n" }], ["chore: notes", { "NOTES.md": "a\n" }], ["refactor: simplify total", { "shop/cart.py": CENTS(false) }], ["chore: more notes", { "NOTES.md": "b\n" }], ["Fix cents drifting", { "shop/cart.py": CENTS(true), "tests/test_cents.py": T_CENTS }]);
+const bornWithIt = () => history(["feat: start", { "requirements.txt": "", "shop/__init__.py": "", "shop/other.py": "x = 1\n", "tests/test_ok.py": "def test_ok():\n    from shop.other import x\n    assert x == 1\n" }], ["feat: cart totals", { "shop/cart.py": CENTS(false) }], ["Fix cents drifting", { "shop/cart.py": CENTS(true), "tests/test_cents.py": T_CENTS }]);
+
 describe.runIf(dockerAvailable())("drill in Docker", () => {
+  test.each([
+    ["a later change broke it", regressed, "refactor: simplify total", false],
+    ["it was there from the start", bornWithIt, "feat: cart totals", true],
+  ])("finds the change that introduced a bug by running its test on older code: %s", async (_n, make, subject, arrivedWithCode) => {
+    const h = make();
+    const r = await drill({ dir: h.dir, name: "shop", repo: new RepoReader(h.dir), head: h.head, recipe: { framework: "pytest", install: "true", language: "Python" }, limit: 5, parallel: 1, trace: true, say: () => undefined });
+    expect(r.invalid).toBeUndefined();
+    expect(r.results[0]).toMatchObject({ outcome: "own-test", introduced: { subject, arrivedWithCode } });
+  }, 300_000);
+
   test("replays real bugs with real pytest runs", async () => {
     const h = history(["feat: cart", base], ["Fix negative total", { "shop/cart.py": CART(true), "tests/test_total.py": T_CLAMP }], ["Fix wrong tax rate", { "shop/cart.py": CART(true, true) }], ["test: drop slow tests", { "tests/test_total.py": null }]);
     const r = await run(h);

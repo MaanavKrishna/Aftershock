@@ -1,0 +1,115 @@
+import { brokenTests, caseKey, steadyTests, type Broken } from "@/lib/domain/catch";
+import { findEpicenter, type Probe } from "@/lib/domain/epicenter";
+import type { Candidate } from "@/lib/history/find";
+import type { Change, Workspace } from "@/lib/runner/batch";
+import type { RepoReader } from "./repo";
+
+/** A bug proven in history: these tests fail before its fix and pass on it, in this installation. */
+export type Proof = { ws: Workspace; tests: Change[]; files: string[]; keys: Set<string>; /** True when a failure only says that code isn't there yet. */ absent: (t: Broken) => boolean };
+export type Introduced = { sha: string; parent: string; subject: string; arrivedWithCode: boolean; runs: number } | { unavailable: string };
+
+/**
+ * Runs a fix's own tests on the fix and on the commit before it, inside an installation that may belong
+ * to another commit. Returns the tests that prove the bug, or null when they can't.
+ */
+export async function proveInHistory(ws: Workspace, c: Pick<Candidate, "sha" | "parent">, tests: Change[], isOwn: (t: { file: string; name: string }) => boolean, only: { addedByFix: (t: Broken) => boolean; absent: (t: Broken) => boolean }): Promise<Proof | null> {
+  const files = tests.map((t) => t.path);
+  const on = (tree: string) => ws.suite({ tree, changes: tests, files });
+  const fixed = await on(c.sha);
+  if (!fixed.ok) return null;
+  const passing = new Set([...steadyTests([fixed.cases])].filter((k) => fixed.cases.some((t) => caseKey(t) === k && isOwn(t))));
+  if (!passing.size) return null;
+  const one = await on(c.parent);
+  if (!one.ok) return null;
+  const failing = brokenTests(passing, one.cases).filter((t) => !only.addedByFix(t));
+  if (!failing.length) return null;
+  const two = await on(c.parent);
+  if (!two.ok) return null;
+  const again = new Set(brokenTests(passing, two.cases).map(caseKey));
+  const keys = new Set(failing.map(caseKey).filter((k) => again.has(k)));
+  return keys.size ? { ws, tests, files, keys, absent: only.absent } : null;
+}
+
+/** What the proving tests say about one commit. */
+async function probeAt(p: Proof, sha: string): Promise<Probe> {
+  const run = await p.ws.suite({ tree: sha, changes: p.tests, files: p.files });
+  if (!run.ok) return "error";
+  const failed = brokenTests(p.keys, run.cases);
+  if (!failed.length) return run.cases.some((t) => p.keys.has(caseKey(t)) && t.outcome === "passed") ? "pass" : "error";
+  if (failed.some((t) => !p.absent(t) && !t.loadError)) return "fail";
+  return failed.every((t) => p.absent(t)) ? "absent" : "error";
+}
+
+/** Lines the fix removed or changed; for a fix that only adds, the lines around the addition. Numbered as before the fix. */
+export function linesBeforeFix(diff: string): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  let path = "";
+  let n = 0;
+  let removed: number[] = [];
+  let beside: number[] = [];
+  const flush = () => {
+    if (path && (removed.length || beside.length)) out.set(path, [...(out.get(path) ?? []), ...(removed.length ? removed : beside)]);
+    removed = [];
+    beside = [];
+  };
+  let inHunk = false;
+  for (const l of diff.split("\n")) {
+    if (l.startsWith("diff --git ")) {
+      flush();
+      path = "";
+      inHunk = false;
+    } else if (!inHunk && l.startsWith("--- ")) path = l.startsWith("--- a/") ? l.slice(6) : "";
+    else if (/^@@ /.test(l)) {
+      flush();
+      n = Number(l.match(/^@@ -(\d+)/)?.[1] ?? 0);
+      inHunk = true;
+    } else if (inHunk && l.startsWith("-")) removed.push(n++);
+    else if (inHunk && l.startsWith("+")) {
+      for (const k of [n - 1, n]) if (k > 0 && !beside.includes(k)) beside.push(k);
+    } else if (inHunk && l.startsWith(" ")) n++;
+  }
+  flush();
+  return out;
+}
+
+/**
+ * The main-line change that introduced a proven bug, established by running its test: it fails there and
+ * passes, or its code doesn't exist, just before. Starts from the commits that last wrote the lines the
+ * fix changed, then searches. Never guesses: when old code can't run, it says so.
+ */
+export async function introducedBy(repo: RepoReader, c: Pick<Candidate, "sha" | "parent" | "sources">, proof: Proof, maxRuns = 14): Promise<Introduced> {
+  const seen = new Map<string, Probe>();
+  const probe = async (sha: string) => {
+    const known = seen.get(sha);
+    if (known) return known;
+    const r = await probeAt(proof, sha);
+    seen.set(sha, r);
+    return r;
+  };
+  const chain = await repo.mainline(c.parent, 2000);
+  const at = new Map(chain.map((x, i) => [x.sha, i]));
+  const result = async (i: number, before: Probe): Promise<Introduced> => ({ sha: chain[i].sha, parent: chain[i + 1].sha, subject: chain[i].subject, arrivedWithCode: before === "absent", runs: seen.size });
+
+  const lines = linesBeforeFix(await repo.diff(c.parent, c.sha));
+  const suspects: number[] = [];
+  for (const f of c.sources) {
+    for (const s of await repo.blame(c.parent, f, lines.get(f) ?? [])) {
+      const main = await repo.landed(s, c.parent);
+      const i = main ? at.get(main) : undefined;
+      if (i !== undefined && !suspects.includes(i)) suspects.push(i);
+    }
+  }
+  for (const i of suspects.slice(0, 3)) {
+    if (i + 1 >= chain.length || (await probe(chain[i].sha)) !== "fail") continue;
+    const before = await probe(chain[i + 1].sha);
+    if (before === "pass" || before === "absent") return result(i, before);
+  }
+  const left = maxRuns - seen.size;
+  if (left < 2) return { unavailable: "Could not tell which change introduced it" };
+  const r = await findEpicenter(chain, probe, left, { reachedRoot: chain.length < 2000 });
+  if ("unavailable" in r) return r;
+  const i = at.get(r.sha)!;
+  // "Not there yet" may only mean a helper the test imports is newer, so it needs the change to have written the faulty lines too.
+  if (r.arrivedWithCode && !suspects.includes(i)) return { unavailable: "The test can't run on older code, so the change that introduced it isn't certain" };
+  return result(i, r.arrivedWithCode ? "absent" : "pass");
+}

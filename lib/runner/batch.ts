@@ -15,13 +15,15 @@ export type CommandRun = Exec;
 
 /** One installed commit, ready to run many times. Every run starts from the same untouched copy. */
 export interface Workspace {
-  suite(opts?: { changes?: Change[]; files?: string[] }): Promise<SuiteRun>;
+  /** `tree` runs another commit's code in this commit's installation; `changes` go on top. */
+  suite(opts?: { changes?: Change[]; files?: string[]; tree?: string }): Promise<SuiteRun>;
   command(cmd: string, changes?: Change[]): Promise<CommandRun>;
   close(): Promise<void>;
 }
 
 const LIMITS = ["--memory", "4g", "--cpus", "2", "-e", "HOME=/tmp", "-e", "CI=1"];
 const OUT = ".aftershock-out";
+const GONE = ".aftershock-gone";
 
 /**
  * Installs one commit in a container with the network on, then saves the result as a local image.
@@ -31,6 +33,8 @@ const OUT = ".aftershock-out";
 export class DockerWorkspace implements Workspace {
   private constructor(
     private tag: string,
+    private repo: string,
+    private sha: string,
     private recipe: Recipe,
     private workdir: string,
     private timeoutMs: number,
@@ -55,7 +59,7 @@ export class DockerWorkspace implements Workspace {
       if (install.code !== 0) return { error: install.timedOut ? "Installing dependencies took too long" : `Installing dependencies failed (exit ${install.code})`, log: install.out };
       const saved = await exec("docker", ["commit", name, tag], { timeoutMs: 5 * 60_000 });
       if (saved.code !== 0) return { error: `The installed copy could not be saved: ${lastLine(saved.out)}`, log: saved.out };
-      return { workspace: new DockerWorkspace(tag, o.recipe, dir, o.timeoutMs ?? 10 * 60_000), log: install.out };
+      return { workspace: new DockerWorkspace(tag, o.repo, o.sha, o.recipe, dir, o.timeoutMs ?? 10 * 60_000), log: install.out };
     } catch (err) {
       return { error: err instanceof Error ? err.message : String(err), log: "" };
     } finally {
@@ -64,10 +68,10 @@ export class DockerWorkspace implements Workspace {
     }
   }
 
-  async suite({ changes = [], files = [] }: { changes?: Change[]; files?: string[] } = {}): Promise<SuiteRun> {
+  async suite({ changes = [], files = [], tree }: { changes?: Change[]; files?: string[]; tree?: string } = {}): Promise<SuiteRun> {
     const junit = `${this.workdir}/${OUT}/suite.xml`;
     const rel = files.map((f) => path.posix.relative(this.workdir, `/w/${safeTestPath(f)}`));
-    const { run, output } = await this.inContainer(frameworkDef(this.recipe.framework).suite!(junit, { files: rel, args: this.recipe.testArgs }), changes, junit);
+    const { run, output } = await this.inContainer(frameworkDef(this.recipe.framework).suite!(junit, { files: rel, args: this.recipe.testArgs }), changes, junit, tree);
     if (run.timedOut) return { ok: false, reason: `The tests took longer than ${Math.round(this.timeoutMs / 60_000)} minutes`, ms: run.ms, log: run.out };
     const cases = parseCases(output ?? "");
     if (!cases.length) return { ok: false, reason: `The tests did not run: ${lastLine(run.out)}`, ms: run.ms, log: run.out };
@@ -78,22 +82,31 @@ export class DockerWorkspace implements Workspace {
     return (await this.inContainer(cmd, changes)).run;
   }
 
-  private async inContainer(cmd: string, changes: Change[], collect?: string): Promise<{ run: Exec; output: string | null }> {
+  private async inContainer(cmd: string, changes: Change[], collect?: string, tree?: string): Promise<{ run: Exec; output: string | null }> {
     const name = `aftershock-drill-${randomUUID().slice(0, 12)}`;
     const base = tempDir("case");
     const failed = (r: Exec) => ({ run: { ...r, code: r.code || -1 }, output: null });
     try {
-      const gone = changes.filter((c) => c.content === null).map((c) => `'/w/${safeTestPath(c.path).replace(/'/g, `'\\''`)}'`);
-      const made = await exec("docker", ["create", "--name", name, "--network", "none", ...LIMITS, "-w", this.workdir, this.tag, "sh", "-c", `${gone.length ? `rm -f ${gone.join(" ")}; ` : ""}${cmd}`], { timeoutMs: 60_000 });
+      const code = path.join(base, "w");
+      fs.mkdirSync(code);
+      // Removals go in a list, because swapping in another commit can remove thousands of files.
+      const gone = changes.filter((c) => c.content === null).map((c) => safeTestPath(c.path));
+      if (tree) {
+        await exportCommit(this.repo, tree, undefined, code);
+        const placed = new Set(changes.map((c) => c.path));
+        gone.push(...(await this.onlyHere(tree)).filter((f) => !placed.has(f)));
+      }
+      const made = await exec("docker", ["create", "--name", name, "--network", "none", ...LIMITS, "-w", this.workdir, this.tag, "sh", "-c", `${gone.length ? `xargs -0 rm -f < /w/${GONE} && rm -f /w/${GONE}; ` : ""}${cmd}`], { timeoutMs: 60_000 });
       if (made.code !== 0) return failed(made);
       const files = changes.filter((c): c is { path: string; content: string } => c.content !== null);
-      if (files.length) {
-        for (const f of files) {
-          const at = path.join(base, "w", safeTestPath(f.path));
-          fs.mkdirSync(path.dirname(at), { recursive: true });
-          fs.writeFileSync(at, f.content);
-        }
-        const copied = await exec("docker", ["cp", `${path.join(base, "w")}/.`, `${name}:/w`], { timeoutMs: 60_000 });
+      if (gone.length) fs.writeFileSync(path.join(code, GONE), gone.map((f) => `/w/${f}\0`).join(""));
+      for (const f of files) {
+        const at = path.join(code, safeTestPath(f.path));
+        fs.mkdirSync(path.dirname(at), { recursive: true });
+        fs.writeFileSync(at, f.content);
+      }
+      if (tree || files.length || gone.length) {
+        const copied = await exec("docker", ["cp", `${code}/.`, `${name}:/w`], { timeoutMs: 60_000 });
         if (copied.code !== 0) return failed(copied);
       }
       const run = await exec("docker", ["start", "-a", name], { timeoutMs: this.timeoutMs, tail: 60_000, onTimeout: () => void exec("docker", ["kill", name], { timeoutMs: 30_000 }) });
@@ -107,6 +120,13 @@ export class DockerWorkspace implements Workspace {
       await exec("docker", ["rm", "-f", name], { timeoutMs: 60_000 });
       removeTree(base);
     }
+  }
+
+  /** Files of the installed commit that `tree` doesn't have. */
+  private async onlyHere(tree: string): Promise<string[]> {
+    const r = await exec("git", ["-C", this.repo, "diff", "--no-renames", "--diff-filter=D", "--name-only", "-z", this.sha, tree, "--"], { timeoutMs: 60_000, tail: 16_000_000, stdoutOnly: true });
+    if (r.code !== 0) throw new Error(`Commit ${tree.slice(0, 7)} could not be compared with ${this.sha.slice(0, 7)}`);
+    return r.out.split("\0").filter(Boolean);
   }
 
   async close(): Promise<void> {

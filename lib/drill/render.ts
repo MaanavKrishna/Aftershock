@@ -42,6 +42,7 @@ export function renderDrill(r: DrillReport): string {
     for (const x of rows) {
       out.push(line(x));
       if (outcome === "tests" || outcome === "types") out.push(`             ${x.by[0].replace("::", " · ").slice(0, 110)}${x.by.length > 1 ? ` and ${x.by.length - 1} more` : ""}`);
+      if (x.introduced && "sha" in x.introduced) out.push(`             came in with ${x.introduced.sha.slice(0, 7)} ${x.introduced.subject.slice(0, 90)}`);
       if (outcome === "unclear") out.push(`             ${x.reason}`);
     }
   }

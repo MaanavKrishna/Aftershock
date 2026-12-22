@@ -1,11 +1,12 @@
 import { brokenTests, caseKey, judge, steadyTests, testRate, type Broken, type Judged } from "@/lib/domain/catch";
-import { addedByFix, missingName } from "@/lib/domain/missing";
+import { absentCode, addedByFix, missingName } from "@/lib/domain/missing";
 import { findFixes, type Candidate } from "@/lib/history/find";
 import { isOwn, ownTests } from "@/lib/history/ownTests";
 import { DockerWorkspace, type Change, type Workspace } from "@/lib/runner/batch";
 import { frameworkDef } from "@/lib/runner/frameworks";
 import type { Recipe } from "@/lib/runner/recipe";
 import type { RepoReader } from "./repo";
+import { introducedBy, proveInHistory, type Proof } from "./introduced";
 import { undoFix, type Undone } from "./undo";
 import type { DrillReport, DrillResult } from "./types";
 import { checkTypes, findTypeChecker, newErrors, type TypeChecker } from "./typeChecker";
@@ -21,6 +22,8 @@ export type DrillOptions = {
   limit: number;
   commits?: number;
   parallel: number;
+  /** Also find the change that introduced each proven bug. */
+  trace?: boolean;
   say: (line: string) => void;
   /** Tests replace Docker. */
   open?: OpenWorkspace;
@@ -63,9 +66,10 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
     o.say(`${steady.size} steady tests. Bringing back ${picked.length} old bugs, one at a time…`);
     report.results = await pool(picked, o.parallel, async ({ fix: c, undone }) => {
       const r = await replay(bench, c, undone).catch((err): Judged => ({ outcome: "unclear", proven: false, by: [], reason: err instanceof Error ? err.message : String(err) }));
+      const introduced = o.trace && r.proven ? await withProof(bench, { fix: c, undone }, (proof) => introducedBy(o.repo, c, proof)).catch(() => null) : null;
       o.say(`  ${r.outcome.padEnd(9)} ${c.sha.slice(0, 7)} ${c.title.slice(0, 80)}`);
       const { sha, date, title, pr, sources } = c;
-      return { ...r, fix: { sha, date, title, sources, ...(pr ? { pr } : {}) } } satisfies DrillResult;
+      return { ...r, ...(introduced ? { introduced } : {}), fix: { sha, date, title, sources, ...(pr ? { pr } : {}) } } satisfies DrillResult;
     });
     return done();
   } finally {
@@ -116,18 +120,11 @@ async function control({ o, ws, steady }: Bench, picked: Picked[]): Promise<bool
 /** Brings one bug back into today's code and sees what notices. */
 async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise<Judged> {
   const { o } = b;
-  const at = async (path: string) => ({ path, parent: await o.repo.file(c.parent, path), fix: await o.repo.file(c.sha, path) });
-  const def = frameworkDef(o.recipe.framework);
-  const testFiles = await Promise.all(c.tests.filter((p) => def.isTestFile(p)).map(at));
-  const own = ownTests(testFiles, o.recipe.framework);
-  const diff = await o.repo.diff(c.parent, c.sha);
+  const { own, diff } = await ownOf(o, c);
   const evidence = {
     broken: [] as Broken[], typeErrors: [] as string[], provenInHistory: false,
     isOwn: (t: { file: string; name: string }) => isOwn(own, inRepo(o, t)),
-    onlyMissingCode: (t: Broken) => {
-      const name = missingName(o.recipe.framework, t.message);
-      return name !== null && addedByFix(name, diff, [...c.sources, ...c.tests]);
-    },
+    onlyMissingCode: addedBy(o, c, diff),
   };
   const run = await b.ws.suite({ changes: undone.changes });
   if (!run.ok) return judge({ ...evidence, unclear: run.reason });
@@ -148,31 +145,49 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
   }
   const verdict = judge(evidence);
   if (verdict.proven || verdict.outcome === "unclear" || !own.length) return verdict;
-  evidence.provenInHistory = await provenThen(b, c, undone.sources, testFiles, own, evidence.onlyMissingCode);
+  evidence.provenInHistory = (await withProof(b, { fix: c, undone }, async () => true)) ?? false;
   return judge(evidence);
 }
 
-/** At the time of the fix: did its own test fail without it and pass with it? Everything but the fix stays the same. */
-async function provenThen(b: Bench, c: Candidate, sources: { path: string; parent: string | null }[], tests: { path: string; fix: string | null }[], own: ReturnType<typeof ownTests>, onlyMissingCode: (t: Broken) => boolean): Promise<boolean> {
-  const files = tests.filter((t) => t.fix !== null).map((t) => t.path);
-  if (!files.length) return false;
-  const opened = await b.open(c.sha);
-  if ("error" in opened) return false;
+/**
+ * Proves a bug at the time of its fix: its own test fails just before the fix and passes on it. Tried in
+ * today's installation first, which needs no new install, then in one made for that commit.
+ */
+async function withProof<T>(b: Bench, p: Picked, use: (proof: Proof) => Promise<T>): Promise<T | null> {
+  const { o } = b;
+  const { own, tests, diff } = await ownOf(o, p.fix);
+  const files = tests.flatMap((t) => (t.fix === null ? [] : [{ path: t.path, content: t.fix }]));
+  if (!files.length || !own.length) return null;
+  const mine = (t: { file: string; name: string }) => isOwn(own, inRepo(o, t));
+  const code = files.map((f) => f.content).join("\n");
+  const only = {
+    addedByFix: addedBy(o, p.fix, diff),
+    absent: (t: Broken) => absentCode({ outcome: "failed", durationMs: 0, message: t.message }, { framework: o.recipe.framework, testCode: code }),
+  };
+  const here = await proveInHistory(b.ws, p.fix, files, mine, only);
+  if (here) return use(here);
+  const opened = await b.open(p.fix.sha);
+  if ("error" in opened) return null;
   try {
-    const mine = (t: { file: string; name: string }) => isOwn(own, inRepo(b.o, t));
-    const fixed = await opened.workspace.suite({ files });
-    if (!fixed.ok) return false;
-    const passing = new Set([...steadyTests([fixed.cases])].filter((k) => fixed.cases.some((t) => caseKey(t) === k && mine(t))));
-    if (!passing.size) return false;
-    const undone = { files, changes: sources.map((f) => ({ path: f.path, content: f.parent })) };
-    const [one, two] = [await opened.workspace.suite(undone), await opened.workspace.suite(undone)];
-    if (!one.ok || !two.ok) return false;
-    const failsAgain = new Set(brokenTests(passing, two.cases).map(caseKey));
-    return brokenTests(passing, one.cases).some((t) => failsAgain.has(caseKey(t)) && !onlyMissingCode(t));
+    const then = await proveInHistory(opened.workspace, p.fix, files, mine, only);
+    return then && (await use(then));
   } finally {
     await opened.workspace.close();
   }
 }
+
+/** The tests that arrived with a fix, and what the fix changed. */
+async function ownOf(o: DrillOptions, c: Candidate) {
+  const isTest = frameworkDef(o.recipe.framework).isTestFile;
+  const tests = await Promise.all(c.tests.filter(isTest).map(async (path) => ({ path, parent: await o.repo.file(c.parent, path), fix: await o.repo.file(c.sha, path) })));
+  return { tests, own: ownTests(tests, o.recipe.framework), diff: await o.repo.diff(c.parent, c.sha) };
+}
+
+/** Whether a failure only says that something this fix added is gone. */
+const addedBy = (o: DrillOptions, c: Candidate, diff: string) => (t: Broken) => {
+  const name = missingName(o.recipe.framework, t.message);
+  return name !== null && addedByFix(name, diff, [...c.sources, ...c.tests]);
+};
 
 /** Reports name files from the folder tests run in; history names them from the repository root. */
 const inRepo = <T extends { file: string }>(o: DrillOptions, t: T): T => (o.workdir && !t.file.startsWith(`${o.workdir}/`) ? { ...t, file: `${o.workdir}/${t.file}` } : t);

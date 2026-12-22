@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { exec } from "@/lib/runner/exec";
+import { sameBehaviour } from "@/lib/history/sameBehaviour";
 import type { Change } from "@/lib/runner/batch";
 import type { Candidate } from "@/lib/history/find";
 import type { RepoReader } from "./repo";
@@ -28,7 +29,7 @@ export async function mergeUndo(head: string, fix: string, parent: string): Prom
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aftershock-undo-"));
   try {
     for (const [name, text] of Object.entries({ head, fix, parent })) fs.writeFileSync(path.join(dir, name), text);
-    const r = await exec("git", ["merge-file", "-p", "-q", "head", "fix", "parent"], { cwd: dir, timeoutMs: 20_000, tail: 8_000_000 });
+    const r = await exec("git", ["merge-file", "-p", "-q", "head", "fix", "parent"], { cwd: dir, timeoutMs: 20_000, tail: 8_000_000, stdoutOnly: true });
     return r.code === 0 ? r.out : null;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -59,7 +60,7 @@ export async function undoFix(repo: RepoReader, head: string, files: Set<string>
     }
     const undone = await mergeUndo(f.head, f.fix, f.parent);
     if (undone === null) return { ok: false, reason: `The lines the fix changed in ${f.path} have changed since` };
-    if (undone !== f.head) changes.push({ path: f.today, content: undone });
+    if (!sameBehaviour(f.path, undone, f.head)) changes.push({ path: f.today, content: undone });
   }
-  return changes.length ? { ok: true, changes, sources } : { ok: false, reason: "The fix is no longer in today's code" };
+  return changes.length ? { ok: true, changes, sources } : { ok: false, reason: "Undoing the fix changes nothing a test could notice" };
 }
