@@ -105,9 +105,11 @@ async function prepare(incidentId: string): Promise<{ ok: true; ctx: TravelConte
     const context = await git.draftContext(src, resolved.parentSha, resolved.changedFiles, framework);
     const { sql } = await import("drizzle-orm");
     const [{ max }] = await db.select({ max: sql<number>`coalesce(max(${s.timeTravelRuns.attempt}), 0)` }).from(s.timeTravelRuns).where(eq(s.timeTravelRuns.incidentId, inc.id));
+    const existingTests = (await db.select({ path: s.memoryTests.path }).from(s.memoryTests).where(eq(s.memoryTests.incidentId, inc.id))).map((m) => m.path);
     await db
       .update(s.incidents)
-      .set({ status: "traveling", statusReason: null, fixSha: resolved.fixSha, parentSha: resolved.parentSha, fixTitle: inc.fixTitle ?? resolved.title, updatedAt: new Date() })
+      // A proven incident keeps pointing at the commits it was proven on until a new proof replaces them.
+      .set({ status: "traveling", statusReason: null, ...(existingTests.length ? {} : { fixSha: resolved.fixSha, parentSha: resolved.parentSha }), fixTitle: inc.fixTitle ?? resolved.title, updatedAt: new Date() })
       .where(eq(s.incidents.id, inc.id));
     await (await import("@/lib/notify/outbox")).recordActivity({ workspaceId: inc.workspaceId, incidentId: inc.id, title: `${key} time travel started`, detail: `${resolved.parentSha.slice(0, 7)} → ${resolved.fixSha.slice(0, 7)}`, tone: "pending" });
     return {
@@ -118,7 +120,7 @@ async function prepare(incidentId: string): Promise<{ ok: true; ctx: TravelConte
         framework, install, testDir, workdir,
         fixSha: resolved.fixSha, parentSha: resolved.parentSha, fixTitle: resolved.title,
         changedFiles: resolved.changedFiles, diff: resolved.diff, context, firstAttempt: Number(max) + 1,
-        existingTests: (await db.select({ path: s.memoryTests.path }).from(s.memoryTests).where(eq(s.memoryTests.incidentId, inc.id))).map((m) => m.path),
+        existingTests,
       },
     };
   } catch (err) {
@@ -157,7 +159,7 @@ async function patchStep(runId: string, key: string, patch: Partial<RunStep>, ex
 
 type DraftOutcome = { ok: true; path: string; code: string; model: string } | { ok: false; reason: string; fatal: boolean };
 
-async function draftTest(runId: string, ctx: TravelContext, feedback?: string, hint?: string, previous?: string): Promise<DraftOutcome> {
+async function draftTest(runId: string, ctx: TravelContext, feedback?: string, hint?: string, previous?: string, retry = false): Promise<DraftOutcome> {
   "use step";
   const { deps } = await import("@/lib/timetravel/deps");
   const { safeTestPath } = await import("@/lib/runner/paths");
@@ -165,7 +167,7 @@ async function draftTest(runId: string, ctx: TravelContext, feedback?: string, h
   try {
     const { withModelRetry } = await import("@/lib/model/retry");
     const dep = await deps();
-    const d = await withModelRetry(() => dep.drafter().draft({ workspaceId: ctx.workspaceId, key: ctx.key, incident: ctx.incident, framework: ctx.framework, testDir: ctx.testDir, fixTitle: ctx.fixTitle, diff: ctx.diff, changedFiles: ctx.changedFiles, context: ctx.context, feedback, hint, previous }), dep.retryDelayMs);
+    const d = await withModelRetry(() => dep.drafter().draft({ workspaceId: ctx.workspaceId, key: ctx.key, incident: ctx.incident, framework: ctx.framework, testDir: ctx.testDir, fixTitle: ctx.fixTitle, diff: ctx.diff, changedFiles: ctx.changedFiles, context: ctx.context, feedback, hint, previous, retry }), dep.retryDelayMs);
     const path = safeTestPath(d.path);
     const { frameworkDef } = await import("@/lib/runner/frameworks");
     const pathProblem = frameworkDef(ctx.framework).checkDraftPath(path, ctx.testDir);
@@ -240,11 +242,11 @@ async function admit(runId: string, ctx: TravelContext, draft: { path: string; c
   const [samePath] = await db.select({ id: s.memoryTests.id }).from(s.memoryTests).where(and(eq(s.memoryTests.incidentId, ctx.incidentId), eq(s.memoryTests.path, draft.path)));
   const [first] = await db.select({ id: s.memoryTests.id }).from(s.memoryTests).where(eq(s.memoryTests.incidentId, ctx.incidentId));
   const existing = additional ? samePath : (samePath ?? first);
-  const values = { repoId: ctx.repoId, runId, path: draft.path, fn, code: draft.code, health: "healthy" as const, nights: [], workdir: ctx.workdir, framework: ctx.framework, installCmd: ctx.install };
+  const values = { repoId: ctx.repoId, runId, path: draft.path, fn, code: draft.code, health: "healthy" as const, nights: [], workdir: ctx.workdir, framework: ctx.framework, installCmd: ctx.install, guardStatus: null, guardDetail: "", guardSha: null, guardCheckedAt: null };
   const [mem] = existing
     ? await db.update(s.memoryTests).set(values).where(eq(s.memoryTests.id, existing.id)).returning()
     : await db.insert(s.memoryTests).values({ workspaceId: ctx.workspaceId, incidentId: ctx.incidentId, ...values }).returning();
-  await db.update(s.incidents).set({ status: "proven", statusReason: null, watchedFiles: watched.length ? watched : ctx.changedFiles, updatedAt: new Date() }).where(eq(s.incidents.id, ctx.incidentId));
+  await db.update(s.incidents).set({ status: "proven", statusReason: null, fixSha: ctx.fixSha, parentSha: ctx.parentSha, watchedFiles: watched.length ? watched : ctx.changedFiles, updatedAt: new Date() }).where(eq(s.incidents.id, ctx.incidentId));
   await (await import("@/lib/notify/outbox")).recordActivity({ workspaceId: ctx.workspaceId, incidentId: ctx.incidentId, title: `${ctx.key} proven · ${RUNS_PER_COMMIT}/${RUNS_PER_COMMIT} fail, ${RUNS_PER_COMMIT}/${RUNS_PER_COMMIT} pass`, detail: draft.path, tone: "pass", event: "incident.proven" as const });
   await patchStep(runId, "admit", { state: "ok", detail: "Stored with evidence and both commit SHAs" });
   return mem.id;
@@ -336,7 +338,7 @@ async function travel(incidentId: string, opts: TravelOptions): Promise<{ status
   for (let i = 0; i < DRAFTS_PER_TRAVEL; i++) {
     const attempt = ctx.firstAttempt + i;
     const runId = await startAttempt(ctx, attempt);
-    const drafted = await draftTest(runId, ctx, feedback, i === 0 ? hint : additional ? hint : undefined, previous);
+    const drafted = await draftTest(runId, ctx, feedback, i === 0 ? hint : additional ? hint : undefined, previous, i > 0);
     const draft = drafted.ok && additional ? { ...drafted, path: nextTestPath(drafted.path, ctx.existingTests) } : drafted;
     if (!draft.ok) {
       await finishAttempt(runId, "unproven", draft.reason, undefined, "");

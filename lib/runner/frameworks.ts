@@ -8,8 +8,6 @@ export const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 export const FRAMEWORK_IDS = ["pytest", "vitest", "jest", "go", "junit", "rspec", "playwright"] as const;
 export type Framework = (typeof FRAMEWORK_IDS)[number];
 
-type Read = (path: string) => Promise<string | null>;
-
 export type FrameworkDef = {
   id: Framework;
   label: string;
@@ -24,6 +22,8 @@ export type FrameworkDef = {
   command(testPath: string, junitPath: string): string;
   /** The same, run directly in a checkout that is already set up (CI / --in-place). */
   inPlaceCommand(testPath: string, junitPath: string): string;
+  /** Runs many tests at once (the whole suite when `files` is empty). Only frameworks the Drill supports have it. */
+  suite?(junitPath: string, opts: { files?: string[]; args?: string }): string;
   isTestFile(path: string): boolean;
   isSetupFile(path: string): boolean;
   definesTest(code: string): boolean;
@@ -55,9 +55,14 @@ const pytest: FrameworkDef = {
   language: "Python",
   dockerImage: "python:3.12-slim",
   sandboxImage: "vercel/sandbox/python:3.14",
-  setup: (install) => `${pythonVenv} && . .venv/bin/activate && ${install} && pip install -q pytest`,
+  setup: (install) => `${pythonVenv} && . .venv/bin/activate && ${install} && (python -c 'import pytest' 2>/dev/null || pip install -q pytest)`,
   command: (t, j) => `. .venv/bin/activate && python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   inPlaceCommand: (t, j) => `python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
+  suite: (j, { files = [], args = "" }) => {
+    const run = (extra: string) => `python -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} ${extra} ${args} ${files.map(q).join(" ")}`;
+    // Exit 4 is a usage error: usually addopts for a plugin that isn't installed (coverage), so try without them.
+    return `. .venv/bin/activate && (${run("")}; s=$?; [ $s -ne 4 ] || ${run("-o addopts=")})`;
+  },
   isTestFile: (p) => /(^|\/)(test_[^/]+|[^/]+_test)\.py$/.test(p),
   isSetupFile: (p) => /(^|\/)conftest\.py$/.test(p),
   definesTest: (code) => /^\s*(async\s+)?def test_\w+\s*\(/m.test(code),
@@ -83,21 +88,28 @@ const js = (id: "vitest" | "jest"): FrameworkDef => ({
     id === "vitest"
       ? `npx vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}`
       : `JEST_JUNIT_OUTPUT_FILE=${q(j)} npx jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
-  isTestFile: (p) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(p),
+  suite: (j, { files = [], args = "" }) =>
+    id === "vitest"
+      ? `npx vitest run --reporter=junit --outputFile=${q(j)} --coverage.enabled=false ${args} ${files.map(q).join(" ")}`
+      : `JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true npx jest --ci --coverage=false --reporters=default --reporters=jest-junit ${args} ${files.map(q).join(" ")}`,
+  isTestFile: (p) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),
   definesTest: (code) => /\b(test|it)(\.each\([^)]*\))?\s*\(/.test(code),
   testName: (code) => code.match(/\b(?:test|it)\(\s*["'`]([^"'`]+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/\.(test|spec)\.[cm]?[jt]sx?$/.test(p) ? null : `${id} drafts must be *.test.ts or *.test.js files`),
   draftHint: (dir) => `${dir}/<name>.test.ts`,
   defaultTestDir: "tests/aftershock",
-  lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", ".npmrc"],
+  lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc"],
 });
 
 
 // Go: tests live next to their package (same package name), and only TestAftershock* runs.
 const GO_ENV = 'export GOPATH="$PWD/.aftershock-go" GOMODCACHE="$PWD/.aftershock-go/mod" GOCACHE="$PWD/.aftershock-go/cache" GOBIN="$PWD/.aftershock-go/bin" GOTOOLCHAIN=local GOFLAGS=-modcacherw';
 const goPkg = (testPath: string) => `./${testPath.includes("/") ? testPath.slice(0, testPath.lastIndexOf("/")) : "."}`;
-const goTest = (t: string, j: string) => `"$GOBIN/gotestsum" --junitfile ${q(j)} --format standard-quiet -- -count=1 -run '^TestAftershock' ${q(goPkg(t))}`;
+// gotestsum only reports "[build failed]", so compile first and put the compiler's own words in the report.
+const goTest = (t: string, j: string) =>
+  `mkdir -p .aftershock-out && if go test -count=1 -run '^$' ${q(goPkg(t))} > .aftershock-out/build.log 2>&1; then ${goSum(t, j)}; else printf '<testsuite errors="1"><testcase name="build"><error message="%s"/></testcase></testsuite>' "$(grep -m1 -E '^[^#].*\\.go:[0-9]+' .aftershock-out/build.log | sed 's/&/\\&amp;/g; s/</\\&lt;/g; s/"/\\&quot;/g' | cut -c1-400)" > ${q(j)}; cat .aftershock-out/build.log; exit 1; fi`;
+const goSum = (t: string, j: string) => `"$GOBIN/gotestsum" --junitfile ${q(j)} --format standard-quiet -- -count=1 -run '^TestAftershock' ${q(goPkg(t))}`;
 
 const go: FrameworkDef = {
   id: "go",
@@ -173,7 +185,8 @@ x = ->(s) { CGI.escapeHTML(s.to_s)[0, 500] }
 d = (JSON.parse(File.read(ARGV[0])) rescue nil)
 if d.nil? || d["examples"].to_a.empty?
   why = d ? d["messages"].to_a.join(" ") : (File.read(ARGV[1]) rescue "rspec did not run")
-  why = why[/(uninitialized constant[^\\n]*|cannot load such file[^\\n]*|undefined method[^\\n]*|[A-Z]\\w*Error[^\\n]*)/] || why
+  # "NameError:" comes on its own line, before the line that says what is missing
+  why = why[/(uninitialized constant[^\\n]*|cannot load such file[^\\n]*|undefined (local variable or )?method[^\\n]*)/] || why[/[A-Z]\\w*Error[^\\n]*/] || why
   puts %(<testsuite errors="1"><testcase name="load"><error message="#{x.(why)}"/></testcase></testsuite>)
 else
   cases = d["examples"].map do |e|
@@ -235,7 +248,7 @@ const playwright: FrameworkDef = {
   testName: (code) => code.match(/\btest\(\s*["'`]([^"'`]+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/\.spec\.[jt]s$/.test(p) ? null : "Playwright drafts must be *.spec.ts files"),
   draftHint: (dir) => `${dir}/<name>.spec.ts (import { test, expect } from "@playwright/test"; use page and baseURL)`,
-  lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", ".npmrc", "playwright.config.ts", "playwright.config.js"],
+  lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc", "playwright.config.ts", "playwright.config.js"],
 };
 
 const DEFS: Record<Framework, FrameworkDef> = { pytest, vitest: js("vitest"), jest: js("jest"), go, junit, rspec, playwright };
@@ -246,33 +259,4 @@ export function frameworkDef(id: Framework): FrameworkDef {
 
 export function isFramework(x: unknown): x is Framework {
   return typeof x === "string" && (FRAMEWORK_IDS as readonly string[]).includes(x);
-}
-
-/** Picks the framework and install command from the repository's manifests. */
-export async function detectFramework(read: Read): Promise<{ framework: Framework; install: string; language: string; testDir?: string }> {
-  const pkg = await read("package.json");
-  if (pkg) {
-    let deps: Record<string, unknown> = {};
-    try {
-      const json = JSON.parse(pkg);
-      deps = { ...json.dependencies, ...json.devDependencies };
-    } catch {
-      // unreadable package.json: fall through to the defaults below
-    }
-    const lock = (await read("package-lock.json")) !== null;
-    const install = lock ? "npm ci" : "npm install";
-    if (deps["@playwright/test"] && !deps.vitest && !deps.jest) {
-      // Playwright only finds tests inside its configured testDir, so drafts go there.
-      const cfg = (await read("playwright.config.ts")) ?? (await read("playwright.config.js")) ?? "";
-      const dir = cfg.match(/testDir\s*:\s*["'`]\.?\/?([^"'`]*?)\/?["'`]/)?.[1];
-      return { framework: "playwright", install, language: "TypeScript", testDir: dir ? `${dir}/aftershock` : "e2e/aftershock" };
-    }
-    return { framework: deps.vitest ? "vitest" : "jest", install, language: "TypeScript" };
-  }
-  if ((await read("pom.xml")) !== null || (await read("build.gradle")) !== null || (await read("build.gradle.kts")) !== null) return { framework: "junit", install: "true", language: "Java" };
-  if ((await read("Gemfile")) !== null) return { framework: "rspec", install: "bundle install", language: "Ruby" };
-  if ((await read("go.mod")) !== null) return { framework: "go", install: "go mod download", language: "Go" };
-  if ((await read("requirements.txt")) !== null) return { framework: "pytest", install: "pip install -r requirements.txt", language: "Python" };
-  if ((await read("pyproject.toml")) !== null) return { framework: "pytest", install: "pip install -e .", language: "Python" };
-  return { framework: "pytest", install: "true", language: "Python" };
 }

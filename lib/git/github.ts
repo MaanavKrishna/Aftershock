@@ -49,7 +49,7 @@ export class GithubSource implements GitSource {
       parentSha: c.parents[0].sha,
       title: c.commit.message.split("\n")[0],
       changedFiles: files.map((f) => f.filename),
-      diff: files.filter((f) => f.patch).map((f) => `--- a/${f.filename}\n+++ b/${f.filename}\n${f.patch}`).join("\n").slice(0, 40_000),
+      diff: files.filter((f) => f.patch).map((f) => `--- a/${f.filename}\n+++ b/${f.filename}\n${f.patch}`).join("\n").slice(0, 400_000),
     };
   }
 

@@ -72,8 +72,8 @@ const real: GithubApi = {
         return null;
       }
     };
-    const { detectFramework } = await import("@/lib/runner/frameworks");
-    return detectFramework(read);
+    const { detectRecipe } = await import("@/lib/runner/recipe");
+    return detectRecipe(read);
   },
   async closingCommit(workspaceId, fullName, issue) {
     const ok = await octokitFor(workspaceId);

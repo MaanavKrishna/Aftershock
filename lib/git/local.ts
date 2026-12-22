@@ -57,7 +57,7 @@ export class LocalSource implements GitSource {
     if (!parentSha) throw new NotReproducible("The fix is the repository’s first commit, so there is no “before the fix” to travel back to.");
     const title = (await git(["-C", dir, "log", "-1", "--format=%s", fixSha])).out.trim();
     const files = (await git(["-C", dir, "diff", "--name-only", parentSha, fixSha])).out.split("\n").map((f) => f.trim()).filter(Boolean);
-    const diff = (await git(["-C", dir, "diff", "--unified=3", parentSha, fixSha])).out.slice(0, 40_000);
+    const diff = (await git(["-C", dir, "diff", "--unified=3", parentSha, fixSha])).out.slice(0, 400_000);
     return { fixSha, parentSha, title, changedFiles: files, diff };
   }
 

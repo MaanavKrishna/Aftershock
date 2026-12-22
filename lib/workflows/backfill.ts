@@ -48,7 +48,11 @@ export async function backfill(workspaceId: string, limit: number): Promise<{ im
   "use workflow";
   const { prefix, issues } = await listIssues(workspaceId, limit);
   const imported: { id: string; hasFix: boolean }[] = [];
-  for (const issue of issues) imported.push(await importOne(workspaceId, prefix, issue));
+  for (const issue of issues) {
+    // One issue that can't be imported must not strand the others.
+    const one = await importOne(workspaceId, prefix, issue).catch(() => null);
+    if (one) imported.push(one);
+  }
   const queue = imported.filter((x) => x.hasFix);
   for (const x of queue) {
     for (let i = 0; i < 90 && (await travelling(workspaceId)) >= BACKFILL_CONCURRENCY; i++) await pause(60_000);

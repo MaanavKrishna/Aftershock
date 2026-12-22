@@ -1,5 +1,6 @@
 import { test, expect } from "vitest";
-import { FRAMEWORK_IDS, frameworkDef, isFramework, detectFramework } from "@/lib/runner/frameworks";
+import { FRAMEWORK_IDS, frameworkDef, isFramework } from "@/lib/runner/frameworks";
+import { detectRecipe } from "@/lib/runner/recipe";
 
 const reader = (files: Record<string, string>) => async (p: string) => files[p] ?? null;
 
@@ -10,10 +11,10 @@ test("the registry knows every framework and rejects others", () => {
 });
 
 test("detection reads the repository's manifests", async () => {
-  expect(await detectFramework(reader({ "package.json": JSON.stringify({ devDependencies: { vitest: "3" } }), "package-lock.json": "{}" }))).toEqual({ framework: "vitest", install: "npm ci", language: "TypeScript" });
-  expect(await detectFramework(reader({ "package.json": JSON.stringify({ devDependencies: { jest: "29" } }) }))).toEqual({ framework: "jest", install: "npm install", language: "TypeScript" });
-  expect(await detectFramework(reader({ "requirements.txt": "pytest" }))).toEqual({ framework: "pytest", install: "pip install -r requirements.txt", language: "Python" });
-  expect(await detectFramework(reader({ "pyproject.toml": "[project]" }))).toEqual({ framework: "pytest", install: "pip install -e .", language: "Python" });
+  expect(await detectRecipe(reader({ "package.json": JSON.stringify({ devDependencies: { vitest: "3" } }), "package-lock.json": "{}" }))).toEqual({ framework: "vitest", install: "npm ci", language: "TypeScript" });
+  expect(await detectRecipe(reader({ "package.json": JSON.stringify({ devDependencies: { jest: "29" } }) }))).toEqual({ framework: "jest", install: "npm install", language: "TypeScript" });
+  expect(await detectRecipe(reader({ "requirements.txt": "pytest" }))).toEqual({ framework: "pytest", install: "pip install -r requirements.txt", language: "Python" });
+  expect(await detectRecipe(reader({ "pyproject.toml": "[project]" }))).toEqual({ framework: "pytest", install: "pip install -e .", language: "Python" });
 });
 
 test("sandbox images use managed images, not deprecated runtimes", () => {
@@ -55,8 +56,8 @@ test("Playwright: flagged, junit output, drafts are .spec.ts files", () => {
 
 test("Playwright is detected when it is the only JavaScript test runner, with drafts under its testDir", async () => {
   const pkg = JSON.stringify({ devDependencies: { "@playwright/test": "1.55.0" } });
-  expect(await detectFramework(reader({ "package.json": pkg, "playwright.config.ts": "export default defineConfig({ testDir: './tests/e2e', webServer: {} })" }))).toEqual({ framework: "playwright", install: "npm install", language: "TypeScript", testDir: "tests/e2e/aftershock" });
-  expect(await detectFramework(reader({ "package.json": pkg }))).toEqual({ framework: "playwright", install: "npm install", language: "TypeScript", testDir: "e2e/aftershock" });
+  expect(await detectRecipe(reader({ "package.json": pkg, "playwright.config.ts": "export default defineConfig({ testDir: './tests/e2e', webServer: {} })" }))).toEqual({ framework: "playwright", install: "npm install", language: "TypeScript", testDir: "tests/e2e/aftershock" });
+  expect(await detectRecipe(reader({ "package.json": pkg }))).toEqual({ framework: "playwright", install: "npm install", language: "TypeScript", testDir: "e2e/aftershock" });
   const both = JSON.stringify({ devDependencies: { "@playwright/test": "1", vitest: "3" } });
-  expect((await detectFramework(reader({ "package.json": both }))).framework).toBe("vitest");
+  expect((await detectRecipe(reader({ "package.json": both }))).framework).toBe("vitest");
 });

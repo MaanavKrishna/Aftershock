@@ -33,6 +33,9 @@ describe("reply", () => {
     expect(() => reply(reason, [{ type: "text", text: '{"path":"tests/a.py","code":"x"}' }])).toThrow(message);
     try { reply(reason, []); } catch (e) { expect((e as Error).name).toBe("InvalidModelOutput"); }
   });
+  test("a reply continued by another model is read whole", () => {
+    expect(reply("end_turn", [{ type: "text", text: '{"a":' }, { type: "fallback" }, { type: "text", text: "1}" }]).text).toBe('{"a":1}');
+  });
   test("an empty reply is not an answer", () => {
     expect(() => reply("end_turn", [])).toThrow(/empty/);
   });

@@ -1,4 +1,5 @@
-import type { RunResult } from "@/lib/domain/verdict";
+import type { Framework } from "./frameworks";
+import type { RunOutcome, RunResult } from "@/lib/domain/verdict";
 
 const unescape = (s: string) =>
   s
@@ -12,11 +13,24 @@ function attr(tag: string, name: string): string | undefined {
 }
 
 /**
+ * The line of a failure that says what went wrong. Jest puts everything in the body and Go's reports only
+ * say "Failed" up front, so the body is read when the short message is missing or empty of meaning.
+ */
+function reason(short: string | undefined, body: string | undefined): string {
+  if (short && short !== "Failed") return short;
+  const lines = unescape(body ?? "").replace(/\u001b\[[\d;]*m/g, "").split("\n").map((l) => l.trim()).filter((l) => l && !/^(===|---|at\s|FAIL\b|PASS\b|exit status)/.test(l));
+  const first = lines.find((l) => /^panic:/.test(l)) ?? lines[0];
+  if (!first) return "failed";
+  const compared = lines.filter((l) => /^(Expected|Received)( \w+)*:/.test(l) && l !== first).slice(0, 2);
+  return [first, ...compared].join(" · ").slice(0, 600);
+}
+
+/**
  * One test file's JUnit report → one run result.
  * <failure> is an assertion that ran and failed. <error>, <skipped>, or no testcase at all
  * means the test never really ran — an environment error, never evidence.
  */
-export function parseJUnit(xml: string, durationMs: number): RunResult {
+export function parseJUnit(xml: string, durationMs: number, framework?: Framework): RunResult {
   const cases = xml.match(/<testcase\b[\s\S]*?(?:\/>|<\/testcase>)/g) ?? [];
   if (cases.length === 0) {
     const suiteErr = xml.match(/<testsuite\b[^>]*\serrors="([1-9]\d*)"/);
@@ -26,6 +40,8 @@ export function parseJUnit(xml: string, durationMs: number): RunResult {
     const err = c.match(/<error\b[^>]*>/);
     if (err) {
       const message = attr(err[0], "message") ?? "Test errored before running";
+      // Playwright reports a test that threw as an error. Only a browser or app that never started is one.
+      if (framework === "playwright" && !/browserType\.launch|Executable doesn't exist|webServer|ERR_CONNECTION_REFUSED|Cannot find (module|package)/.test(message)) return { outcome: "failed", durationMs, message: message.slice(0, 600) };
       // pytest only says "collection failure" here; the reason (a missing import, a syntax error) is in the body.
       const lines = message === "collection failure" ? unescape(c.match(/<error\b[^>]*>([\s\S]*?)<\/error>/)?.[1] ?? "").split("\n").map((l) => l.trim()).filter(Boolean) : [];
       const why = lines.filter((l) => /^E\s/.test(l)).at(-1)?.replace(/^E\s+/, "") ?? lines.at(-1);
@@ -37,8 +53,25 @@ export function parseJUnit(xml: string, durationMs: number): RunResult {
     const f = c.match(/<failure\b[^>]*>/);
     if (f) {
       const body = c.match(/<failure\b[^>]*>([\s\S]*?)<\/failure>/)?.[1];
-      return { outcome: "failed", durationMs, message: attr(f[0], "message") ?? unescape(body ?? "").trim().split("\n").at(-1) ?? "failed" };
+      return { outcome: "failed", durationMs, message: reason(attr(f[0], "message"), body) };
     }
   }
   return { outcome: "passed", durationMs };
+}
+
+export type TestCase = { file: string; name: string; outcome: RunOutcome | "skipped"; message?: string };
+
+/** Every test in a suite's report, each with its own result: one skipped or broken test says nothing about the others. */
+export function parseCases(xml: string): TestCase[] {
+  return (xml.match(/<testcase\b[\s\S]*?(?:\/>|<\/testcase>)/g) ?? []).map((c) => {
+    const tag = c.match(/<testcase\b[^>]*>/)![0];
+    // pytest and jest-junit name the file; Vitest uses it as the class name.
+    const file = (attr(tag, "file") ?? attr(tag, "classname") ?? "").replace(/^\/w\//, "");
+    const group = (attr(tag, "classname") ?? "").trim();
+    const own = (attr(tag, "name") ?? "").trim();
+    const name = attr(tag, "file") && group && !own.startsWith(group) ? `${group} > ${own}` : own;
+    if (/<skipped\b/.test(c)) return { file, name, outcome: "skipped" as const };
+    const r = parseJUnit(c, 0);
+    return { file, name, outcome: r.outcome, ...(r.message ? { message: r.message } : {}) };
+  });
 }

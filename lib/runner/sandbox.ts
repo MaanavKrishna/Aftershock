@@ -120,7 +120,7 @@ export class SandboxRunner implements Runner {
           continue;
         }
         const xml = await sandbox.readFileToBuffer({ path: inPkg(junit) });
-        results.push(parseJUnit(redactToken(xml ? xml.toString("utf8") : "", spec.token), ms));
+        results.push(parseJUnit(redactToken(xml ? xml.toString("utf8") : "", spec.token), ms, spec.framework));
       }
       const report = { snapshot, installOk: true, results, log: redactToken(logs.join("\n\n"), spec.token), cpuMs: sandbox.activeCpuUsageMs ?? Date.now() - started, wallMs: Date.now() - started };
       (await import("@/lib/obs/log")).log.info("sandbox run finished", { sha: spec.sha.slice(0, 12), framework: spec.framework, outcomes: results.map((r) => r.outcome), wallMs: report.wallMs });

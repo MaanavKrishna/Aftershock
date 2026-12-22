@@ -1,3 +1,4 @@
+import { failsOnNewCode } from "@/lib/domain/admission";
 import { describe, test, expect } from "vitest";
 import { addedByFix, absentCode, missingName, sameFailure } from "@/lib/domain/missing";
 
@@ -76,4 +77,39 @@ test("sameFailure ignores addresses, numbers in paths and durations but not the 
   expect(sameFailure("<Cart object at 0x7f1a> has no attribute 'total'", "<Cart object at 0x99ff> has no attribute 'total'")).toBe(true);
   expect(sameFailure("'dict' object has no attribute 'total'", "'dict' object has no attribute 'items2'")).toBe(false);
   expect(sameFailure(undefined, undefined)).toBe(false);
+});
+
+describe("a changed interface is not the incident", () => {
+  const ctx = (framework: "pytest" | "rspec" | "go" | "vitest", testCode: string, diff: string, changedFiles = ["shop/cart.py"]) => ({ framework, testCode, diff, changedFiles });
+  const before = (message: string) => [1, 2, 3].map(() => ({ outcome: "failed" as const, durationMs: 1, message }));
+  const py = "--- a/shop/cart.py\n+++ b/shop/cart.py\n@@ -1,2 +1,3 @@\n-def total(items):\n+def total(items, currency=None):\n     return 1\n";
+  test.each([
+    ["a new keyword", ctx("pytest", "total([], currency='usd')", py), "TypeError: total() got an unexpected keyword argument 'currency'", /total\(currency\)/],
+    ["more arguments", ctx("pytest", "total([], 'usd')", py), "TypeError: Cart.total() takes 1 positional argument but 2 were given", /^total\(\)/],
+    ["Ruby arity, which names no method", ctx("rspec", "expect(Cart.total(1, 2)).to eq 0", "-  def self.total(a)\n+  def self.total(a, b)\n", ["cart.rb"]), "wrong number of arguments (given 2, expected 1)", /^total\(\)/],
+    ["a default export", ctx("vitest", 'import refund from "./refund";\nrefund();', "+export default function refund() {}\n", ["refund.ts"]), "default is not a function", /^default$/],
+    ["a name only mentioned in a comment before", ctx("pytest", "cart.refund()", " # TODO: refund\n+def refund(): pass\n"), "AttributeError: module 'cart' has no attribute 'refund'", /^refund$/],
+  ])("%s", (_n, c, message, expected) => {
+    expect(failsOnNewCode(before(message), c)).toMatch(expected);
+  });
+  test("arguments the fix didn't change are a real failure", () => {
+    expect(failsOnNewCode(before("TypeError: charge() takes 1 positional argument but 2 were given"), ctx("pytest", "total([])", py))).toBeNull();
+  });
+  test.each([
+    ["vitest", "const orders = listOrders(); orders.map((o) => o.id);", "orders.map is not a function", "-  return res.data;\n+  return res.data.items.map(toOrder);\n"],
+    ["pytest", "order.total", "AttributeError: 'dict' object has no attribute 'total'", "-    return raw\n+    return Order(total=raw['total'])\n"],
+    ["rspec", "order.total", "undefined method 'total' for an instance of Hash", "-    raw\n+    Order.new(total: raw[:total])\n"],
+  ] as const)("%s: the wrong kind of value is a bug, before the fix and when it comes back", (framework, testCode, message, diff) => {
+    expect(failsOnNewCode(before(message), ctx(framework as "pytest", testCode, diff))).toBeNull();
+    expect(absentCode({ outcome: "failed", durationMs: 1, message }, { framework, testCode })).toBe(false);
+  });
+  test("an application error that starts like a loader error is a real failure", () => {
+    expect(absentCode({ outcome: "failed", durationMs: 1, message: "Failed to load orders" }, { framework: "vitest", testCode: "orders" })).toBe(false);
+  });
+  test("a new module is recognised in git's own diff format, with other files around it", () => {
+    const diff = "diff --git a/shop/cart.py b/shop/cart.py\nindex 1..2 100644\n--- a/shop/cart.py\n+++ b/shop/cart.py\n@@ -1 +1,2 @@\n x = 1\n+import shop.receipt\ndiff --git a/shop/receipt.py b/shop/receipt.py\nnew file mode 100644\nindex 0..1\n--- /dev/null\n+++ b/shop/receipt.py\n@@ -0,0 +1 @@\n+y = 1\n";
+    expect(addedByFix("shop.receipt", diff, ["shop/cart.py", "shop/receipt.py"])).toBe(true);
+    expect(addedByFix("receipt", diff, ["shop/cart.py", "shop/receipt.py"])).toBe(true);
+    expect(addedByFix("shop.cart", diff, ["shop/cart.py", "shop/receipt.py"])).toBe(false);
+  });
 });

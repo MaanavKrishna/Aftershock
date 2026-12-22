@@ -1,0 +1,59 @@
+import { describe, expect, test } from "vitest";
+import { detectRecipe, imageForRecipe, nodeRuntime, pythonRuntime, tomlKeys } from "@/lib/runner/recipe";
+
+const reader = (files: Record<string, string>) => async (f: string) => files[f] ?? null;
+const pkg = (o: object) => JSON.stringify({ devDependencies: { vitest: "3" }, ...o });
+
+describe("Node", () => {
+  test.each([
+    ["pnpm lock", { "package.json": pkg({}), "pnpm-lock.yaml": "" }, /pnpm install --frozen-lockfile$/],
+    ["yarn classic", { "package.json": pkg({}), "yarn.lock": "" }, /yarn install --frozen-lockfile$/],
+    ["yarn berry", { "package.json": pkg({}), "yarn.lock": "", ".yarnrc.yml": "" }, /yarn install --immutable$/],
+    ["bun", { "package.json": pkg({}), "bun.lock": "" }, /^npx --yes bun install/],
+    ["npm", { "package.json": pkg({}), "package-lock.json": "" }, /^npm ci$/],
+    ["packageManager beats a stray lockfile", { "package.json": pkg({ packageManager: "pnpm@9.1.0" }), "package-lock.json": "" }, /pnpm install/],
+  ])("%s", async (_n, files, expected) => {
+    expect((await detectRecipe(reader(files as Record<string, string>))).install).toMatch(expected);
+  });
+  test("follows the runner and config the test script uses", async () => {
+    expect(await detectRecipe(reader({ "package.json": pkg({ scripts: { test: "vitest run --config vitest.unit.ts" } }) }))).toMatchObject({ framework: "vitest", testArgs: "--config vitest.unit.ts" });
+    expect((await detectRecipe(reader({ "package.json": JSON.stringify({ devDependencies: { mocha: "10" } }) }))).unsupported).toBe("Mocha");
+  });
+  test.each([
+    [{}, ">=18", undefined], [{}, "^18 || ^20 || >=22", undefined], [{}, ">=24", "24"], [{}, "^20.0.0", "20"], [{ ".nvmrc": "v20.11.0\n" }, undefined, "20"], [{ ".nvmrc": "lts/*" }, undefined, undefined], [{}, ">=20 <23", undefined],
+  ])("version: %j with engines %s → %s", async (files, node, expected) => {
+    expect(await nodeRuntime(reader(files as Record<string, string>), { engines: { node } })).toBe(expected);
+  });
+});
+
+describe("Python", () => {
+  const toml = (s: string) => ({ "pyproject.toml": s });
+  test("installs test extras, dependency groups and requirement files, and nothing else", async () => {
+    const extras = await detectRecipe(reader(toml('[project]\nname = "shop"\n[project.optional-dependencies]\ndocs = ["sphinx"]\ntest = [\n  "pytest>=8",\n  "x[y]",\n]\nredis = ["redis"]\n[tool.x]\ndev = 1\n')));
+    expect(extras.install).toBe("pip install -e '.[test]'");
+    expect((await detectRecipe(reader(toml('[project]\nname = "shop"\n[dependency-groups]\ntests = ["pytest"]\n')))).install).toMatch(/pip install -e \. && .*--group tests$/);
+    expect((await detectRecipe(reader({ "requirements.txt": "", "requirements/test.txt": "" }))).install).toBe("pip install -r requirements.txt && pip install -r requirements/test.txt");
+  });
+  test("uses uv and Poetry lockfiles", async () => {
+    expect((await detectRecipe(reader({ ...toml("[project]"), "uv.lock": "" }))).install).toMatch(/^pip install -q uv && \(uv sync .*--frozen\)$/);
+    expect((await detectRecipe(reader({ ...toml("[tool.poetry]"), "poetry.lock": "" }))).install).toContain("poetry install");
+  });
+  test("projects versioned from git get a stand-in version for themselves only", async () => {
+    const r = await detectRecipe(reader(toml('[build-system]\nrequires = ["setuptools_scm"]\n[project]\nname = "my-shop.core"\n')));
+    expect(r.install).toMatch(/^export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_MY_SHOP_CORE=99\.0\.0 /);
+  });
+  test("a package.json for assets doesn't hide a Python project", async () => {
+    expect((await detectRecipe(reader({ ...toml("[project]"), "package.json": '{"devDependencies":{"prettier":"3"}}' }))).framework).toBe("pytest");
+  });
+  test.each([[">=3.8", null, undefined], [">=3.13", null, "3.13"], [">=3.9,<3.12", null, "3.11"], [undefined, "3.10.4", "3.10"], [">=2.7", null, undefined]])("version for %s / %s → %s", (c, pin, expected) => {
+    expect(pythonRuntime(c, pin)).toBe(expected);
+  });
+  test("reads table keys past nested lists and strings with brackets", () => {
+    expect(tomlKeys('[a]\nx = ["p[q]", # [note\n "r"]\n"y-z" = 1\n[b]\nw = 1', "a")).toEqual(["x", "y-z"]);
+  });
+});
+
+test("the image follows the version the repository asks for", () => {
+  expect(imageForRecipe({ framework: "pytest", runtime: "3.10" }, "python:3.12-slim")).toBe("python:3.10-slim");
+  expect(imageForRecipe({ framework: "vitest" }, "node:22-slim")).toBe("node:22-slim");
+});

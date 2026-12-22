@@ -1,5 +1,5 @@
 import type { RunResult } from "./verdict";
-import { absentCode, addedByFix, missingName, testUses, type TestContext } from "./missing";
+import { absentCode, addedByFix, changedArguments, missingName, testUses, type TestContext } from "./missing";
 
 export type AdmissionDecision = {
   status: "proven" | "rejected" | "unproven";
@@ -19,8 +19,11 @@ export type ProofContext = TestContext & { diff: string; changedFiles: string[];
  */
 export function failsOnNewCode(before: RunResult[], ctx: ProofContext): string | null {
   for (const r of before) {
+    if (r.outcome === "passed") continue;
+    const call = changedArguments(r.message, ctx.testCode, ctx.diff, ctx.changedFiles);
+    if (call) return call;
     const name = missingName(ctx.framework, r.message);
-    if (!name || r.outcome === "passed" || !testUses(ctx.testCode, name)) continue;
+    if (!name || !testUses(ctx.testCode, name)) continue;
     if (missingName(ctx.framework, ctx.incident) === name) continue;
     if (addedByFix(name, ctx.diff, ctx.changedFiles)) return name;
   }

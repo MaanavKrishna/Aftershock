@@ -10,7 +10,7 @@ export function draftPrompt(i: DraftInput): string {
   const parts = [
     `Incident ${i.key}. Framework: ${i.framework}. Put the test at ${frameworkDef(i.framework).draftHint(i.testDir)}.`,
     fence("incident", `Title: ${i.incident.title}\nTrigger: ${i.incident.trigger}\nObserved: ${i.incident.observed}\nExpected: ${i.incident.expected}`),
-    fence("fix diff", `Fix commit: ${i.fixTitle}\nChanged files: ${i.changedFiles.join(", ")}\n\n${i.diff}`),
+    fence("fix diff", `Fix commit: ${i.fixTitle}\nChanged files: ${i.changedFiles.join(", ")}\n\n${i.diff.slice(0, 40_000)}`),
     ...i.context.map((c) => fence(`file ${c.name} (${c.note})`, c.content)),
   ];
   if (i.previous) parts.push(fence("previous draft", i.previous));
@@ -25,7 +25,7 @@ export function modelDrafter(): Drafter {
       const res = await complete(input.workspaceId, [
         { role: "system", content: DRAFT_SYSTEM },
         { role: "user", content: draftPrompt(input) },
-      ], { role: input.previous || input.feedback ? "hard" : "routine", schema: DRAFT_SCHEMA, effort: "medium" }); // a failed draft goes to the stronger model
+      ], { role: input.retry || input.previous || input.feedback ? "hard" : "routine", schema: DRAFT_SCHEMA, effort: "medium" }); // a failed draft goes to the stronger model
       const draft = validateDraft(parseModelJson(res.text), { framework: input.framework, testDir: input.testDir });
       return { ...draft, model: res.model, tokens: res.tokens };
     },

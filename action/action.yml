@@ -41,6 +41,7 @@ runs:
         AFTERSHOCK_TOKEN: ${{ inputs.token }}
         AFTERSHOCK_URL: ${{ inputs.url }}
         PR: ${{ inputs.pr }}
+        AFTERSHOCK_PR_HEAD: ${{ github.event.pull_request.head.sha }}
         FRAMEWORK: ${{ inputs.framework }}
         TESTS: ${{ inputs.tests }}
       run: |

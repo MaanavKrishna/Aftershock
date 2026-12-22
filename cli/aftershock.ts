@@ -3,17 +3,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, exitCodeForCheck, exitCodeForProve, type Framework } from "./args";
 import { DockerRunner } from "@/lib/runner/docker";
-import { detectFramework, frameworkDef } from "@/lib/runner/frameworks";
+import { frameworkDef } from "@/lib/runner/frameworks";
+import { detectRecipe } from "@/lib/runner/recipe";
 import { parseJUnit } from "@/lib/runner/junit";
+import { testHash } from "@/lib/domain/testHash";
 import { decideAdmission } from "@/lib/domain/admission";
 import { prVerdict, type RunResult } from "@/lib/domain/verdict";
 
 const out = (s: string) => process.stdout.write(s + "\n");
-const git = (repo: string, ...a: string[]) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" }).trim();
+const git = (repo: string, ...a: string[]) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).trim();
 
 async function detect(repo: string, framework?: Framework, install?: string): Promise<{ framework: Framework; install: string }> {
   const read = async (f: string) => (fs.existsSync(path.join(repo, f)) ? fs.readFileSync(path.join(repo, f), "utf8") : null);
-  const found = await detectFramework(read);
+  const found = await detectRecipe(read);
   if (framework) return { framework, install: install ?? (framework === found.framework ? found.install : framework === "pytest" ? "pip install -r requirements.txt" : "npm ci") };
   return { framework: found.framework, install: install ?? found.install };
 }
@@ -40,7 +42,11 @@ async function prove(a: Extract<ReturnType<typeof parseArgs>, { command: "prove"
   out(`  before the fix ${parent.slice(0, 7)}: ${fmt(before.results)}`);
   const fixRun = before.results.every((r) => r.outcome === "failed") ? await runner.run({ ...spec, sha: fix }) : null;
   if (fixRun) out(`  on the fix     ${fix.slice(0, 7)}: ${fmt(fixRun.results)}`);
-  const d = decideAdmission(before.results, fixRun?.results ?? [], a.runs);
+  const changedFiles = git(repo, "diff", "--name-only", parent, fix).split("\n").filter(Boolean);
+  const proof = { framework, testCode: code, diff: git(repo, "diff", "--unified=3", parent, fix), changedFiles };
+  // Without a run on the fix, judge the failure before it: the reason matters more than the missing runs.
+  const assumed = before.results.map(() => ({ outcome: "passed" as const, durationMs: 0 }));
+  const d = decideAdmission(before.results, fixRun?.results ?? assumed, a.runs, proof);
   out(`\n${d.status.toUpperCase()}: ${d.reason}`);
   return exitCodeForProve(d.status);
 }
@@ -54,7 +60,7 @@ function runInPlace(repo: string, framework: Framework, testPath: string, runs: 
     const t0 = Date.now();
     const cmd = frameworkDef(framework).inPlaceCommand(testPath, junit);
     const r = spawnSync("sh", ["-c", cmd], { cwd: repo, timeout: 120_000, stdio: "ignore" });
-    results.push(r.error ? { outcome: "error", durationMs: Date.now() - t0, message: "Test exceeded the time limit" } : parseJUnit(fs.existsSync(junit) ? fs.readFileSync(junit, "utf8") : "", Date.now() - t0));
+    results.push(r.error ? { outcome: "error", durationMs: Date.now() - t0, message: "Test exceeded the time limit" } : parseJUnit(fs.existsSync(junit) ? fs.readFileSync(junit, "utf8") : "", Date.now() - t0, framework));
   }
   return results;
 }
@@ -65,22 +71,26 @@ async function check(a: Extract<ReturnType<typeof parseArgs>, { command: "check"
   const { framework, install } = await detect(repo, a.framework, a.install);
   const files = git(repo, "ls-tree", "-r", "--name-only", head, "--", a.tests).split("\n").filter((f) => f && frameworkDef(framework).isTestFile(f));
   out(`Checking ${files.length} memory test${files.length === 1 ? "" : "s"} at ${head.slice(0, 7)}${a.inPlace ? " in place" : " in Docker"}`);
-  const results: { path: string; runs: RunResult[]; verdict: ReturnType<typeof prVerdict> }[] = [];
+  // Aftershock knows tests by their path from the repository root, which may be above this package.
+  const prefix = git(repo, "rev-parse", "--show-prefix");
+  const results: { path: string; hash: string; runs: RunResult[]; verdict: ReturnType<typeof prVerdict> }[] = [];
   for (const f of files) {
-    const runs = a.inPlace ? runInPlace(repo, framework, f, a.runs) : (await new DockerRunner().run({ repoUrl: repo, sha: head, framework, install, testPath: f, testCode: git(repo, "show", `${head}:${f}`), runs: a.runs, timeoutMs: 120_000 })).results;
+    const runs = a.inPlace ? runInPlace(repo, framework, f, a.runs) : (await new DockerRunner().run({ repoUrl: repo, sha: head, framework, install, testPath: f, testCode: git(repo, "show", `${head}:./${f}`), runs: a.runs, timeoutMs: 120_000 })).results;
     const verdict = prVerdict(runs);
-    results.push({ path: f, runs, verdict });
+    results.push({ path: `${prefix}${f}`, hash: testHash(git(repo, "show", `${head}:./${f}`)), runs, verdict });
     out(`  ${verdict.toUpperCase().padEnd(12)} ${f}  (${fmt(runs)})`);
   }
   if (a.report) {
     const url = process.env.AFTERSHOCK_URL;
     const token = process.env.AFTERSHOCK_TOKEN;
     if (!url || !token) throw new Error("--report needs AFTERSHOCK_URL and AFTERSHOCK_TOKEN");
+    // Actions checks out a merge commit; the pull request is known by its own head.
+    const prHead = process.env.AFTERSHOCK_PR_HEAD || undefined;
     const remote = git(repo, "config", "--get", "remote.origin.url");
     const res = await fetch(`${url.replace(/\/$/, "")}/api/v1/checks/report`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ repository: remote.replace(/^.*github\.com[:/]/, "").replace(/\.git$/, ""), pr: a.pr, head, results: results.map(({ path: p, runs }) => ({ path: p, runs })) }),
+      body: JSON.stringify({ repository: remote.replace(/^.*github\.com[:/]/, "").replace(/\.git$/, ""), pr: a.pr, head: prHead ?? head, prHead: Boolean(prHead), results: results.map(({ path: p, runs, hash }) => ({ path: p, runs, hash })) }),
     });
     if (!res.ok) throw new Error(`Reporting failed (${res.status}): ${await res.text()}`);
     out("Reported to Aftershock.");

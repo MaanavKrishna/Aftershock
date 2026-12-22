@@ -32,7 +32,8 @@ const PROBLEMS: Record<string, string> = {
 /** Only a reply that finished normally counts. Anything else is "no answer", never a partial one. */
 export function readClaude(res: Pick<Anthropic.Beta.Messages.BetaMessage, "content" | "stop_reason" | "model" | "usage">): Completion {
   if (res.stop_reason !== "end_turn") throw new InvalidModelOutput(PROBLEMS[res.stop_reason ?? ""] ?? "The model did not finish its reply");
-  const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).at(-1) ?? "";
+  // When another model takes over half-way, its text continues the first one's.
+  const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
   if (!text.trim()) throw new InvalidModelOutput("The model returned an empty reply");
   return { text, tokens: res.usage.input_tokens + res.usage.output_tokens, model: res.model };
 }

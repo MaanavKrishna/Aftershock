@@ -61,6 +61,32 @@ describe("HTTP API", () => {
     expect((await send(7, ["README.md"])).verdict).toBe("skipped");
   });
 
+  test("results only count for the test that was proven, on the commit that ran it", async () => {
+    const w = await tokenWorld();
+    const { setGithubApi } = await import("@/lib/github/api");
+    const { testHash } = await import("@/lib/domain/testHash");
+    const [inc] = await w.db.insert(s.incidents).values({ workspaceId: w.ws.id, repoId: w.repo.id, number: 1, title: "Retry charged twice", source: "form", status: "proven", watchedFiles: ["ledger.py"] }).returning();
+    const path = "tests/aftershock/test_inc_1.py";
+    await w.db.insert(s.memoryTests).values({ workspaceId: w.ws.id, incidentId: inc.id, repoId: w.repo.id, path, fn: "test_retry", code: LEDGER_TEST, botPrState: "merged" });
+    const push = async (pr: number, headSha: string, changedFiles: string[]) => (await w.db.insert(s.prChecks).values({ workspaceId: w.ws.id, repoId: w.repo.id, prNumber: pr, title: "t", headSha, baseSha: "def5678", changedFiles, status: "running", runner: "actions" }).returning())[0];
+    const send = async (pr: number, head: string, results: unknown[], extra = {}) => (await report(new NextRequest("http://x/api/v1/checks/report", { method: "POST", headers: { ...w.auth, "content-type": "application/json" }, body: JSON.stringify({ repository: w.repo.fullName, pr, head, results, ...extra }) }))).json();
+    const passed = [{ outcome: "passed", durationMs: 1 }];
+    await push(5, "aaa1111", ["ledger.py", path]);
+    expect((await send(5, "aaa1111", [{ path, runs: passed, hash: testHash("assert True") }])).verdict).toBe("inconclusive");
+    await push(6, "aaa2222", [path]); // Aftershock's own pull request, adding the proven test as it is
+    expect((await send(6, "aaa2222", [{ path, runs: passed, hash: testHash(`${LEDGER_TEST}\n`) }])).verdict).toBe("safe");
+    expect((await send(6, "aaa2222", [{ path, runs: [] }])).error).toBeTruthy();
+    // An earlier push's late report leaves the newer push's check alone.
+    const newer = await push(8, "bbb2222", ["ledger.py"]);
+    setGithubApi({ prFiles: async () => ({ files: ["README.md"], diff: "", count: 1, truncated: false }) });
+    await send(8, "bbb1111", [{ path, runs: passed }], { prHead: true });
+    expect((await w.db.select().from(s.prChecks).where(eq(s.prChecks.id, newer.id)))[0].status).toBe("running");
+    // With no idea what changed, nothing is green.
+    setGithubApi({ prFiles: async () => { throw new Error("403"); } });
+    expect((await send(9, "ccc1111", [{ path, runs: passed }], { prHead: true })).verdict).toBe("inconclusive");
+    setGithubApi(null);
+  });
+
   test("a report about another workspace's repository is refused", async () => {
     const w = await tokenWorld();
     const res = await report(new NextRequest("http://x/api/v1/checks/report", { method: "POST", headers: { ...w.auth, "content-type": "application/json" }, body: JSON.stringify({ repository: "someone/else", pr: 1, head: "abc1234", results: [] }) }));

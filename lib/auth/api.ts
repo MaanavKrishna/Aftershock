@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { hashToken } from "@/lib/crypto";
-import { recordBadToken } from "@/lib/http/rateLimit";
+import { recordBadToken, recordGoodToken } from "@/lib/http/rateLimit";
 import { SESSION_COOKIE, verifySession } from "./token";
 
 export type ApiScope = "read" | "write";
@@ -23,6 +23,7 @@ export async function apiAuth(req: NextRequest): Promise<{ workspaceId: string; 
     const db = await getDb();
     const [row] = await db.select().from(s.apiTokens).where(eq(s.apiTokens.hash, hashToken(token)));
     if (!row) return badToken(req);
+    recordGoodToken(req);
     await db.update(s.apiTokens).set({ lastUsedAt: new Date() }).where(eq(s.apiTokens.id, row.id));
     return { workspaceId: row.workspaceId, scope: row.scope, tokenId: row.id };
   }

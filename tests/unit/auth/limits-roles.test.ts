@@ -35,12 +35,14 @@ test("webhook limits follow the sender's address, so changing the Authorization 
   expect(blocked).toBeGreaterThan(0);
 });
 
-test("API requests with made-up tokens are blocked per address, whatever token they send", async () => {
-  const { limited, recordBadToken } = await import("@/lib/http/rateLimit");
+test("made-up API tokens are blocked per address, but never lock out a token that works", async () => {
+  const { limited, recordBadToken, recordGoodToken } = await import("@/lib/http/rateLimit");
   const { NextRequest } = await import("next/server");
-  const req = (i: number, ip = "203.0.113.78") => new NextRequest("http://x/api/v1/incidents", { headers: { authorization: `Bearer as_live_guess-number-${i}`, "x-forwarded-for": ip } });
+  const req = (token: string, ip = "203.0.113.78") => new NextRequest("http://x/api/v1/incidents", { headers: { authorization: `Bearer ${token}`, "x-forwarded-for": ip } });
+  recordGoodToken(req("as_live_works"));
   let refused = 0;
-  for (let i = 0; i < 80; i++) limited(req(i), "api") ? refused++ : recordBadToken(req(i));
+  for (let i = 0; i < 320; i++) limited(req(`as_live_guess-number-${i}`), "api") ? refused++ : recordBadToken(req(`as_live_guess-number-${i}`));
   expect(refused).toBe(20);
-  expect(limited(req(1, "203.0.113.79"), "api")).toBeNull();
+  expect(limited(req("as_live_works"), "api")).toBeNull();
+  expect(limited(req("as_live_other", "203.0.113.79"), "api")).toBeNull();
 });

@@ -129,7 +129,7 @@ test("a change too large for GitHub to list in full is never green", async () =>
   await prCheck(check.id);
   expect((await db.select().from(s.prChecks).where(eq(s.prChecks.id, check.id)))[0].verdict).toBe("inconclusive");
   expect(completed).toEqual([{ conclusion: "neutral" }]);
-  expect(comments[0]).toMatch(/too large for GitHub/);
+  expect(comments[0]).toMatch(/could not see every file/);
 });
 
 const failingWith = (message: string): Runner => ({ kind: "docker", run: async (spec) => ({ installOk: true, results: Array.from({ length: spec.runs }, () => ({ outcome: "failed" as const, durationMs: 3, message })), log: "", cpuMs: 5, wallMs: 9 }) });

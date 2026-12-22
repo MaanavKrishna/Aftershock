@@ -127,6 +127,14 @@ describe("time travel", () => {
     expect((await w.reload()).status).toBe("unproven");
   });
 
+  test("a first draft the model declined sends the next one to the stronger model", async () => {
+    const w = await ledgerWorld();
+    const retries: unknown[] = [];
+    setDeps({ runner: () => fakeRunner(() => "passed"), drafter: () => ({ draft: async (i) => { retries.push(Boolean(i.retry)); throw Object.assign(new Error("The model declined this request"), { name: "InvalidModelOutput" }); } }), openBotPr: async () => null });
+    await timeTravel(w.incident.id, {});
+    expect(retries).toEqual([false, true, true]);
+  });
+
   test("a retry that fails, or can't start, leaves a proven incident proven with its test", async () => {
     const w = await ledgerWorld();
     const db = await getDb();

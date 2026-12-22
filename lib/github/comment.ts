@@ -27,7 +27,7 @@ export function renderComment(c: { verdict: CheckVerdict; results: CommentResult
   for (const r of recur) if (r.failure) lines.push("", "```", r.failure.slice(0, 1500), "```");
   if (c.verdict === "inconclusive") {
     const reasons = [...new Set(c.results.filter((r) => r.verdict === "inconclusive" && r.failure).map((r) => r.failure!.slice(0, 300)))];
-    if (c.truncated) reasons.unshift("This change is too large for GitHub to list all its files, so a relevant test may not have run. Split it, or run `aftershock check` on the branch.");
+    if (c.truncated) reasons.unshift("Aftershock could not see every file this change touches (GitHub limits very large ones), so a relevant test may not have run.");
     for (const why of reasons.slice(0, 3)) lines.push("", `Why: ${why}`);
   }
   lines.push("", `${c.results.length} relevant · ${c.skipped} skipped${c.runner ? ` · ran in ${c.runner}` : ""} · [Open the trace](${c.url})`);

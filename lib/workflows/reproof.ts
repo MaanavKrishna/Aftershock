@@ -25,8 +25,7 @@ export async function runReproof(memoryTestId: string): Promise<ReproofOutcome> 
   const [ws] = await db.select().from(s.workspaces).where(eq(s.workspaces.id, t.workspaceId));
   const [inc] = await db.select().from(s.incidents).where(eq(s.incidents.id, t.incidentId));
   const [repo] = await db.select().from(s.repositories).where(eq(s.repositories.id, t.repoId));
-  if (!ws || !inc || !repo || repo.archivedAt || !flagEnabled("reproof", ws.settings)) return "skipped";
-  if (t.health === "failing" || t.quarantined || !inc.fixSha) return "skipped"; // nothing to learn until it passes on main again
+  if (!ws || !inc || !repo || repo.archivedAt || !inc.fixSha) return "skipped";
 
   const d = await deps();
   const token = await d.tokenFor(repo);
@@ -38,11 +37,6 @@ export async function runReproof(memoryTestId: string): Promise<ReproofOutcome> 
   const resolved = await src.resolveFix(proof?.fixSha ?? inc.fixSha);
   const parentSha = proof?.parentSha ?? inc.parentSha ?? resolved.parentSha;
   const def = frameworkDef(t.framework ?? repo.framework);
-  const sources = resolved.changedFiles.filter((f) => f !== t.path && !def.isTestFile(f));
-  const files = await Promise.all(
-    sources.map(async (path) => ({ path, parent: await src.readFileAt(parentSha, path, 400_000), fix: await src.readFileAt(resolved.fixSha, path, 400_000), head: await src.readFileAt(head, path, 400_000) })),
-  );
-  const reverted = revertFix(files);
   const key = incidentKey(ws.incidentPrefix, inc.number);
 
   const save = async (status: GuardStatus, detail: string) => {
@@ -59,6 +53,15 @@ export async function runReproof(memoryTestId: string): Promise<ReproofOutcome> 
     await save("reprove", `When it was proven, this test failed only because it uses “${added}”, which the fix added. Start time travel again for a proof of the incident itself.`);
     return "reprove";
   }
+
+  // Running the test against today's code costs a sandbox run, so it is a Labs feature; the check above reads history only.
+  if (!flagEnabled("reproof", ws.settings)) return "skipped";
+  if (t.health === "failing" || t.quarantined) return "skipped"; // nothing to learn until it passes on main again
+  const sources = resolved.changedFiles.filter((f) => f !== t.path && !def.isTestFile(f));
+  const files = await Promise.all(
+    sources.map(async (path) => ({ path, parent: await src.readFileAt(parentSha, path, 400_000), fix: await src.readFileAt(resolved.fixSha, path, 400_000), head: await src.readFileAt(head, path, 400_000) })),
+  );
+  const reverted = revertFix(files);
   if (!reverted.ok) {
     await save("drifted", reverted.reason);
     return "drifted";
