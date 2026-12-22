@@ -41,7 +41,7 @@ export function installer(o: Pick<DrillOptions, "dir" | "repo" | "head" | "recip
   return async (sha) => {
     let recipe = o.recipe;
     if (sha !== o.head && !recipe.custom) {
-      const then = await detectRecipe(o.repo.reader(sha, o.workdir), await o.repo.date(sha));
+      const then = await detectRecipe(o.repo.reader(sha), { within: o.workdir, asOf: await o.repo.date(sha) });
       if (then.framework !== recipe.framework) return { error: `This commit was tested with ${then.framework}` };
       recipe = then;
     }
@@ -187,20 +187,9 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
     evidence.ownPassing = [...steadyTests([run.cases])].filter((k) => b.steady.has(k) && run.cases.some((t) => caseKey(t) === k && evidence.isOwn(t)));
   }
   if (evidence.broken.length) {
-    // A failure that doesn't repeat is noise, not a catch.
-    const files = [...new Set(evidence.broken.map((t) => inRepo(b, t).file))].slice(0, 40);
-    const again = await b.ws.suite({ changes: undone.changes, files });
-    if (!again.ok) return judge({ ...evidence, broken: [], unclear: again.reason });
-    const checked = new Set(files);
-    evidence.broken = repeated(evidence.broken.filter((t) => checked.has(inRepo(b, t).file)), again.cases);
-    // Nor is one that happens without the bug too, which a busy machine can cause for several runs in a row.
-    if (evidence.broken.length) {
-      const without = await b.ws.suite({ files });
-      if (!without.ok) return judge({ ...evidence, broken: [], unclear: without.reason });
-      const healthy = steadyTests([without.cases]);
-      evidence.broken = evidence.broken.filter((t) => healthy.has(caseKey(t)));
-      if (!evidence.broken.length) return judge({ ...evidence, unclear: "The tests that failed then failed without the bug too" });
-    }
+    const sure = await confirmed(b, undone.changes, evidence.broken);
+    if ("unclear" in sure) return judge({ ...evidence, broken: [], unclear: sure.unclear });
+    evidence.broken = sure.broken;
   }
   if (!evidence.broken.length && b.unusable.some((t) => evidence.isOwn(t))) return judge({ ...evidence, unclear: "Its own test exists today but can't pass in this copy even on healthy code, so it couldn't notice" });
   if (b.checker) {
@@ -212,6 +201,35 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
   if (verdict.proven || verdict.outcome === "unclear" || !own.length) return verdict;
   evidence.provenInHistory = (await withProof(b, c, async () => true)) ?? false;
   return judge(evidence);
+}
+
+/**
+ * Of these failures, the ones that happen again and don't happen without the bug, which a busy machine
+ * can cause for several runs in a row. Their files are run alone first, because a full suite can take
+ * minutes. Some tests only pass as part of the whole suite, so what that doesn't settle is run whole.
+ */
+async function confirmed(b: Bench, changes: Change[], broken: Broken[]): Promise<{ broken: Broken[] } | { unclear: string }> {
+  const files = [...new Set(broken.map((t) => inRepo(b, t).file))].slice(0, 40);
+  let open = broken.filter((t) => files.includes(inRepo(b, t).file));
+  const sure: Broken[] = [];
+  let without = false;
+  for (const only of [files, undefined]) {
+    const again = await b.ws.suite({ changes, files: only });
+    if (!again.ok) return { unclear: again.reason };
+    const twice = repeated(open, again.cases);
+    without = false;
+    if (twice.length) {
+      const sound = await b.ws.suite({ files: only });
+      if (!sound.ok) return { unclear: sound.reason };
+      const healthy = steadyTests([sound.cases]);
+      const real = twice.filter((t) => healthy.has(caseKey(t)));
+      without = real.length < twice.length;
+      sure.push(...real);
+      open = open.filter((t) => !real.includes(t));
+    }
+    if (!open.length) break;
+  }
+  return !sure.length && without ? { unclear: "The tests that failed then failed without the bug too" } : { broken: sure };
 }
 
 /**

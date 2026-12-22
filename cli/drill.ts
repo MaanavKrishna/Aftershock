@@ -51,7 +51,7 @@ async function prepare(a: { repo: string; head: string; dir?: string; framework?
   const head = await repo.resolve(a.head);
   if (!head) throw new Error(`${a.head} is not a commit in ${dir}`);
   if ((await exec("docker", ["info"], { timeoutMs: 20_000 })).code !== 0) throw new Error("This runs code in Docker, with no network, so it can't touch your machine. Start Docker and try again.");
-  const found = await detectRecipe(repo.reader(head, a.dir));
+  const found = await detectRecipe(repo.reader(head), { within: a.dir });
   // The same settings file the app reads, from the working copy so a change can be tried before it is committed.
   const file = path.join(dir, CONFIG_PATH);
   const config = fs.existsSync(file) ? parseRepoConfig(fs.readFileSync(file, "utf8")) : {};

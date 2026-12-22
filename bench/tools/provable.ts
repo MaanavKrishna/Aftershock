@@ -18,7 +18,7 @@ import { detectRecipe } from "@/lib/runner/recipe";
 const { positionals: [dir, commit, want, minutes, out], values } = parseArgs({ allowPositionals: true, options: { dir: { type: "string" }, install: { type: "string" } } });
 const started = Date.now();
 const repo = new RepoReader(dir);
-const recipe = await detectRecipe(repo.reader(commit, values.dir));
+const recipe = await detectRecipe(repo.reader(commit), { within: values.dir });
 if (values.install) Object.assign(recipe, { install: values.install, custom: true });
 const isTest = frameworkDef(recipe.framework).isTestFile;
 const { found } = await findFixes(dir, commit, recipe.framework, { within: values.dir });

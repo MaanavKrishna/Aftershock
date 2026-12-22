@@ -81,6 +81,15 @@ describe.runIf(pytestAvailable())("catches that must not be lost (pytest)", () =
     expect(await only(h)).toMatchObject({ outcome: "tests", by: [expect.stringContaining("test_flow")] });
   });
 
+  test("a test that only passes as part of the whole suite still counts", async () => {
+    const h = history(
+      ["feat", { ...plainSource, "shop/state.py": "ready = False\n", "tests/test_a_setup.py": "import shop.state\n\n\ndef test_setup():\n    shop.state.ready = True\n" }],
+      ["Fix negative total", { "shop/cart.py": cart(true), "tests/test_own.py": T_CLAMP }],
+      ["test: flow", { "tests/test_flow.py": "import shop.state\nfrom shop.cart import total\n\n\ndef test_flow():\n    assert shop.state.ready\n    assert total(3, 9) >= 0\n" }],
+    );
+    expect(await only(h)).toMatchObject({ outcome: "tests", proven: true, by: [expect.stringContaining("test_flow")] });
+  });
+
   test("tests left out of release archives are still run", async () => {
     const h = history(["feat", { ...plainSource, ".gitattributes": "tests/regression export-ignore\n", "shop/cart.py": signed(false) }], ["Fix wrong sign", { "shop/cart.py": signed(true) }], ["test: flows", { "tests/regression/test_flow.py": "from shop.cart import total\n\n\ndef test_flow():\n    assert total(3, 1) == 2\n" }]);
     expect(await only(h)).toMatchObject({ outcome: "tests" });

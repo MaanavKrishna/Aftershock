@@ -61,9 +61,9 @@ describe("Python", () => {
   test("an old commit gets the Python and packages of its time", async () => {
     const at = (d: string) => new Date(`${d}T00:00:00Z`);
     expect([pythonRuntime(undefined, null, at("2017-05-01")), pythonRuntime(undefined, null, at("2021-01-01")), pythonRuntime(undefined, null, at("2021-06-01")), pythonRuntime(">=3.10", null, at("2021-06-01")), pythonRuntime(undefined, null, at("2026-01-01"))]).toEqual(["3.6", "3.8", "3.9", "3.10", undefined]);
-    expect((await detectRecipe(reader({ "setup.py": "" }), at("2023-06-01"))).install).toBe("pip install -q -U pip && export PIP_UPLOADED_PRIOR_TO=2023-06-02 && pip install -e .");
-    expect((await detectRecipe(reader({ "setup.py": "" }), at("2019-06-01"))).install).toContain("PRIOR_TO=2022-10-01");
-    expect((await detectRecipe(reader({ "pyproject.toml": "[project]", "uv.lock": "" }), at("2025-01-01"))).install).not.toContain("PRIOR_TO");
+    expect((await detectRecipe(reader({ "setup.py": "" }), { asOf: at("2023-06-01") })).install).toBe("pip install -q -U pip && export PIP_UPLOADED_PRIOR_TO=2023-06-02 && pip install -e .");
+    expect((await detectRecipe(reader({ "setup.py": "" }), { asOf: at("2019-06-01") })).install).toContain("PRIOR_TO=2022-10-01");
+    expect((await detectRecipe(reader({ "pyproject.toml": "[project]", "uv.lock": "" }), { asOf: at("2025-01-01") })).install).not.toContain("PRIOR_TO");
   });
   test("reads table keys past nested lists and strings with brackets", () => {
     expect(tomlKeys('[a]\nx = ["p[q]", # [note\n "r"]\n"y-z" = 1\n[b]\nw = 1', "a")).toEqual(["x", "y-z"]);
@@ -93,6 +93,18 @@ describe("which test script counts", () => {
     expect((await recipe({ "test:watch": "vitest", "test:compile": "vitest --config c.ts", "test:unit": "vitest --config unit.ts", test: "npm run test:unit" })).testArgs).toBe("--config unit.ts");
   });
   test("an unknown package manager is settled by the lockfile", async () => {
-    expect((await recipe({}, { packageManager: "nub@0.8.3" }, { "pnpm-lock.yaml": "" })).install).toContain("pnpm install --frozen-lockfile");
+    expect((await recipe({}, { packageManager: "nub@0.8.3" }, { "pnpm-lock.yaml": "" })).install).toMatch(/COREPACK_ENABLE_PROJECT_SPEC=0 pnpm_config_pm_on_fail=ignore .*pnpm install --frozen-lockfile$/);
+  });
+});
+
+describe("a package inside a monorepo", () => {
+  const files = { "package.json": JSON.stringify({ packageManager: "pnpm@11.2.0", engines: { node: ">=24" } }), "pnpm-lock.yaml": "", "pkgs/core/package.json": pkg({}) };
+  test("is installed from the folder that holds the lockfile, on its Node version", async () => {
+    const r = await detectRecipe(reader(files), { within: "pkgs/core" });
+    expect(r).toMatchObject({ framework: "vitest", runtime: "24", install: expect.stringMatching(/^\(cd \.\.\/\.\. && .*pnpm install --frozen-lockfile\)$/), installPlain: expect.stringMatching(/--ignore-scripts\)$/) });
+  });
+  test("unless it has a lockfile of its own, or none does", async () => {
+    expect((await detectRecipe(reader({ ...files, "pkgs/core/package-lock.json": "" }), { within: "pkgs/core" })).install).toBe("npm ci");
+    expect((await detectRecipe(reader({ "pkgs/core/package.json": pkg({}) }), { within: "pkgs/core" })).install).toBe("npm install");
   });
 });

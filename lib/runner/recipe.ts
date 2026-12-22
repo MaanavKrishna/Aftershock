@@ -23,6 +23,7 @@ export type Recipe = {
 };
 type Read = (path: string) => Promise<string | null>;
 
+const inside = (read: Read, within: string): Read => (within ? (f) => read(`${within}/${f}`) : read);
 const has = async (read: Read, f: string) => (await read(f)) !== null;
 async function firstOf(read: Read, files: string[]): Promise<string | null> {
   for (const f of files) if (await has(read, f)) return f;
@@ -47,10 +48,12 @@ export async function nodeInstall(read: Read, pkg: PackageJson): Promise<string>
   // A manager we don't know (or none) is settled by the lockfile.
   const named = pkg.packageManager?.split("@")[0] ?? "";
   const pm = ["pnpm", "yarn", "bun", "npm"].includes(named) ? named : undefined;
-  if (pm === "pnpm" || (!pm && (await has(read, "pnpm-lock.yaml")))) return corepack(`${wanted(pkg, "pnpm")}pnpm install --frozen-lockfile`);
+  // Corepack and pnpm both refuse a project that names a manager they don't know.
+  const allow = named && !pm ? "export COREPACK_ENABLE_PROJECT_SPEC=0 pnpm_config_pm_on_fail=ignore && " : "";
+  if (pm === "pnpm" || (!pm && (await has(read, "pnpm-lock.yaml")))) return allow + corepack(`${wanted(pkg, "pnpm")}pnpm install --frozen-lockfile`);
   if (pm === "yarn" || (!pm && (await has(read, "yarn.lock")))) {
     const berry = /^yarn@[2-9]/.test(pkg.packageManager ?? "") || (await has(read, ".yarnrc.yml"));
-    return corepack(`${wanted(pkg, "yarn")}yarn install ${berry ? "--immutable" : "--frozen-lockfile"}`);
+    return allow + corepack(`${wanted(pkg, "yarn")}yarn install ${berry ? "--immutable" : "--frozen-lockfile"}`);
   }
   if (pm === "bun" || (await firstOf(read, ["bun.lock", "bun.lockb"]))) return "npx --yes bun install --frozen-lockfile";
   return (await firstOf(read, ["package-lock.json", "npm-shrinkwrap.json"])) ? "npm ci" : "npm install";
@@ -84,18 +87,36 @@ export async function nodeRuntime(read: Read, pkg: PackageJson): Promise<string 
 const MAIN_SCRIPTS = ["unit", "test:src", "test:unit", "test"];
 const OTHER_RUNNERS: [string, string][] = [["mocha", "Mocha"], ["ava", "AVA"], ["tap", "tap"], ["jasmine", "Jasmine"], ["uvu", "uvu"]];
 
-async function nodeRecipe(read: Read, raw: string): Promise<Recipe> {
-  let pkg: PackageJson = {};
+const LOCKFILES = ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "package-lock.json", "npm-shrinkwrap.json"];
+function parsePackage(raw: string | null): PackageJson {
   try {
-    pkg = JSON.parse(raw) as PackageJson;
+    return JSON.parse(raw ?? "{}") as PackageJson;
   } catch {
-    // unreadable package.json: fall through to the defaults below
+    return {}; // unreadable package.json: the defaults apply
   }
+}
+
+/** A package in a monorepo is installed from the folder above it that holds the lockfile. */
+async function workspaceRoot(root: Read, within: string): Promise<{ read: Read; pkg: PackageJson; up: string } | null> {
+  const parts = within.split("/").filter((p) => p && p !== ".");
+  if (await firstOf(inside(root, within), LOCKFILES)) return null;
+  for (let up = 1; up <= parts.length; up++) {
+    const read = inside(root, parts.slice(0, -up).join("/"));
+    if (await firstOf(read, LOCKFILES)) return { read, pkg: parsePackage(await read("package.json")), up: Array(up).fill("..").join("/") };
+  }
+  return null;
+}
+
+async function nodeRecipe(root: Read, within: string, raw: string): Promise<Recipe> {
+  const read = inside(root, within);
+  const pkg = parsePackage(raw);
+  const above = pkg.packageManager ? null : await workspaceRoot(root, within);
   const deps: Record<string, unknown> = { ...pkg.dependencies, ...pkg.devDependencies };
   const scripts = Object.entries(pkg.scripts ?? {}).filter(([k]) => /^(test|unit)/.test(k)).sort(([a], [b]) => MAIN_SCRIPTS.indexOf(b) - MAIN_SCRIPTS.indexOf(a)).map(([, v]) => v);
   const runs = (tool: string) => scripts.some((s) => new RegExp(`\\b${tool}\\b`).test(s));
-  const install = await nodeInstall(read, pkg);
-  const base = { install, installPlain: withoutScripts(install), language: "TypeScript", runtime: await nodeRuntime(read, pkg) };
+  const install = await nodeInstall(above?.read ?? read, above?.pkg ?? pkg);
+  const from = (cmd: string | undefined) => (above && cmd ? `(cd ${above.up} && ${cmd})` : cmd);
+  const base = { install: from(install)!, installPlain: from(withoutScripts(install)), language: "TypeScript", runtime: (above && (await nodeRuntime(above.read, above.pkg))) || (await nodeRuntime(read, pkg)) };
   if (deps["@playwright/test"] && !deps.vitest && !deps.jest) {
     // Playwright only finds tests inside its configured testDir, so drafts go there.
     const cfg = (await read("playwright.config.ts")) ?? (await read("playwright.config.js")) ?? "";
@@ -220,12 +241,13 @@ async function pythonRecipe(read: Read, asOf?: Date): Promise<Recipe | null> {
 
 // ---- Everything else ----
 
-/** Picks the framework and install command from the repository's manifests. `asOf` sets up an old commit the way it was set up then. */
-export async function detectRecipe(read: Read, asOf?: Date): Promise<Recipe> {
+/** Picks the framework and install command from the repository's manifests, or those of the folder `within` it. `asOf` sets up an old commit the way it was set up then. */
+export async function detectRecipe(root: Read, { within = "", asOf }: { within?: string; asOf?: Date } = {}): Promise<Recipe> {
+  const read = inside(root, within);
   const pkg = await read("package.json");
   const python = async () => pythonRecipe(read, asOf);
   if (pkg) {
-    const node = await nodeRecipe(read, pkg);
+    const node = await nodeRecipe(root, within, pkg);
     // Python projects often carry a package.json for docs or assets: follow the one with a real test setup.
     if (!/\b(vitest|jest|@playwright\/test)\b/.test(pkg) && (await has(read, "pyproject.toml"))) return (await python()) ?? node;
     return node;
