@@ -98,7 +98,7 @@ in Docker containers, and a daily cron. First create a GitHub App as in
 git clone https://github.com/MaanavKrishna/Aftershock && cd Aftershock
 cp .env.example .env
 # set AUTH_SECRET (32+ random characters), APP_URL, CRON_SECRET,
-# the GITHUB_* and AUTH_GITHUB_* values, and a model (MODEL_API_KEY)
+# the GITHUB_* and AUTH_GITHUB_* values, and a model (ANTHROPIC_API_KEY)
 sudo mkdir -p /var/lib/aftershock/runs
 docker compose up -d --build
 ```
@@ -144,7 +144,7 @@ The graphics in this README are generated; to rebuild them, run
 
 <h2><img src=".github/readme/h-hood.svg" width="100%" alt="Under the hood"></h2>
 
-<img src=".github/readme/stack.svg" width="100%" alt="Under the hood: one Next.js 16 app on Vercel or Docker. The GitHub App, alerts and tickets, the browser, the CLI and GitHub Action, and coding agents over MCP all talk to it. Inside: the site and app pages, webhooks, the HTTP API and the MCP server, lib/workflows (time travel, PR check, Epicenter and nightly, on Vercel Workflow) and lib/domain (pure, unit-tested verdict logic). It uses Postgres (Neon on Vercel, embedded PGlite locally and self-hosted), a runner (a Vercel Sandbox microVM or Docker, network cut before tests, no secrets) and a model provider (Muse, Vercel AI Gateway or any OpenAI-compatible endpoint).">
+<img src=".github/readme/stack.svg" width="100%" alt="Under the hood: one Next.js 16 app on Vercel or Docker. The GitHub App, alerts and tickets, the browser, the CLI and GitHub Action, and coding agents over MCP all talk to it. Inside: the site and app pages, webhooks, the HTTP API and the MCP server, lib/workflows (time travel, PR check, Epicenter and nightly, on Vercel Workflow) and lib/domain (pure, unit-tested verdict logic). It uses Postgres (Neon on Vercel, embedded PGlite locally and self-hosted), a runner (a Vercel Sandbox microVM or Docker, network cut before tests, no secrets) and a model provider (Claude, Vercel AI Gateway or any OpenAI-compatible endpoint).">
 
 ```
 app/(site)        public site and docs

@@ -621,12 +621,13 @@ export function scoped(workspaceId: string) {
     },
 
     /** Creates or replaces an integration's config; the secret is kept unless a new one is given. */
-    async upsertIntegration(kind: s.IntakeKind | "model", config: Record<string, string>, secretCiphertext?: string): Promise<void> {
+    /** Leaving the secret out keeps the stored one; null removes it. */
+    async upsertIntegration(kind: s.IntakeKind | "model", config: Record<string, string>, secretCiphertext?: string | null): Promise<void> {
       const db = await getDb();
       await db
         .insert(s.integrations)
         .values({ workspaceId, kind, config, secretCiphertext: secretCiphertext ?? null })
-        .onConflictDoUpdate({ target: [s.integrations.workspaceId, s.integrations.kind], set: { config, ...(secretCiphertext ? { secretCiphertext } : {}) } });
+        .onConflictDoUpdate({ target: [s.integrations.workspaceId, s.integrations.kind], set: { config, ...(secretCiphertext !== undefined ? { secretCiphertext } : {}) } });
     },
 
     async setMemberRole(userId: string, role: "owner" | "admin" | "member" | "remove"): Promise<void> {

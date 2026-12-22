@@ -1,7 +1,7 @@
 import { describe, test, expect, afterEach } from "vitest";
 import { fence } from "@/lib/model/fence";
 import { parseModelJson, validateDraft, InvalidModelOutput } from "@/lib/model/validate";
-import { resolveModelConfig } from "@/lib/model/provider";
+import { keepsKey, resolveModelConfig } from "@/lib/model/provider";
 import { setModelClient } from "@/lib/model/provider";
 import { modelDrafter } from "@/lib/model/draft";
 import { triageIncidents } from "@/lib/model/triage";
@@ -60,6 +60,20 @@ describe("validateDraft", () => {
 });
 
 describe("resolveModelConfig", () => {
+  test("Claude is the default: Haiku for routine work, Sonnet for hard work", () => {
+    expect(resolveModelConfig(null, { ANTHROPIC_API_KEY: "a", MODEL_API_KEY: "k" })).toEqual({ provider: "claude", baseURL: "https://api.anthropic.com", apiKey: "a", model: "claude-haiku-5-5", hardModel: "claude-sonnet-5-6" });
+  });
+  test("workspaces from before v0.3 follow the server to Claude, unless they brought their own key", () => {
+    const old = { provider: "muse", model: "muse-spark-1.3-contributor" };
+    expect(resolveModelConfig({ config: old }, { ANTHROPIC_API_KEY: "a" })).toMatchObject({ provider: "claude", apiKey: "a", model: "claude-haiku-5-5" });
+    expect(resolveModelConfig({ config: old, apiKey: "meta" }, { ANTHROPIC_API_KEY: "a" })).toMatchObject({ provider: "muse", apiKey: "meta" });
+    expect(resolveModelConfig({ config: { provider: "claude" } }, { MODEL_API_KEY: "k" })).toBeNull();
+  });
+  test("a saved key stays with the provider and address it was saved for", () => {
+    expect(keepsKey({ provider: "claude" }, { provider: "claude" })).toBe(true);
+    expect(keepsKey({ provider: "muse" }, { provider: "claude" })).toBe(false);
+    expect(keepsKey({ provider: "custom", baseUrl: "https://a.example" }, { provider: "custom", baseUrl: "https://b.example" })).toBe(false);
+  });
   test("falls back to the server's Muse configuration", () => {
     const c = resolveModelConfig(null, { MODEL_API_KEY: "k", MODEL_BASE_URL: "https://m.example/v1" });
     expect(c).toMatchObject({ provider: "muse", apiKey: "k", baseURL: "https://m.example/v1", model: "muse-spark-1.3-contributor" });
@@ -98,6 +112,13 @@ describe("modelDrafter", () => {
     setModelClient(async (_c, m) => ((seen = m.map((x) => x.content).join("\n")), { text: JSON.stringify({ path: "tests/aftershock/test_a.py", code: "def test_a():\n    assert 1\n" }), tokens: 1, model: "m" }));
     await modelDrafter().draft({ ...input, feedback: "It passed before the fix." });
     expect(seen).toContain("It passed before the fix.");
+  });
+  test("the first draft is routine work; a redraft goes to the stronger model", async () => {
+    const roles: unknown[] = [];
+    setModelClient(async (_c, _m, opts) => (roles.push(opts?.role), { text: JSON.stringify({ path: "tests/aftershock/test_a.py", code: "def test_a():\n    assert 1\n" }), tokens: 1, model: "m" }));
+    await modelDrafter().draft(input);
+    await modelDrafter().draft({ ...input, feedback: "It passed before the fix." });
+    expect(roles).toEqual(["routine", "hard"]);
   });
   test("invalid output is an InvalidModelOutput", async () => {
     setModelClient(async () => ({ text: "I can't help with that", tokens: 1, model: "m" }));

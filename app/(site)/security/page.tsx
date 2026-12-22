@@ -34,7 +34,7 @@ const PROCESSORS: [string, string][] = [
   ["Vercel", "Hosting, the run sandboxes, durable workflows"],
   ["Neon", "Postgres database"],
   ["GitHub", "Sign-in, repositories, checks and pull requests"],
-  ["The model provider you choose", "Drafting tests and triage; Vercel AI Gateway or any OpenAI-compatible endpoint"],
+  ["The model provider you choose", "Drafting tests and triage; Anthropic (Claude) by default, or Vercel AI Gateway or any OpenAI-compatible endpoint"],
 ];
 
 export default function Security() {

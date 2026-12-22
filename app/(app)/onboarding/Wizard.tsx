@@ -29,10 +29,11 @@ function StepHead({ level, title, sub }: { level: 1 | 2; title: string; sub: Rea
   );
 }
 
-export function Wizard({ repos, installUrl }: { repos: Repo[]; installUrl: string | null }) {
+/** `serverModel`: the provider this server already has a key for, if any. */
+export function Wizard({ repos, installUrl, serverModel }: { repos: Repo[]; installUrl: string | null; serverModel: "claude" | "muse" | null }) {
   const [step, setStep] = useState(0);
   const [runner, setRunner] = useState<"sandbox" | "actions">("sandbox");
-  const [provider, setProvider] = useState<"muse" | "gateway" | "custom">("muse");
+  const [provider, setProvider] = useState<"claude" | "muse" | "gateway" | "custom">(serverModel ?? "claude");
   const panel = (i: number) => (step === i ? "flex animate-[fl-in_240ms_var(--ease-fl)] flex-col gap-6 p-8 max-sm:p-5" : "hidden");
   return (
     <form action={finishOnboarding} className="grid items-start gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10">
@@ -151,11 +152,13 @@ export function Wizard({ repos, installUrl }: { repos: Repo[]; installUrl: strin
         </div>
 
         <div className={panel(2)}>
-          <StepHead level={2} title="Pick the model that drafts tests" sub="It only drafts. Time travel decides. Any OpenAI-compatible endpoint works." />
+          <StepHead level={2} title="Pick the model that drafts tests" sub="It only drafts. Time travel decides." />
           <div role="radiogroup" aria-label="Model provider" className="flex flex-col gap-2">
             {(
               [
-                ["muse", "Muse Spark (default)", "Uses the server’s configured key. Nothing to set up.", "ready"],
+                serverModel === "muse"
+                  ? ["muse", "Muse Spark (default)", "Uses the server’s configured key. Nothing to set up.", "ready"] as const
+                  : ["claude", "Claude (default)", `Haiku 5.5 for everyday work, Sonnet 5.6 for harder drafts. ${serverModel ? "Uses the server’s key. Nothing to set up." : "Bring an Anthropic API key."}`, serverModel ? "ready" : "key"] as const,
                 ["gateway", "Vercel AI Gateway", "Choose any supported model by name with one key.", "model id"],
                 ["custom", "Custom OpenAI-compatible endpoint", "Self-hosted or another provider. Bring the URL and key.", "URL + key"],
               ] as const
@@ -172,10 +175,10 @@ export function Wizard({ repos, installUrl }: { repos: Repo[]; installUrl: strin
               </button>
             ))}
           </div>
-          {provider !== "muse" && (
+          {(provider !== "muse" && !(provider === "claude" && serverModel)) && (
             <div className="grid gap-4 sm:grid-cols-2">
               {provider === "custom" && <TextField label="Base URL" name="baseUrl" type="url" placeholder="https://your-endpoint/v1" mono className="sm:col-span-2" />}
-              <TextField label="Model" name="model" placeholder={provider === "gateway" ? "provider/model-name" : "model-name"} mono />
+              {provider !== "claude" && <TextField label="Model" name="model" placeholder={provider === "gateway" ? "provider/model-name" : "model-name"} mono />}
               <TextField label="API key" name="apiKey" type="password" autoComplete="off" placeholder="Stored encrypted. Never shown again." />
             </div>
           )}

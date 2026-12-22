@@ -927,7 +927,7 @@ def stack():
     rx, rw = 1190, W - M - 1190
     right = [("db", "Postgres", "Neon on Vercel; embedded PGlite locally", "and when self-hosted", PROVEN),
              ("box", "Runner", "Vercel Sandbox microVM, or Docker;", "network cut before tests, no secrets", RECUR),
-             ("spark", "Model provider", "Muse, Vercel AI Gateway or any", "OpenAI-compatible endpoint", FLAKY)]
+             ("spark", "Model provider", "Claude, Vercel AI Gateway or any", "OpenAI-compatible endpoint", FLAKY)]
     rh = 142
     rgap = (ah - 3 * rh) / 2
     for k, (ic, a, b, c, col) in enumerate(right):
@@ -945,7 +945,7 @@ def stack():
           "app/(site) and app/(app) pages, app/api/webhooks, app/api/v1 and app/api/mcp, lib/workflows (time travel, "
           "PR check, Epicenter and nightly, on Vercel Workflow) and lib/domain (pure, unit-tested verdict logic). It "
           "uses Postgres (Neon on Vercel, embedded PGlite locally and self-hosted), a runner (a Vercel Sandbox microVM "
-          "or Docker, network cut before tests, no secrets) and a model provider (Muse, Vercel AI Gateway or any "
+          "or Docker, network cut before tests, no secrets) and a model provider (Claude, Vercel AI Gateway or any "
           "OpenAI-compatible endpoint). Keys are encrypted with AES-256-GCM."))
 
 

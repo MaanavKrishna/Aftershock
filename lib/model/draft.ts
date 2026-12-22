@@ -2,6 +2,7 @@ import type { Drafter, DraftInput } from "@/lib/timetravel/deps";
 import { complete } from "./provider";
 import { fence } from "./fence";
 import { DRAFT_SYSTEM } from "./prompts";
+import { DRAFT_SCHEMA } from "./schemas";
 import { parseModelJson, validateDraft } from "./validate";
 import { frameworkDef } from "@/lib/runner/frameworks";
 
@@ -24,7 +25,7 @@ export function modelDrafter(): Drafter {
       const res = await complete(input.workspaceId, [
         { role: "system", content: DRAFT_SYSTEM },
         { role: "user", content: draftPrompt(input) },
-      ]);
+      ], { role: input.previous || input.feedback ? "hard" : "routine", schema: DRAFT_SCHEMA, effort: "medium" }); // a failed draft goes to the stronger model
       const draft = validateDraft(parseModelJson(res.text), { framework: input.framework, testDir: input.testDir });
       return { ...draft, model: res.model, tokens: res.tokens };
     },

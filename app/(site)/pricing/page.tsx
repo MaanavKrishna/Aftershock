@@ -13,7 +13,7 @@ const FAQ: [string, string][] = [
   ["What counts against sandbox time?", "Active CPU time in the sandbox: installing dependencies and running tests. Waiting on the network or on the model does not count. Runs on your own GitHub Actions never count."],
   ["What happens at the sandbox limit?", "Repositories that already report from GitHub Actions switch to it automatically. Others show an inconclusive check that says why; nothing is skipped silently."],
   ["When does billing start?", "Not before v0.3. Team stays free during the beta and you will get 30 days’ notice before any charge."],
-  ["Can we bring our own model?", "Yes. Vercel AI Gateway or any OpenAI-compatible endpoint, including self-hosted models. A model’s output is always a draft until git history proves it."],
+  ["Can we bring our own model?", "Yes. Claude is the default; you can also use your own Anthropic key, Vercel AI Gateway or any OpenAI-compatible endpoint, including self-hosted models. A model’s output is always a draft until git history proves it."],
 ];
 
 export default function Pricing() {

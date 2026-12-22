@@ -92,6 +92,8 @@ describe("scoped writes", () => {
     await w.sc.upsertIntegration("model", { provider: "custom" });
     const [model] = await w.sc.integrations();
     expect(model).toMatchObject({ config: { provider: "custom" }, secretCiphertext: "secret-1" });
+    await w.sc.upsertIntegration("model", { provider: "claude" }, null);
+    expect((await w.sc.integrations()).find((i) => i.kind === "model")?.secretCiphertext).toBeNull();
     await w.sc.setMemberRole(w.user.id, "admin");
     expect((await w.sc.me(w.user.id))?.role).toBe("admin");
   });

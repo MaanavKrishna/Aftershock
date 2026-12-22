@@ -10,6 +10,7 @@ import { Verdict } from "@/components/ui/Verdict";
 import { External } from "@/components/ui/icons";
 import { timeAgo } from "@/lib/format";
 import { AlertForms, ModelForm } from "./forms";
+import { describeModel } from "@/lib/model/provider";
 import { flagEnabled } from "@/lib/flags";
 import { SOURCES, SOURCE_IDS } from "@/lib/integrations/sources";
 import type { IntakeKind } from "@/lib/db/schema";
@@ -86,24 +87,20 @@ export default async function Integrations({
   const by = Object.fromEntries(
     integrations.map((i) => [i.kind, i]),
   ) as Partial<Record<Kind, (typeof integrations)[number]>>;
+  const model = describeModel(by.model ? { config: by.model.config, hasKey: Boolean(by.model.secretCiphertext) } : null, process.env);
   const isConnected = (id: Kind): boolean => {
     if (id === "github") return Boolean(ws?.installationId) || repos.length > 0;
     if (id === "model")
-      return Boolean(by.model?.enabled) || Boolean(process.env.MODEL_API_KEY);
+      return Boolean(model);
     const i = by[id];
     return Boolean(i?.enabled && (i.secretCiphertext || i.config.secretHint));
   };
-  const modelName =
-    by.model?.config.model ??
-    process.env.MODEL_NAME ??
-    "muse-spark-1.3-contributor";
+  const modelName = model?.models.join(" · ") ?? "No model configured";
   const stateOf = (id: Kind): string => {
     if (id === "github") return isConnected(id) ? "Installed" : "Not installed";
     if (id === "model")
       return isConnected(id)
-        ? by.model?.config.provider === "gateway"
-          ? "AI Gateway"
-          : "Muse Spark"
+        ? { claude: "Claude", gateway: "AI Gateway", custom: "Custom", muse: "Muse" }[model!.provider]
         : "Not configured";
     return isConnected(id) ? "Connected" : "Not connected";
   };
@@ -236,7 +233,7 @@ export default async function Integrations({
               >
                 {kind === "model" ? (
                   <ModelForm
-                    provider={by.model?.config.provider ?? "muse"}
+                    provider={model?.provider ?? by.model?.config.provider ?? "claude"}
                     model={by.model?.config.model ?? ""}
                     baseUrl={by.model?.config.baseUrl ?? ""}
                   />

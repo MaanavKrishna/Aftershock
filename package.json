@@ -30,6 +30,7 @@
     "build:action": "esbuild cli/aftershock.ts --bundle --platform=node --format=esm --target=node20 --outfile=action/dist/aftershock.mjs --alias:@=. --banner:js='#!/usr/bin/env node' --log-level=warning"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
     "@electric-sql/pglite": "^0.5.16",
     "@neondatabase/serverless": "^1.2.1",
     "@octokit/app": "^16.1.4",

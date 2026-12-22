@@ -65,9 +65,12 @@ After changing `lib/db/schema.ts`, generate a migration with `npm run db:generat
 
 Under **Integrations → Model provider**:
 
-- **Muse** (default): uses `MODEL_API_KEY`, `MODEL_BASE_URL`, `MODEL_NAME` from the server.
+- **Claude** (default): uses `ANTHROPIC_API_KEY` from the server, or a key you save for the workspace. Haiku 5.5 does everyday work (first drafts, triage, questions, postmortems). Sonnet 5.6 takes over when a first draft fails and for suggested fixes. If Sonnet declines a request, Anthropic may answer it with another Claude model.
+- **Server model from before v0.3**: a server that sets `MODEL_API_KEY` (with `MODEL_BASE_URL`, `MODEL_NAME`) and no `ANTHROPIC_API_KEY` keeps working.
 - **Vercel AI Gateway**: a model id such as `provider/model` and a gateway key (or `AI_GATEWAY_API_KEY`).
 - **Custom**: any OpenAI-compatible `https://` endpoint. Private, loopback and internal addresses are refused.
+
+Changing the provider, or a custom address, removes the saved key, so it is never sent to a different service.
 
 Keys are encrypted at rest (AES-256-GCM) and never sent to a runner.
 

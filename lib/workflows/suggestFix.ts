@@ -50,6 +50,7 @@ async function propose(p: Extract<Plan, { ok: true }>): Promise<{ ok: true; path
   const { complete } = await import("@/lib/model/provider");
   const { fence } = await import("@/lib/model/fence");
   const { FIX_SYSTEM } = await import("@/lib/model/prompts");
+  const { FIX_SCHEMA } = await import("@/lib/model/schemas");
   const { parseModelJson } = await import("@/lib/model/validate");
   try {
     const { withModelRetry } = await import("@/lib/model/retry");
@@ -65,7 +66,7 @@ async function propose(p: Extract<Plan, { ok: true }>): Promise<{ ok: true; path
           `Return the corrected contents of ${p.prompt.file}.`,
         ].join("\n\n"),
       },
-    ]));
+    ], { role: "hard", schema: FIX_SCHEMA, effort: "medium", maxTokens: 48_000 }));
     const out = parseModelJson(res.text) as { path?: unknown; content?: unknown; explanation?: unknown };
     if (typeof out.path !== "string" || typeof out.content !== "string") return { ok: false, reason: "The model did not return a file." };
     if (!p.changedFiles.includes(out.path)) return { ok: false, reason: `The suggestion edited ${out.path}, which this pull request never changed.` };

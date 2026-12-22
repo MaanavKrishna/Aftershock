@@ -2,6 +2,27 @@
 
 All notable changes to Aftershock are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed: results that could be wrong
+- **False "Proven":** a test that failed before the fix only because it used a function or field the fix added is no longer admitted. The next draft is told why. Existing tests proven that way are marked **Needs re-proof**.
+- **Missed recurrences:** `'NoneType' object has no attribute …` and `x is not a function` could be read as "this branch predates the code" and end *Inconclusive*. They now fail the check when the behaviour really broke.
+- **Repositories whose default branch isn't `main`:** the default branch is now recorded and followed, so nightly checks and test pull requests work on them.
+- **Large pull requests:** every page of changed files is read, and renamed files match under their old name too. Past GitHub's own limit the check is *Inconclusive*, never green.
+- **Evidence** records the commits each attempt really ran on. Attempts from before this release say "commit not recorded".
+- A failed or impossible retry no longer un-proves an incident that already has a proven test.
+- GitHub rate limits and outages are reported as errors, never as "the commit or file is missing". Epicenter no longer mistakes a cut-off history for the first commit.
+- Deleting or renaming a memory test in a pull request can't turn an Actions check green.
+- An interrupted backfill picks up where it stopped. When a newly proven test re-checks open pull requests, merge-queue checks are left alone.
+
+### Security
+- The MCP endpoint accepts API tokens only, not a signed-in browser session, and refuses requests from other websites.
+- Requests with unknown API tokens are limited per address.
+- Changing the model provider, or a custom model address, removes the saved key, so it is never sent to a different service.
+
+### Changed
+- **Claude is the default model** when `ANTHROPIC_API_KEY` is set: Haiku 5.5 for everyday work, Sonnet 5.6 when a first draft fails and for suggested fixes. Replies that are refused or cut off count as no draft. AI Gateway, custom endpoints and servers with only `MODEL_API_KEY` keep working.
+
 ## [0.2.2] — 2026-11-17
 
 A new design system, Fault Line, and a rebuilt website and app on top of it. Plus faster lists, an audit log export and a stricter CI.

@@ -210,15 +210,17 @@ export async function finishOnboarding(form: FormData): Promise<void> {
   const { scope, allowed } = await authorize("manageRepositories");
   if (!allowed) redirect("/overview");
   const runner = form.get("runner") === "actions" ? "actions" : "sandbox";
-  const provider = ["muse", "gateway", "custom"].includes(String(form.get("provider"))) ? String(form.get("provider")) : "muse";
+  const { keepsKey, PROVIDERS } = await import("@/lib/model/provider");
+  const provider = PROVIDERS.find((p) => p === form.get("provider")) ?? "claude";
   const chosen = new Set(form.getAll("repo").map(String));
   for (const r of await scope.repos()) {
     if (chosen.has(r.id)) await scope.updateRepo(r.id, { runner });
   }
-  const config: Record<string, string> = { provider, model: String(form.get("model") || (provider === "muse" ? "muse-spark-1.3-contributor" : "")) };
+  const config: Record<string, string> = { provider, model: provider === "claude" ? "" : String(form.get("model") ?? "") };
   if (provider === "custom") config.baseUrl = String(form.get("baseUrl") ?? "");
   const key = String(form.get("apiKey") ?? "").trim();
-  await scope.upsertIntegration("model", config, key ? encrypt(key) : undefined);
+  const before = (await scope.integrations()).find((i) => i.kind === "model");
+  await scope.upsertIntegration("model", config, key ? encrypt(key) : keepsKey(before?.config, { provider, baseUrl: config.baseUrl }) ? undefined : null);
   redirect("/incidents/new?tab=issue");
 }
 

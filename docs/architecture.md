@@ -8,7 +8,7 @@ One Next.js 16 (App Router) application. Pure decision logic is separated from I
  Alerts ──────► │ /api/webhooks/<source>  ├─► lib/workflows ───┼──► Runner (Vercel Sandbox / Docker)
  (9 sources)    │ lib/integrations        ┘     │              │        one VM per run, no secrets
  CLI / CI ────► │ /api/v1/*                     ▼              │
- Browser ─────► │ app/(app) pages ──► lib/db ──► Postgres      │──► Model (Muse / AI Gateway / custom)
+ Browser ─────► │ app/(app) pages ──► lib/db ──► Postgres      │──► Model (Claude / AI Gateway / custom)
                 └──────────────────────────────────────────────┘
 ```
 
