@@ -21757,8 +21757,20 @@ var inside = (base, at) => at === base || at.startsWith(base + path5.sep);
 
 // lib/runner/junit.ts
 var unescape = (s) => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
-var opening = (xml, name) => xml.match(new RegExp(`<${name}\\b(?:"[^"]*"|[^">])*>`))?.[0];
-var inside2 = (xml, name) => xml.match(new RegExp(`<${name}\\b(?:"[^"]*"|[^">])*>([\\s\\S]*?)</${name}>`))?.[1];
+function find(xml, name) {
+  const rest = /(?:"[^"]*"|[^">])*>/y;
+  for (let at = xml.indexOf(`<${name}`), tries = 0; at >= 0 && tries < 5; at = xml.indexOf(`<${name}`, at + 1), tries++) {
+    rest.lastIndex = at + name.length + 1;
+    const tag = /[\w-]/.test(xml[rest.lastIndex] ?? "") ? null : rest.exec(xml);
+    if (tag) return { tag: `<${name}${tag[0]}`, end: rest.lastIndex };
+  }
+}
+var opening = (xml, name) => find(xml, name)?.tag;
+function inside2(xml, name) {
+  const start = find(xml, name)?.end;
+  const end = start === void 0 ? -1 : xml.indexOf(`</${name}>`, start);
+  return end < 0 ? void 0 : xml.slice(start, end);
+}
 function attr(tag, name) {
   const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`));
   return m ? unescape(m[1]) : void 0;
@@ -21777,7 +21789,7 @@ function testcases(xml) {
   for (const name of ["system-out", "system-err", "properties"]) {
     let kept = "";
     let from = 0;
-    for (const e of elements(plain, name, /(?:\s[^>]{0,2000}[^/>])?>/y)) {
+    for (const e of elements(plain, name, /(?:\s[^>]{0,200}[^/>])?>/y)) {
       kept += plain.slice(from, e.at);
       from = e.at + e.text.length;
     }
@@ -23344,7 +23356,7 @@ async function recipeFor(dir, repo, head, a, committed = false) {
 // package.json
 var package_default = {
   name: "aftershock",
-  version: "0.2.2",
+  version: "0.3.0",
   description: "Every incident becomes a regression test that git history proves, then guards every pull request.",
   license: "Apache-2.0",
   homepage: "https://aftershock-mk.vercel.app",

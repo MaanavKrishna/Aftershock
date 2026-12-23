@@ -67,6 +67,7 @@ describe("a report written by a test", () => {
   test("of openings that never close is read at once", () => {
     const started = Date.now();
     for (const open of ["<testcase>", '<testcase name="a">', "<system-out>", "<system-out ", '<testcase a="']) expect(parseCases(open.repeat(200_000))).toEqual([]);
+    for (const open of ["<failure>", "<failure ", '<error a="', "<error>"]) expect(parseCases(`<testcase name="a">${open.repeat(200_000)}</testcase>`)).toHaveLength(1);
     expect(Date.now() - started).toBeLessThan(3_000);
   });
   test("still gives every whole case, whatever tests printed", () => {

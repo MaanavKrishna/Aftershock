@@ -85,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: MaanavKrishna/Aftershock/action@v0.2.2
+      - uses: MaanavKrishna/Aftershock/action@v0.3.0
         with:
           token: ${{ secrets.AFTERSHOCK_TOKEN }}
           install: pip install -r requirements.txt pytest   # or: npm ci

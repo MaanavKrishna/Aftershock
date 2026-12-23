@@ -7,10 +7,22 @@ const unescape = (s: string) =>
     .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
-/** An opening tag, whose attribute values may contain `>`. */
-const opening = (xml: string, name: string) => xml.match(new RegExp(`<${name}\\b(?:"[^"]*"|[^">])*>`))?.[0];
+/** Where this tag first opens. Attribute values may contain `>`, but never `<`, so only the first few places can matter. */
+function find(xml: string, name: string): { tag: string; end: number } | undefined {
+  const rest = /(?:"[^"]*"|[^">])*>/y;
+  for (let at = xml.indexOf(`<${name}`), tries = 0; at >= 0 && tries < 5; at = xml.indexOf(`<${name}`, at + 1), tries++) {
+    rest.lastIndex = at + name.length + 1;
+    const tag = /[\w-]/.test(xml[rest.lastIndex] ?? "") ? null : rest.exec(xml);
+    if (tag) return { tag: `<${name}${tag[0]}`, end: rest.lastIndex };
+  }
+}
+const opening = (xml: string, name: string) => find(xml, name)?.tag;
 /** What a tag holds. */
-const inside = (xml: string, name: string) => xml.match(new RegExp(`<${name}\\b(?:"[^"]*"|[^">])*>([\\s\\S]*?)</${name}>`))?.[1];
+function inside(xml: string, name: string): string | undefined {
+  const start = find(xml, name)?.end;
+  const end = start === undefined ? -1 : xml.indexOf(`</${name}>`, start);
+  return end < 0 ? undefined : xml.slice(start, end);
+}
 
 function attr(tag: string, name: string): string | undefined {
   const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`));
@@ -37,7 +49,7 @@ function testcases(xml: string): string[] {
   for (const name of ["system-out", "system-err", "properties"]) {
     let kept = "";
     let from = 0;
-    for (const e of elements(plain, name, /(?:\s[^>]{0,2000}[^/>])?>/y)) {
+    for (const e of elements(plain, name, /(?:\s[^>]{0,200}[^/>])?>/y)) {
       kept += plain.slice(from, e.at);
       from = e.at + e.text.length;
     }
