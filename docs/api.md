@@ -57,10 +57,7 @@ Webhooks: `/api/webhooks/github` (each delivery id is handled once; repeats answ
 
 ## Command line
 
-```bash
-npm run build:cli
-node dist/aftershock.mjs <command>
-```
+It is [one file to download](start.md). `aftershock <command> --help` lists every option.
 
 | Command | |
 |---|---|
@@ -85,7 +82,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: MaanavKrishna/Aftershock/action@v0.3.0
+      - uses: MaanavKrishna/Aftershock/action@v0.4.0
         with:
           token: ${{ secrets.AFTERSHOCK_TOKEN }}
           install: pip install -r requirements.txt pytest   # or: npm ci

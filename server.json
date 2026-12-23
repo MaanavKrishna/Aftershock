@@ -3,7 +3,7 @@
   "name": "io.github.MaanavKrishna/aftershock",
   "title": "Aftershock",
   "description": "Your team's past production incidents, and the proven tests that keep them from coming back.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "websiteUrl": "https://aftershock-mk.vercel.app/agents",
   "repository": { "url": "https://github.com/MaanavKrishna/Aftershock", "source": "github" },
   "remotes": [

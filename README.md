@@ -287,7 +287,7 @@ The same guides, with search, are at [aftershock-mk.vercel.app/docs](https://aft
 
 <h2><img src=".github/readme/h-status.svg" width="100%" alt="Status"></h2>
 
-v0.3 is in beta. See the [changelog](CHANGELOG.md). What Aftershock doesn't do:
+v0.4 is in beta. See the [changelog](CHANGELOG.md). What Aftershock doesn't do:
 
 - **It can't tell you that code is safe.** The Drill only covers bugs you have
   already found once. It gives counts, not a score.

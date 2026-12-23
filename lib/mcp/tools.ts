@@ -141,7 +141,7 @@ export const TOOLS: Tool<ToolCtx>[] = [
     },
   }),
 
-  // Replaced by the tools above. Still answered in v0.3 for agents that were set up before.
+  // Replaced by the tools above. Still answered for agents that were set up before.
   tool({
     name: "list_lessons",
     title: "Lessons from production",

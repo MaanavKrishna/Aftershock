@@ -2,7 +2,9 @@
 
 All notable changes to Aftershock are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.0] — 2026-12-24
+
+Try it with one download, look at 17 real drills first, and get answers an agent can rely on.
 
 ### For coding agents
 - **`check_change` tells the whole story.** It says how many past fixes a change touches, not only the first 12, and gives the rest page by page. In a shallow clone it says that older fixes can't be seen, instead of "nothing to do".
@@ -18,6 +20,14 @@ All notable changes to Aftershock are recorded here. Versions follow [Semantic V
 - **[17 real drills to look at](https://aftershock-mk.vercel.app/bench)** before you run your own: every old bug we brought back in each project, what noticed, and what became of the ones nothing did.
 - **The docs start with your first drill:** what you need, how long it takes, how to read the result and what to do when it stops. Commands have a copy button.
 - Claims that were too short to be right now say the whole thing: what `--upload` sends, what needs a key, and how the fixes in our results were picked.
+
+### The app
+- **Setup reaches every step.** Continue on the fourth step used to finish setup, so nobody saw "First drill". It now comes second.
+- **Drills are part of the app:** open gaps are counted in the sidebar and on the Overview, and wait there as decisions. A team that has only run drills finds its way around. Ask sends questions about old bugs to Drills.
+- **"Recurrences blocked" counts only pull requests that were really stopped:** in blocking mode, and not overridden. Older checks didn't record that, so **the count starts again at zero**, and Insights says how many older results it leaves out. Warnings are called warnings in the activity feed.
+- What happens when sandbox hours run out is described the same way everywhere, as it really works.
+- Files are listed as fault lines only with two or more incidents behind them.
+- Small screens and keyboards: nothing is cut off at 320 pixels, statuses stay readable on phones, and focus moves on, with an announcement, after a gap is dismissed.
 
 ### Command line
 - `aftershock --help`, `aftershock <command> --help` and `aftershock --version`.

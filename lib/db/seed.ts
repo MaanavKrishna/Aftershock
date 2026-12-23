@@ -105,7 +105,12 @@ const INPUTS = [
 ];
 
 /** Creates the demo workspace once. Safe to call on every request. */
-export async function seedDemo(): Promise<{ workspaceId: string; userId: string }> {
+type Demo = { workspaceId: string; userId: string };
+let seeding: Promise<Demo> | undefined;
+/** One at a time: two people who open an empty demo together share the one workspace. */
+export const seedDemo = (): Promise<Demo> => (seeding ??= seedOnce().finally(() => (seeding = undefined)));
+
+async function seedOnce(): Promise<Demo> {
   const db = await getDb();
   const [existing] = await db.select().from(s.workspaces).where(eq(s.workspaces.login, DEMO_LOGIN));
   if (existing) {

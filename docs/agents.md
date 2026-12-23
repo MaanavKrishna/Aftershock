@@ -74,7 +74,7 @@ Create a **read only** API token in **Settings → API tokens**. The server is a
 | `start_run` | Run a pull request's check again (only offered to tokens with write access) |
 | `get_run` | How a check is going, and each test's result |
 
-The older names `list_lessons`, `list_incidents`, `ask` and `run_check` still answer in v0.3, but are no longer listed.
+The older names `list_lessons`, `list_incidents`, `ask` and `run_check` still answer, but are no longer listed.
 
 ### Claude Code
 

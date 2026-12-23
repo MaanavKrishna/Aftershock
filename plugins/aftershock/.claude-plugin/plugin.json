@@ -1,6 +1,6 @@
 {
   "name": "aftershock",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Find the bugs you already fixed that could come back without any test noticing, and get a proven test for each. No account and no API key: your agent writes the test, and Aftershock proves it in Docker.",
   "author": { "name": "Maanav Krishna" },
   "homepage": "https://aftershock-mk.vercel.app",

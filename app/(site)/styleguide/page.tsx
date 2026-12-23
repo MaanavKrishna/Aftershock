@@ -93,7 +93,7 @@ export default function Styleguide() {
           <Pill tone="neutral">12 tests</Pill>
           <Pill tone="signal">Labs</Pill>
           <Pill tone="dashed">Draft</Pill>
-          <Badge>v0.3.0</Badge>
+          <Badge>v0.4.0</Badge>
           <Badge tone="outline">Team</Badge>
         </div>
       </Group>
