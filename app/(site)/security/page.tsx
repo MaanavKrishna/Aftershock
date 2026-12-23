@@ -48,7 +48,7 @@ export default function Security() {
     <>
       <PageHero eyebrow="Security" title={<><span className="sm:block">We run your code.</span> So we assume it’s hostile.</>} lede={<p className="m-0">Running your tests means executing your code, and sometimes a test a model wrote. So every run is isolated, and has no network while tests run. The threat model of the hosted app is <a className="text-signal" href="https://github.com/MaanavKrishna/Aftershock/blob/main/docs/threat-model.md" rel="noopener">public</a>.</p>} />
       <Band labelledBy="local-h">
-        <SectionHead id="local-h" title="On your own machine" lede="Drill, Close, the plugin and the local server never talk to our servers. What leaves your machine depends on which one you use." />
+        <SectionHead id="local-h" title="On your own machine" lede={<>Drill, Close, the plugin and the local server talk to our servers only if you add <C>--upload</C>, which sends titles, file names and counts, never code. What else leaves your machine depends on which one you use.</>} />
         <dl className="m-0 flex flex-col">
           {LOCAL.map(([name, leaves, how]) => (
             <div key={name} className="grid gap-x-10 gap-y-2 border-t border-border-soft py-6 md:grid-cols-[15rem_1fr_1.3fr]">

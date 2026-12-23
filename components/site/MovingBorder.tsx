@@ -2,7 +2,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
 /**
- * A 1px conic highlight that turns around its child every 4s. Reserved for the single primary call to action.
+ * A 1px conic highlight that turns around its child once. Reserved for the single primary call to action.
  * It only turns while on screen; under reduced motion it stays still (CSS).
  */
 export function MovingBorder({ children }: { children: ReactNode }) {

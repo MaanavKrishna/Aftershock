@@ -31,10 +31,16 @@ Your agent writes the test, so no separate model key is needed.
 
 ### Other agents
 
-Any client that can start a local MCP server can use it. From a clone of this repository, run `npm run build:cli`, then point the client at:
+Any client that can start a local MCP server can use it. Download the command line, which is one file:
+
+```bash
+curl -fsSL https://aftershock-mk.vercel.app/aftershock.mjs -o ~/aftershock.mjs
+```
+
+Then point the client at it, with the full path:
 
 ```json
-{ "mcpServers": { "aftershock": { "command": "node", "args": ["<path to the clone>/dist/aftershock.mjs", "mcp", "--repo", "."] } } }
+{ "mcpServers": { "aftershock": { "command": "node", "args": ["/home/you/aftershock.mjs", "mcp", "--repo", "."] } } }
 ```
 
 The server may be started in any folder of the repository. In a monorepo it works on the package it was started in, or on the one you name with `--dir packages/<name>`.

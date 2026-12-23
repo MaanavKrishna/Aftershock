@@ -17,6 +17,7 @@
   },
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
+    "prebuild": "npm run build:cli && node scripts/download.mjs",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",

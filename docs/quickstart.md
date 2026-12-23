@@ -1,4 +1,4 @@
-# Quickstart
+# Guard new incidents
 
 From installing the app to your first proven test in about ten minutes. You need a GitHub repository whose tests run with pytest, vitest or jest (Go, JUnit, RSpec and Playwright are in Labs), and one incident that already has a fix.
 

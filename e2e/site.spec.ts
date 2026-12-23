@@ -1,8 +1,12 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-const PAGES = ["/", "/product", "/agents", "/bench", "/evidence", "/connect", "/connect/incidentio", "/pricing", "/security", "/compare", "/changelog", "/docs", "/docs/drill", "/docs/api", "/privacy", "/terms", "/signin", "/styleguide"];
+const PAGES = ["/", "/product", "/agents", "/bench", "/bench/marshmallow", "/evidence", "/connect", "/connect/incidentio", "/pricing", "/security", "/compare", "/changelog", "/docs", "/docs/drill", "/docs/quickstart", "/docs/api", "/privacy", "/terms", "/signin", "/styleguide"];
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} theme`, () => {
@@ -34,7 +38,7 @@ test("the home page tells one real bug, with a command that works today", async 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("If an old bug came back, would your tests notice?");
   await expect(page.getByRole("figure", { name: /An old bug in marshmallow comes back/ })).toContainText(`${marshmallow.tests.toLocaleString("en-US")} tests run. None of them notice.`);
   expect(await page.content()).not.toContain("npx aftershock"); // the name isn't ours on npm yet
-  await expect(page.getByLabel("Commands to run the Drill from a clone").first()).toContainText("node dist/aftershock.mjs drill");
+  await expect(page.getByLabel("Commands to run a drill").first()).toContainText("node ~/aftershock.mjs drill");
 });
 
 test("the results page counts from the raw files and shows what failed", async ({ page }) => {
@@ -99,4 +103,34 @@ test("sitemap, robots, changelog feed and social image respond", async ({ reques
   expect(await (await request.get("/robots.txt")).text()).toContain("Sitemap:");
   expect(await (await request.get("/changelog.xml")).text()).toContain("<rss");
   expect((await request.get("/opengraph-image")).headers()["content-type"]).toContain("image/png");
+});
+
+test("a project's page shows every fix of its drill, and what became of the ones nothing noticed", async ({ page }) => {
+  const project = (JSON.parse(readFileSync("bench/results.json", "utf8")) as { name: string; results: { fix: string; outcome: string }[] }[]).find((r) => r.name === "rich")!;
+  await page.goto("/bench");
+  await page.getByRole("link", { name: "rich", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "rich" })).toBeVisible();
+  for (const r of project.results) await expect(page.locator(`#${r.outcome === "lead" ? "gap" : "fix"}-${r.fix}`)).toBeVisible();
+  await expect(page.getByText(/^Got a proven test/)).toHaveCount(5);
+  expect((await page.request.get("/bench/zod")).status()).toBe(404); // it never ran
+});
+
+test("the command line can be downloaded, with a checksum that fits, and says the version on the page", async ({ page }) => {
+  test.skip(process.env.E2E_PROD !== "1", "The file is made by the production build");
+  const file = await (await page.request.get("/aftershock.mjs")).body();
+  const sum = await (await page.request.get("/aftershock.mjs.sha256")).text();
+  expect(sum.split(" ")[0]).toBe(createHash("sha256").update(file).digest("hex"));
+  const at = path.join(mkdtempSync(path.join(tmpdir(), "aftershock-download-")), "aftershock.mjs");
+  writeFileSync(at, file);
+  const version = execFileSync("node", [at, "--version"], { encoding: "utf8" }).trim();
+  await page.goto("/");
+  await expect(page.getByText(`One file, version ${version}`).first()).toBeVisible();
+});
+
+test("commands in the docs can be copied", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/docs");
+  await page.locator(".prose [data-copy]").first().click();
+  await expect(page.getByRole("status").filter({ hasText: "Copied" })).toBeAttached();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^curl -fsSL https:\/\/aftershock-mk\.vercel\.app\/aftershock\.mjs/);
 });

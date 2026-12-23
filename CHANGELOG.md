@@ -13,6 +13,12 @@ All notable changes to Aftershock are recorded here. Versions follow [Semantic V
 - The local server can be started in any folder of the repository.
 - Clients that show their model only the structured half of an answer now get the note that the text is information, not instructions. Lists are shorter.
 
+### Website and docs
+- **Trying it takes one download.** The command line is one file at `/aftershock.mjs`, built with every deployment, with a checksum. No clone and no install of the whole app.
+- **[17 real drills to look at](https://aftershock-mk.vercel.app/bench)** before you run your own: every old bug we brought back in each project, what noticed, and what became of the ones nothing did.
+- **The docs start with your first drill:** what you need, how long it takes, how to read the result and what to do when it stops. Commands have a copy button.
+- Claims that were too short to be right now say the whole thing: what `--upload` sends, what needs a key, and how the fixes in our results were picked.
+
 ### Command line
 - `aftershock --help`, `aftershock <command> --help` and `aftershock --version`.
 

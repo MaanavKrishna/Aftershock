@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import Link from "next/link";
 import { ButtonLink } from "@/components/ui/Button";
 import { CASE } from "./bench";
 import { BugTrace } from "./BugTrace";
@@ -35,19 +36,19 @@ export function Hero() {
             </p>
             <div className="flex flex-col gap-3 sm:flex-row">
               <MovingBorder>
-                <ButtonLink href="/docs/drill" size="lg" className="w-full">Run it on your code</ButtonLink>
+                <ButtonLink href="/docs" size="lg" className="w-full">Run it on your code</ButtonLink>
               </MovingBorder>
               <ButtonLink href="/bench" size="lg" variant="secondary">See what it found</ButtonLink>
             </div>
-            <p className="m-0 text-callout text-fg-3">No account and no key. It needs Docker, and your code stays on your machine.</p>
+            <p className="m-0 text-callout text-fg-3">The Drill needs Docker, and no account or key. Your code stays on your machine. For projects tested with pytest, Vitest or Jest.</p>
           </div>
-          <TryIt className="order-last lg:order-none" />
+          <TryIt />
           <div className="min-w-0 border-t border-border-soft pt-8 lg:col-span-2">
             <BugTrace
               tests={CASE.tests}
               fix={CASE.fix}
               repo={CASE.repo}
-              caption={<>A real case: <C>{CASE.symptom.match(/`([^`]+)`/)?.[1]}</C> crashed in {CASE.repo} until April 2025. The tests are counted, the wave is only a drawing.</>}
+              caption={<>A real case, from <Link href={`/bench/${CASE.repo}`} className="text-fg-2 underline decoration-border-strong underline-offset-4 hover:text-fg">{CASE.repo}’s drill</Link>: <C>{CASE.symptom.match(/`([^`]+)`/)?.[1]}</C> crashed until April 2025. The tests are counted, the wave is only a drawing.</>}
             />
           </div>
         </div>

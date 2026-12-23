@@ -1,3 +1,4 @@
+import { GET_CLI } from "@/lib/cliDownload";
 import type { Metadata } from "next";
 import { ButtonLink } from "@/components/ui/Button";
 import { CodeBlock } from "@/components/ui/CodeBlock";
@@ -11,7 +12,7 @@ claude plugin install aftershock@aftershock`;
 
 const LOCAL = `{ "mcpServers": { "aftershock": {
   "command": "node",
-  "args": ["<path to the clone>/dist/aftershock.mjs",
+  "args": ["/home/you/aftershock.mjs",
            "mcp", "--repo", "."] } } }`;
 
 const TOOLS: [name: string, local: string, hosted: string][] = [
@@ -20,6 +21,7 @@ const TOOLS: [name: string, local: string, hosted: string][] = [
   ["get_incident", "What one fix changed and why, and what a missing test for it needs", "What happened, the fix, its test and where the bug began"],
   ["start_run", "Run a drill, or prove a test you wrote", "Run a pull request’s check again, with a write token"],
   ["get_run", "Progress or the result", "How a check is going, test by test"],
+  ["stop_run", "Ends a run and removes its containers", "Not needed: a check ends by itself"],
 ];
 
 const HOSTED: [string, string, string][] = [
@@ -84,20 +86,19 @@ export default function Agents() {
       <Band tone="s1" labelledBy="other-h">
         <div className="grid items-start gap-12 lg:grid-cols-2 lg:gap-16">
           <div className="min-w-0">
-            <SectionHead id="other-h" title="In any other agent" lede="Any client that can start a local MCP server can use it. The package isn’t on npm yet, so build it once from a clone:" tight />
-            <CodeBlock file="terminal" code={`git clone https://github.com/MaanavKrishna/Aftershock.git
-cd Aftershock && npm install && npm run build:cli`} />
+            <SectionHead id="other-h" title="In any other agent" lede="Any client that can start a local MCP server can use it. The command line is one file, so download it once:" tight />
+            <CodeBlock file="terminal" code={GET_CLI} />
           </div>
           <div className="flex min-w-0 flex-col gap-3">
-            <p className="m-0 text-body text-fg-2">Then point your client at it:</p>
+            <p className="m-0 text-body text-fg-2">Then point your client at it, with the full path:</p>
             <CodeBlock file="MCP settings" code={LOCAL} />
-            <p className="m-0 text-callout text-fg-3">In a monorepo, add <C>--dir packages/&lt;name&gt;</C>.</p>
+            <p className="m-0 text-callout text-fg-3">It may be started in any folder of the repository. In a monorepo it works on the package it starts in, or the one you name with <C>--dir</C>.</p>
           </div>
         </div>
       </Band>
 
       <Band labelledBy="tools-h">
-        <SectionHead id="tools-h" title="Two servers, the same five tools" lede="The local one knows the bugs in your git history. The hosted one knows your team’s production incidents. Use either, or both." />
+        <SectionHead id="tools-h" title="Two servers that work the same way" lede="The local one knows the bugs in your git history. The hosted one knows your team’s production incidents. Use either, or both." />
         <div className="relative overflow-x-auto rounded-card border border-border bg-s1" tabIndex={0} role="region" aria-label="Tools of the local and the hosted server">
           <table className="w-full min-w-[720px] border-collapse text-left text-ui">
             <thead>

@@ -6,8 +6,9 @@ export type DocPage = { slug: string; file: string; title: string; group: "Start
 
 /** The docs site is rendered from the repository's own docs/*.md, so there is one source of truth. */
 export const DOCS: DocPage[] = [
-  { slug: "", file: "quickstart.md", title: "Quickstart", group: "Start" },
-  { slug: "drill", file: "drill.md", title: "The Drill", group: "Start" },
+  { slug: "", file: "start.md", title: "Your first drill", group: "Start" },
+  { slug: "drill", file: "drill.md", title: "The Drill and Close", group: "Start" },
+  { slug: "quickstart", file: "quickstart.md", title: "Guard new incidents", group: "Start" },
   { slug: "concepts", file: "concepts.md", title: "Core concepts", group: "Start" },
   { slug: "setup", file: "setup.md", title: "Setup on Vercel", group: "Guides" },
   { slug: "self-hosting", file: "self-hosting.md", title: "Self-hosting with Docker", group: "Guides" },
@@ -54,7 +55,9 @@ export async function renderDoc(page: DocPage): Promise<Rendered> {
       },
       code({ text, lang }) {
         const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        return `<pre tabindex="0"><code${lang ? ` class="language-${lang.replace(/[^\w-]/g, "")}"` : ""}>${esc}</code></pre>`;
+        const pre = `<pre tabindex="0"><code${lang ? ` class="language-${lang.replace(/[^\w-]/g, "")}"` : ""}>${esc}</code></pre>`;
+        // What a command prints has no language, and nobody pastes it anywhere.
+        return lang ? `<div class="code"><button type="button" data-copy hidden>Copy</button>${pre}</div>` : pre;
       },
       table(token) {
         const head = token.header.map((c) => `<th scope="col">${this.parser.parseInline(c.tokens)}</th>`).join("");
