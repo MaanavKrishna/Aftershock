@@ -50,8 +50,13 @@ export function validateDraft(out: unknown, cfg: { framework: Framework; testDir
   if (norm.startsWith("/") || norm.split("/").includes("..") || o.path.split("/").includes("..")) throw new InvalidModelOutput("The draft path must stay inside the repository");
   const pathProblem = def.checkDraftPath(norm, cfg.testDir);
   if (pathProblem) throw new InvalidModelOutput(pathProblem);
-  if (o.code.length > 30_000) throw new InvalidModelOutput("The draft is larger than 30 KB");
-  if (!def.definesTest(o.code)) throw new InvalidModelOutput("The draft defines no test");
+  checkTestCode(o.code, cfg.framework);
   if (!balanced(o.code)) throw new InvalidModelOutput("The draft has unbalanced brackets");
   return { path: norm, code: o.code };
+}
+
+/** What can be told about a test without running it. */
+export function checkTestCode(code: string, framework: Framework): void {
+  if (code.length > 30_000) throw new InvalidModelOutput("The draft is larger than 30 KB");
+  if (!frameworkDef(framework).definesTest(code)) throw new InvalidModelOutput("The draft defines no test");
 }

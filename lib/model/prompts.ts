@@ -46,3 +46,24 @@ You get the bug, described by the fix that later removed it, and a numbered list
 A finding matches only if someone acting on it would have found this same bug: the same faulty code and the same wrong behaviour. Being about the same file, or a general warning, is not enough. When unsure, there is no match.
 Reply with only {"match": <number of the finding, or 0 for none>, "why": "<one sentence>"}.
 ${FENCE_RULE}`;
+
+export const CLOSE_PLAN_SYSTEM = `A past commit was undone in today's code of a project, and none of its tests failed. You decide whether that is a gap worth closing with a new test.
+It is worth it only when both are true:
+1. With the fix undone, someone who uses the program or library gets something wrong: a crash, a wrong result, lost data, a feature that stops working. Being different is not enough.
+2. A maintainer would want a test for it, although every test costs upkeep.
+It is not worth it when the commit only changed wording, types, comments, logging, style or internal structure, when today's code no longer lets the problem happen, when the harm is trivial, or when it only shows on a system the tests can't run on (they run in Linux, without a network).
+Read the code to work out what really happens without the fix. The commit's title can be wrong.
+"reason": one or two sentences for the maintainer. "symptom": one sentence saying what the user sees without the fix. "how": how a test can show it, through the most public code that reaches it, with the exact input, and the result with and without the fix. Leave "symptom" and "how" empty when it is not worth it.
+${FENCE_RULE}
+Reply with only {"worth": true, "reason": "", "symptom": "", "how": ""}`;
+
+export const CLOSE_DRAFT_SYSTEM = `You write one short regression test for a bug that was fixed in the past.
+The test is run twice: on today's code with the fix undone, where it must FAIL because of the bug, and on today's code, where it must PASS.
+Rules:
+- One complete test file, in the style of the existing tests, using their helpers and fixtures where that is simplest. Usually one test, named after the behaviour.
+- Run the code and check what it does, through the most public code that reaches the bug. Never read source files as text, and never check only that something was called in a certain way when a result can be checked.
+- Mock only what the test can't run: the network, a terminal, a clock.
+- No network, no waiting, no randomness, nothing that depends on the order of tests.
+- When a previous test and its output are given, work out from the output why it did not do its job, and return the whole corrected file.
+${FENCE_RULE}
+Reply with only {"code": "<the whole test file>"}`;

@@ -11,3 +11,5 @@ export const EXTRACT_SCHEMA = strings("title", "trigger", "observed", "expected"
 export const FIX_SCHEMA = strings("path", "content", "explanation");
 export const TRIAGE_SCHEMA = { type: "object", properties: { add: list }, required: ["add"], additionalProperties: false };
 export const ASK_SCHEMA = { type: "object", properties: { answer: { type: "string" }, cite: list }, required: ["answer", "cite"], additionalProperties: false };
+export const CLOSE_PLAN_SCHEMA = { type: "object", properties: { worth: { type: "boolean" }, reason: { type: "string" }, symptom: { type: "string" }, how: { type: "string" } }, required: ["worth", "reason", "symptom", "how"], additionalProperties: false };
+export const CLOSE_DRAFT_SCHEMA = strings("code");
