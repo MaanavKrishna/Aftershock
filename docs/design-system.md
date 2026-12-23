@@ -68,6 +68,8 @@ From [`lib/motion.ts`](../lib/motion.ts), using `motion` under `MotionRoot` (red
 
 Timed transitions use `ease-fl` (cubic-bezier(.22, 1, .36, 1)): 120ms hover, 200ms UI changes, 320ms entrances, exits about 70% of that. Animate transform and opacity only. Under reduced motion, springs become short fades and effects show their final frame.
 
+**In the app**, one picture is drawn as it appears: on the Drills page each tremor rises once (`tremor-rise`, 620ms) to the check that stopped it. It never repeats, and under reduced motion it is simply there.
+
 **Marketing effects (allowed):** the hero drawing (one bug's trace, drawn once under a spotlight, past a dot for each test and stopped by the new one), a moving border on the single primary call to action, a dot grid that fades to the edges, one text reveal in the hero.
 **Banned everywhere:** meteors, vortex, sparkles, aurora, 3D cards, globes, WebGL, cursor followers, parallax heroes, looping motion in the app.
 

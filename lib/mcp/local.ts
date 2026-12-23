@@ -3,13 +3,13 @@ import path from "node:path";
 import { z } from "zod";
 import { readBrief } from "@/lib/close/brief";
 import { alreadyCaught, checkTest, readBaseline, readNoise, type Baseline } from "@/lib/close/close";
-import { linesBeforeFix } from "@/lib/drill/introduced";
 import { headline } from "@/lib/drill/render";
 import type { RepoReader } from "@/lib/drill/repo";
 import { buildsFirst, drill, type OpenWorkspace } from "@/lib/drill/run";
 import type { DrillReport, DrillResult } from "@/lib/drill/types";
 import { undoFix } from "@/lib/drill/undo";
 import { findFixes, isSourcePath, otherFiles, titleOf, type Candidate } from "@/lib/history/find";
+import { fixesBehind } from "@/lib/history/touched";
 import type { Workspace } from "@/lib/runner/batch";
 import { frameworkDef } from "@/lib/runner/frameworks";
 import type { Recipe } from "@/lib/runner/recipe";
@@ -82,16 +82,9 @@ export async function touchedFixes(ctx: LocalCtx, files?: string[]) {
   const head = await headOf(ctx);
   const base = (await ctx.repo.base()) ?? head;
   const [fixes, drilled, today] = [new Map((await fixesOf(ctx)).map((c) => [c.sha, c])), await lastDrill(ctx), await ctx.repo.files(head)];
-  const old = [...linesBeforeFix(await ctx.repo.since(base))].filter(([f]) => !files || files.includes(f)).slice(0, 60);
-  const at = new Map<string, Set<string>>();
-  for (const [file, lines] of old) {
-    for (const { sha, line: n } of await ctx.repo.blameLines(base, file, lines.slice(0, 2_000))) {
-      const landed = fixes.has(sha) ? sha : await ctx.repo.landed(sha, head);
-      if (landed && fixes.has(landed)) at.set(landed, (at.get(landed) ?? new Set()).add(`${file}:${n}`));
-    }
-  }
+  const { at, looked } = await fixesBehind(ctx.repo, fixes, { base, head, diff: await ctx.repo.since(base), only: files && ((f) => files.includes(f)) });
   const touched = [...at].map(([sha, where]) => ({ ...seen(fixes.get(sha)!, drilled, today), in: [...where].slice(0, 6) })).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12);
-  return { touched, looked: old.length > 0 };
+  return { touched, looked };
 }
 
 const tool = <I extends z.ZodType>(t: Omit<Tool<LocalCtx>, "run" | "input"> & { input: I; run: (a: z.infer<I>, ctx: LocalCtx) => Promise<ToolResult> }) => t as unknown as Tool<LocalCtx>;

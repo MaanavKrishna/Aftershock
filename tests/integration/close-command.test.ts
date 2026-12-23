@@ -55,7 +55,7 @@ function model(declines: string[] = []) {
 }
 async function run(h: { dir: string; report: string }, o: { limit?: number; repo?: string } = {}) {
   const lines: string[] = [];
-  const code = await runClose({ command: "close", repo: o.repo ?? h.dir, from: h.report, limit: o.limit ?? 10, runs: 1, yes: true }, (s) => lines.push(s));
+  const code = await runClose({ command: "close", repo: o.repo ?? h.dir, from: h.report, limit: o.limit ?? 10, runs: 1, yes: true, upload: false }, (s) => lines.push(s));
   return { code, text: lines.join("\n") };
 }
 const tests = (dir: string) => fs.readdirSync(path.join(dir, "tests")).filter((x) => /^test_.*\.py$/.test(x)).sort();

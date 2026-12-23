@@ -1,6 +1,7 @@
 import { activityQueries } from "./activity";
 import { auditQueries } from "./audit";
 import { checkQueries } from "./checks";
+import { drillQueries } from "./drills";
 import { incidentQueries } from "./incidents";
 import { integrationQueries } from "./integrations";
 import { memoryQueries } from "./memory";
@@ -12,6 +13,7 @@ export type { Page } from "./paging";
 export type { ActivityRow } from "./activity";
 export type { AuditListRow } from "./audit";
 export type { CheckListRow } from "./checks";
+export type { DrillDetail, DrillListRow } from "./drills";
 export type { IncidentFilter, IncidentListRow } from "./incidents";
 export type { MemoryListRow } from "./memory";
 export type { OverviewDecision, OverviewSummary } from "./overview";
@@ -34,6 +36,7 @@ export function scoped(workspaceId: string) {
     ...memoryQueries(workspaceId),
     ...activityQueries(workspaceId),
     ...checkQueries(workspaceId),
+    ...drillQueries(workspaceId),
     ...integrationQueries(workspaceId),
     ...usageQueries(workspaceId),
     ...overviewQueries(workspaceId),

@@ -223,11 +223,11 @@ var FLAGS = {
   prove: ["--today", "--dir", "--fix", "--test", "--repo", "--framework", "--install", "--runs"],
   check: ["--head", "--repo", "--tests", "--framework", "--install", "--runs", "--in-place", "--pr", "--report"],
   verify: [],
-  drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--minutes", "--trace", "--reviewer", "--reviews", "--yes", "--json"],
+  drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--minutes", "--trace", "--reviewer", "--reviews", "--yes", "--json", "--upload", "--from"],
   mcp: ["--repo", "--dir", "--framework", "--install"],
-  close: ["--from", "--fix", "--repo", "--dir", "--framework", "--install", "--limit", "--runs", "--yes"]
+  close: ["--from", "--fix", "--repo", "--dir", "--framework", "--install", "--limit", "--runs", "--yes", "--upload"]
 };
-var BOOL = /* @__PURE__ */ new Set(["--today", "--in-place", "--report", "--trace", "--yes"]);
+var BOOL = /* @__PURE__ */ new Set(["--today", "--in-place", "--report", "--trace", "--yes", "--upload"]);
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use drill, close, prove, check, verify or mcp.`);
@@ -260,12 +260,14 @@ function parseArgs(argv) {
     if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`${k} must be a whole number from 1 to ${max}`);
     return n;
   };
+  const upload = flags["--upload"] === true;
   if (command === "drill") {
-    return { command, repo: str("--repo") ?? ".", head: str("--head") ?? "HEAD", dir, framework, install: str("--install"), limit: whole("--limit", 200) ?? 30, commits: whole("--commits", 2e4), parallel: whole("--parallel", 16), minutes: whole("--minutes", 1440), trace: flags["--trace"] === true, reviewer: str("--reviewer"), reviews: whole("--reviews", 50) ?? 10, yes: flags["--yes"] === true, json: str("--json") };
+    if (str("--from") && !upload) throw new Error("drill --from sends a saved report, so it needs --upload");
+    return { command, repo: str("--repo") ?? ".", head: str("--head") ?? "HEAD", dir, framework, install: str("--install"), limit: whole("--limit", 200) ?? 30, commits: whole("--commits", 2e4), parallel: whole("--parallel", 16), minutes: whole("--minutes", 1440), trace: flags["--trace"] === true, reviewer: str("--reviewer"), reviews: whole("--reviews", 50) ?? 10, yes: flags["--yes"] === true, json: str("--json"), upload, from: str("--from") };
   }
   if (command === "close") {
     if (!str("--from") === !str("--fix")) throw new Error("close needs --from <report.json> (from aftershock drill --json) or --fix <commit>");
-    return { command, repo: str("--repo") ?? ".", dir, framework, install: str("--install"), from: str("--from"), fix: str("--fix"), limit: whole("--limit", 200) ?? 10, runs, yes: flags["--yes"] === true };
+    return { command, repo: str("--repo") ?? ".", dir, framework, install: str("--install"), from: str("--from"), fix: str("--fix"), limit: whole("--limit", 200) ?? 10, runs, yes: flags["--yes"] === true, upload };
   }
   if (command === "mcp") return { command, repo: str("--repo") ?? ".", dir, framework, install: str("--install") };
   if (command === "verify") {
@@ -289,6 +291,9 @@ function exitCodeForCheck(verdicts) {
 function exitCodeForProve(status) {
   return status === "proven" ? 0 : 2;
 }
+
+// lib/drill/repo.ts
+import { execFile } from "node:child_process";
 
 // lib/runner/exec.ts
 import { spawn } from "node:child_process";
@@ -365,6 +370,93 @@ function removeTree(dir) {
 // lib/drill/repo.ts
 var PLAIN = ["core.quotePath=false", "color.ui=false", "log.showSignature=false", "diff.renames=true", "core.fsmonitor=false", "blame.ignoreRevsFile="].flatMap((c) => ["-c", c]);
 var PLAIN_DIFF = ["--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
+var RepoReader = class {
+  constructor(dir) {
+    this.dir = dir;
+  }
+  dir;
+  mains = {};
+  async git(...a) {
+    const r = await exec("git", ["-C", this.dir, ...PLAIN, ...a], { timeoutMs: 6e4, tail: 16e6, stdoutOnly: true });
+    return r.code === 0 ? r.out : null;
+  }
+  file = (sha, path6) => this.git("show", `${sha}:${path6}`);
+  /** The file exactly as stored. */
+  bytes = (sha, path6) => new Promise((resolve) => execFile("git", ["-C", this.dir, "cat-file", "blob", `${sha}:${path6}`], { encoding: "buffer", maxBuffer: 64 * 1024 * 1024, env: cleanEnv() }, (err, out2) => resolve(err ? null : out2)));
+  kind = async (sha, path6) => {
+    const mode = (await this.git("ls-tree", sha, "--", path6))?.split(" ")[0];
+    return mode ? { "100644": "file", "100755": "executable", "120000": "link" }[mode] ?? "other" : null;
+  };
+  diff = async (from, to) => await this.git("diff", ...PLAIN_DIFF, "--unified=3", from, to) ?? "";
+  files = async (sha) => new Set((await this.git("ls-tree", "-r", "--name-only", sha) ?? "").split("\n").filter(Boolean));
+  /** Files that hold any of these texts, word for word. */
+  holding = async (sha, texts) => texts.length ? (await this.git("grep", "-lzF", "--no-color", ...texts.flatMap((t) => ["-e", t]), sha, "--") ?? "").split("\0").filter(Boolean).map((f) => f.slice(sha.length + 1)) : [];
+  resolve = async (ref) => (await this.git("rev-parse", "--verify", "--quiet", `${ref}^{commit}`))?.trim() ?? null;
+  stats = async (from, to) => (await this.git("diff", "--no-ext-diff", "--numstat", "--no-renames", from, to) ?? "").split("\n").flatMap((l) => {
+    const m = l.match(/^(\d+)\t(\d+)\t(.+)$/);
+    return m ? [{ path: m[3], changed: Number(m[1]) + Number(m[2]) }] : [];
+  });
+  /** Every path that differs, binary files included. */
+  changed = async (from, to) => (await this.git("diff", "--no-ext-diff", "--name-only", "--no-renames", from, to) ?? "").split("\n").filter(Boolean);
+  /** What files of `from` were called in `to`, for those renamed in between: today's name → the old one. */
+  renames = async (from, to) => new Map((await this.git("diff", "--no-ext-diff", "-M", "--diff-filter=R", "--name-status", from, to) ?? "").split("\n").flatMap((l) => {
+    const [kind, old, now] = l.split("	");
+    return kind?.startsWith("R") && now ? [[now, old]] : [];
+  }));
+  /** Main-line commits from `sha` back, newest first. */
+  mainline = async (sha, limit) => (await this.git("log", "--first-parent", `-n${limit}`, "--format=%H%x1f%s", sha, "--") ?? "").split("\n").filter(Boolean).map((l) => ({ sha: l.split("")[0], subject: l.split("")[1] ?? "" }));
+  /** Changes that a later commit took back: full commit ids, and the titles named in "Revert" commits. */
+  reverted = async (sha) => {
+    const log = await this.git("log", "-i", "--grep=revert", "-n2000", "--format=%s%x1f%b%x1e", sha, "--") ?? "";
+    return new Set(log.split("").flatMap((c) => [...[...c.matchAll(/reverts? (?:commit )?([0-9a-f]{40})/gi)].map((m) => m[1]), ...[...c.matchAll(/^\s*(?:revert:?\s+)"?(.+?)"?(?:\s*\(#\d+\))?\x1f/gim)].map((m) => bareTitle(m[1]))]));
+  };
+  /** The commits that last wrote the given lines of a file, most lines first. */
+  blame = async (sha, path6, lines) => {
+    if (!lines.length) return [];
+    const out2 = await this.git("blame", "-w", "-M", "--porcelain", ...lines.flatMap((n) => ["-L", `${n},${n}`]), sha, "--", path6) ?? "";
+    const count2 = /* @__PURE__ */ new Map();
+    for (const m of out2.matchAll(/^([0-9a-f]{40}) \d+ \d+/gm)) count2.set(m[1], (count2.get(m[1]) ?? 0) + 1);
+    return [...count2].sort((a, b) => b[1] - a[1]).map(([s]) => s);
+  };
+  /** The commit that last wrote each of the given lines. */
+  blameLines = async (sha, path6, lines) => {
+    if (!lines.length) return [];
+    const out2 = await this.git("blame", "-w", "-M", "--porcelain", ...lines.flatMap((n) => ["-L", `${n},${n}`]), sha, "--", path6) ?? "";
+    return [...out2.matchAll(/^([0-9a-f]{40}) \d+ (\d+)/gm)].map((m) => ({ sha: m[1], line: Number(m[2]) }));
+  };
+  /** Where the work at hand started: this branch's own commits count as part of it, unless there are too many to be one piece of work. */
+  base = async (ref = "HEAD") => {
+    const head = await this.resolve(ref);
+    const main2 = await this.resolve("refs/remotes/origin/HEAD") ?? await this.resolve("refs/remotes/origin/main") ?? await this.resolve("refs/remotes/origin/master");
+    const from = main2 && head ? await this.mergeBase(main2, head) : null;
+    if (!from || from === head) return head;
+    return Number(await this.git("rev-list", "--count", `${from}..${head}`)) <= 50 ? from : head;
+  };
+  mergeBase = async (a, b) => (await this.git("merge-base", a, b) ?? "").trim() || null;
+  /** Everything changed since a commit, committed or not. */
+  since = async (sha) => await this.git("diff", ...PLAIN_DIFF, "--unified=3", sha, "--") ?? "";
+  diffOf = async (from, to, paths) => paths.length ? await this.git("diff", ...PLAIN_DIFF, "--unified=3", from, to, "--", ...paths) ?? "" : "";
+  /** Where git keeps something of ours, outside the files it tracks. */
+  gitPath = async (name) => (await this.git("rev-parse", "--git-path", name) ?? `.git/${name}`).trim();
+  /** The main-line commit that brought `sha` in: itself, or the merge that did. */
+  landed = async (sha, upTo) => {
+    const main2 = await (this.mains[upTo] ??= this.mainline(upTo, 1e5).then((l) => new Set(l.map((c) => c.sha))));
+    if (main2.has(sha)) return sha;
+    const path6 = (await this.git("rev-list", "--ancestry-path", "--first-parent", "--reverse", `${sha}..${upTo}`) ?? "").split("\n").filter(Boolean);
+    return path6.find((p) => main2.has(p)) ?? null;
+  };
+  date = async (sha) => new Date((await this.git("log", "-1", "--format=%cI", sha, "--") ?? "").trim());
+  subject = async (sha) => (await this.git("log", "-1", "--format=%s", sha, "--") ?? "").trim();
+  message = async (sha) => (await this.git("log", "-1", "--format=%b", sha, "--") ?? "").trim();
+  /** Where this folder is inside its repository; empty at the top. */
+  prefix = async () => (await this.git("rev-parse", "--show-prefix") ?? "").trim();
+  /** The repository's own folder. */
+  top = async () => (await this.git("rev-parse", "--show-toplevel") ?? "").trim() || null;
+  shallow = async () => (await this.git("rev-parse", "--is-shallow-repository"))?.trim() === "true";
+  parentOf = async (sha) => this.resolve(`${sha}^1`);
+  reader = (sha, within = "") => (f) => this.file(sha, within ? `${within}/${f}` : f);
+};
+var bareTitle = (t) => t.replace(/\s*\(#\d+\)\s*$/, "").trim();
 
 // lib/runner/docker.ts
 import { randomUUID } from "node:crypto";
@@ -923,6 +1015,140 @@ function decideAdmission(before, fix, runsRequired = 3, ctx) {
   return { status: "proven", reason: `Failed ${before.length}/${before.length} before the fix and passed ${fix.length}/${fix.length} on it.` };
 }
 
+// lib/drill/introduced.ts
+function linesBeforeFix(diff) {
+  const out2 = /* @__PURE__ */ new Map();
+  let path6 = "";
+  let n = 0;
+  let removed = [];
+  let beside = [];
+  const flush = () => {
+    if (path6 && (removed.length || beside.length)) out2.set(path6, [...out2.get(path6) ?? [], ...removed.length ? removed : beside]);
+    removed = [];
+    beside = [];
+  };
+  let inHunk = false;
+  for (const l of diff.split("\n")) {
+    if (l.startsWith("diff --git ")) {
+      flush();
+      path6 = "";
+      inHunk = false;
+    } else if (!inHunk && l.startsWith("--- ")) path6 = l.startsWith("--- a/") ? l.slice(6).trimEnd() : "";
+    else if (/^@@ /.test(l)) {
+      flush();
+      n = Number(l.match(/^@@ -(\d+)/)?.[1] ?? 0);
+      inHunk = true;
+    } else if (inHunk && l.startsWith("-")) removed.push(n++);
+    else if (inHunk && l.startsWith("+")) {
+      for (const k of [n - 1, n]) if (k > 0 && !beside.includes(k)) beside.push(k);
+    } else if (inHunk && l.startsWith(" ")) n++;
+  }
+  flush();
+  return out2;
+}
+
+// lib/history/find.ts
+var FIX = /\b(fix(e[sd])?|bug|regression|hotfix|crash(es|ed)?|incorrect(ly)?|wrong(ly)?|broken|prevent|race condition|deadlock|leak(s|ed)?|off[- ]by[- ]one|infinite loop|fail(s|ed)? to|no longer)\b/i;
+var NOT_A_BUG = /\b(typos?|docs?|documentation|readme|lint(ing)?|format(ting)?|prettier|eslint|ruff|black|isort|mypy|pyright|typing|type (hints?|annotations?|ignored?|checking)|changelog|ci|workflows?|pre-commit|flaky|tests? only|bump|release|version|spelling|grammar|comment)\b/i;
+var SOURCE = /\.(py|[cm]?[jt]sx?|vue|svelte)$/;
+var NOT_SOURCE = /(^|\/)(docs?|examples?|benchmarks?|scripts|\.github|fixtures?|__mocks__|node_modules|flow-typed|dist|build|vendor|migrations?)\/|\.d\.ts$|\.config\.[cm]?[jt]s$|(^|\/)(setup|conftest|noxfile|tasks)\.py$/;
+var CARRIES_BEHAVIOUR = /\.(json|ya?ml|toml|ini|cfg|csv|tsv|txt|sql|graphql|proto|html?|j2|jinja2?|tmpl|ejs|hbs|xml|sh|py|[cm]?[jt]sx?|vue|svelte)$/;
+var NEVER_MATTERS = /(^|\/)(docs?|examples?|benchmarks?|\.[^/]+|changes|changelog(\.d)?|newsfragments|news|node_modules)\/|(^|\/)\.[^/]+$|(^|\/)(package|package-lock|npm-shrinkwrap|composer|deno|jsr|renovate|tsconfig[^/]*)\.json$|(^|\/)(pyproject\.toml|setup\.(py|cfg)|tox\.ini|mypy\.ini|pytest\.ini|noxfile\.py|pnpm-(lock|workspace)\.yaml|mkdocs\.ya?ml|[^/]*requirements[^/]*\.txt|(README|CHANGES|CHANGELOG|HISTORY|AUTHORS|CONTRIBUTORS|LICENSE)[^/]*)$|\.d\.ts$|\.config\.[cm]?[jt]s$/i;
+var isTestPath = (framework, file) => frameworkDef(framework).isTestFile(file) || /(^|\/)(tests?|__tests__|__snapshots__|testing|spec)\/|(^|\/)conftest\.py$/.test(file);
+var isSourcePath = (framework, file) => SOURCE.test(file) && !NOT_SOURCE.test(file) && !isTestPath(framework, file);
+var otherFiles = (framework, files) => files.filter((f) => CARRIES_BEHAVIOUR.test(f) && !NEVER_MATTERS.test(f) && !isSourcePath(framework, f) && !isTestPath(framework, f));
+function titleOf(subject, body) {
+  const merge = subject.match(/^Merge pull request #(\d+)/);
+  if (merge) return { title: body.split("\n").find((l) => l.trim())?.trim() ?? subject, pr: Number(merge[1]) };
+  const squash = subject.match(/^(.*?)\s*\(#(\d+)\)\s*$/);
+  return squash ? { title: squash[1], pr: Number(squash[2]) } : { title: subject };
+}
+function scoreCommit(c, files, framework) {
+  const sources = files.filter((f) => isSourcePath(framework, f.path));
+  const tests = files.filter((f) => isTestPath(framework, f.path)).map((f) => f.path);
+  const lines = sources.reduce((n, f) => n + f.changed, 0);
+  if (!sources.length || sources.length > 8 || lines > 300 || /^revert\b/i.test(c.title)) return null;
+  const said = FIX.test(c.title);
+  const linked = /\b(fix(e[sd])?|close[sd]?|resolve[sd]?)\s+#\d+/i.test(`${c.title}
+${c.body}`);
+  if (!said && !linked && !/\bfix/i.test(c.branch ?? "")) return null;
+  if (NOT_A_BUG.test(c.title) && !/\b(crash|regression|bug)\b/i.test(c.title)) return null;
+  const score = (said ? 3 : 0) + (linked ? 1 : 0) + (frameworkTests(framework, tests) ? 4 : 0) + (lines <= 40 ? 2 : lines <= 120 ? 1 : 0) + (sources.length <= 2 ? 1 : 0);
+  return { score, sources: sources.map((f) => f.path), tests, others: otherFiles(framework, files.map((f) => f.path)) };
+}
+var frameworkTests = (framework, files) => files.some((f) => frameworkDef(framework).isTestFile(f));
+var RECORD = "";
+var FIELD = "";
+async function findFixes(repo, head, framework, o = {}) {
+  const git2 = async (...a) => {
+    const r = await exec("git", ["-C", repo, "-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "log.showSignature=false", ...a], { timeoutMs: 12e4, tail: 64e6, stdoutOnly: true });
+    if (r.code !== 0) throw new Error(`git ${a[0]} failed: ${r.out.trim().split("\n").at(-1)}`);
+    return r.out;
+  };
+  const log = await git2("log", "--first-parent", "-m", "--no-ext-diff", "--no-renames", `-n${o.commits ?? 2e3}`, "--numstat", `--format=${RECORD}%H${FIELD}%P${FIELD}%cs${FIELD}%s${FIELD}%b${FIELD}`, head, "--");
+  const commits = log.split(RECORD).slice(1);
+  const found = [];
+  const touched = /* @__PURE__ */ new Map();
+  const parsed = commits.map((record) => {
+    const [sha, parents, date, subject, body, stats = ""] = record.split(FIELD);
+    const files = stats.split("\n").flatMap((l) => {
+      const m = l.match(/^(\d+)\t(\d+)\t(.+)$/);
+      return m ? [{ path: m[3], changed: Number(m[1]) + Number(m[2]) }] : [];
+    });
+    const inside4 = files.filter((f) => !o.within || f.path.startsWith(`${o.within}/`));
+    for (const f of inside4) touched.set(f.path, (touched.get(f.path) ?? 0) + 1);
+    const outside = files.filter((f) => !inside4.includes(f)).map((f) => f.path);
+    const beyond = [...outside.filter((f) => isSourcePath(framework, f)), ...otherFiles(framework, outside)];
+    return { sha, parent: parents.split(" ")[0], date, subject, body, files: inside4, beyond };
+  });
+  parsed.forEach((c, i) => {
+    if (!c.parent) return;
+    const { title, pr } = titleOf(c.subject, c.body);
+    const s = scoreCommit({ title, body: c.body, branch: c.subject.match(/^Merge pull request #\d+ from (\S+)/)?.[1] }, c.files, framework);
+    if (!s) return;
+    const recency = 2 * (1 - i / parsed.length);
+    const busy = Math.min(2, Math.log10(1 + Math.max(...s.sources.map((f) => touched.get(f) ?? 0))));
+    found.push({ sha: c.sha, parent: c.parent, date: c.date, title, ...pr ? { pr } : {}, sources: s.sources, tests: s.tests, others: [...s.others, ...c.beyond], score: s.score + recency + busy });
+  });
+  found.sort((a, b) => b.score - a.score);
+  const shallow = (await git2("rev-parse", "--is-shallow-repository")).trim() === "true";
+  return { found: found.slice(0, o.limit ?? found.length), total: found.length, searched: parsed.length, shallow };
+}
+
+// lib/history/touched.ts
+var MAX_FILES = 60;
+var MAX_LINES = 2e3;
+async function fixesBehind(repo, fixes, o) {
+  const old = [...linesBeforeFix(o.diff)].filter(([f]) => !o.only || o.only(f)).slice(0, MAX_FILES);
+  const at = /* @__PURE__ */ new Map();
+  for (const [file, lines] of old) {
+    for (const { sha, line } of await repo.blameLines(o.base, file, lines.slice(0, MAX_LINES))) {
+      const landed = fixes.has(sha) ? sha : await repo.landed(sha, o.head);
+      if (landed && fixes.has(landed)) at.set(landed, (at.get(landed) ?? /* @__PURE__ */ new Set()).add(`${file}:${line}`));
+    }
+  }
+  return { at, looked: old.length > 0 };
+}
+async function startOf(repo, head, o) {
+  if (o.prHead && await repo.resolve(`${head}^2`) === o.prHead) return repo.resolve(`${head}^1`);
+  return o.baseRef ? repo.mergeBase(`refs/remotes/origin/${o.baseRef}`, head) : repo.base(head);
+}
+async function pastFixesUnder(dir, o) {
+  const here = new RepoReader(dir);
+  const [top, below, shallow] = [await here.top(), (await here.prefix()).replace(/\/$/, ""), await here.shallow()];
+  if (!top) return { fixes: [] };
+  const repo = new RepoReader(top);
+  const head = await repo.resolve(o.head ?? "HEAD");
+  const base = head && await startOf(repo, head, o);
+  const nothing = shallow ? { fixes: [], hint: "To also see which past bug fixes a pull request touches, check out the whole history (fetch-depth: 0 in actions/checkout)." } : { fixes: [] };
+  if (!head || !base || base === head) return nothing;
+  const known = new Map((await findFixes(top, base, o.framework, { within: below || void 0 })).found.map((c) => [c.sha, c]));
+  const matters = (f) => (!below || f.startsWith(`${below}/`)) && (isSourcePath(o.framework, f) || otherFiles(o.framework, [f]).length > 0);
+  const { at } = await fixesBehind(repo, known, { base, head: base, diff: await repo.diff(base, head), only: matters });
+  const fixes = [...at].map(([sha, where]) => ({ sha, date: known.get(sha).date, title: known.get(sha).title, files: [...new Set([...where].map((w) => w.replace(/:\d+$/, "")))] }));
+  return fixes.length ? { fixes: fixes.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10) } : nothing;
+}
+
 // cli/aftershock.ts
 var plain = (s) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "");
 var out = (s) => process.stdout.write(plain(s) + "\n");
@@ -975,6 +1201,18 @@ function runInPlace(repo, framework, testPath, runs) {
   }
   return results;
 }
+async function whyHere(repo, head, framework) {
+  const tooLong = new Promise((_, no) => setTimeout(no, 9e4).unref());
+  const { AFTERSHOCK_PR_HEAD: prHead, GITHUB_BASE_REF: baseRef } = process.env;
+  const { fixes, hint } = await Promise.race([pastFixesUnder(repo, { framework, head, prHead, baseRef }), tooLong]).catch(() => ({ fixes: [], hint: void 0 }));
+  if (hint) out(`
+${hint}`);
+  if (fixes.length) out(`
+This change edits lines that ${fixes.length === 1 ? "a past bug fix" : `${fixes.length} past bug fixes`} put there. For information only:`);
+  for (const f of fixes) out(`  ${f.sha.slice(0, 7)}  ${f.date}  ${f.title.slice(0, 90)}
+           ${f.files.slice(0, 3).join(", ")}${f.files.length > 3 ? ` and ${f.files.length - 3} more` : ""}`);
+  return fixes.map((f) => ({ ...f, title: f.title.slice(0, 300), files: f.files.slice(0, 20) }));
+}
 async function check(a) {
   const repo = path5.resolve(a.repo);
   const head = git(repo, "rev-parse", `${a.head}^{commit}`);
@@ -989,6 +1227,7 @@ async function check(a) {
     results.push({ path: `${prefix}${f}`, hash: testHash(git(repo, "show", `${head}:./${f}`)), runs, verdict });
     out(`  ${verdict.toUpperCase().padEnd(12)} ${f}  (${fmt(runs)})`);
   }
+  const pastFixes = await whyHere(repo, head, framework);
   if (a.report) {
     const url = process.env.AFTERSHOCK_URL;
     const token = process.env.AFTERSHOCK_TOKEN;
@@ -998,7 +1237,7 @@ async function check(a) {
     const res = await fetch(`${url.replace(/\/$/, "")}/api/v1/checks/report`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ repository: remote.replace(/^.*github\.com[:/]/, "").replace(/\.git$/, ""), pr: a.pr, head: prHead ?? head, prHead: Boolean(prHead), results: results.map(({ path: p, runs, hash }) => ({ path: p, runs, hash })) })
+      body: JSON.stringify({ repository: remote.replace(/^.*github\.com[:/]/, "").replace(/\.git$/, ""), pr: a.pr, head: prHead ?? head, prHead: Boolean(prHead), results: results.map(({ path: p, runs, hash }) => ({ path: p, runs, hash })), pastFixes })
     });
     if (!res.ok) throw new Error(`Reporting failed (${res.status}): ${await res.text()}`);
     out("Reported to Aftershock.");

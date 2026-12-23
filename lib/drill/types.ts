@@ -8,6 +8,8 @@ export type DrillResult = Judged & { /** The change that introduced it, when tra
 export type DrillReport = {
   schema: 1;
   repository: string;
+  /** The folder of a monorepo that was drilled, when it wasn't the whole repository. */
+  dir?: string;
   head: string;
   framework: string;
   startedAt: string;

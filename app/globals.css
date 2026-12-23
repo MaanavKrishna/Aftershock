@@ -267,6 +267,22 @@ code,
   }
 }
 
+/* The Drill: each tremor rises once, from the old bug up to whatever stopped it. Under reduced motion it is simply there. */
+@keyframes fl-rise {
+  from {
+    clip-path: inset(100% 0 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@utility tremor-rise {
+  animation: fl-rise 620ms var(--ease-fl) var(--tremor-delay, 0ms) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
 /* Rendered markdown (docs and changelog). */
 .prose {
   max-width: 72ch;

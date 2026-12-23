@@ -1,16 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readBrief } from "@/lib/close/brief";
-import { closeGap, planTest, promptSize, readBaseline, type Closed } from "@/lib/close/close";
+import { closeGap, planTest, promptSize, readBaseline, TOO_LARGE, type Closed } from "@/lib/close/close";
 import { buildsFirst } from "@/lib/drill/run";
-import type { DrillReport } from "@/lib/drill/types";
 import { undoFix } from "@/lib/drill/undo";
+import { closeUpload, type ClosedGap } from "@/lib/drill/upload";
 import { isSourcePath, otherFiles, titleOf } from "@/lib/history/find";
 import { resolveModelConfig } from "@/lib/model/provider";
 import { askModel } from "@/lib/reviewers/reviewers";
 import { DockerWorkspace } from "@/lib/runner/batch";
 import type { Args } from "./args";
-import { goAhead, prepare } from "./drill";
+import { goAhead, prepare, readReport } from "./drill";
+import { destination, send } from "./upload";
 
 /** After this many failures in a row the model or Docker is not going to recover by itself. */
 const GIVE_UP = 3;
@@ -19,7 +20,8 @@ const GIVE_UP = 3;
 export async function runClose(a: Extract<Args, { command: "close" }>, out: (s: string) => void): Promise<number> {
   const cfg = resolveModelConfig(null, process.env);
   if (!cfg) throw new Error("Writing tests needs a model. Set ANTHROPIC_API_KEY and try again. To prove a test you wrote yourself, use: aftershock prove --today");
-  const report = a.from ? readReport(a.from) : null;
+  const to = a.upload ? await destination(path.resolve(a.repo)) : null;
+  const report = a.from ? readGaps(a.from) : null;
   const wanted = report ? report.gaps : [a.fix!];
   if (!wanted.length) {
     out("That drill found no gaps, so there is nothing to close.");
@@ -50,12 +52,14 @@ export async function runClose(a: Extract<Args, { command: "close" }>, out: (s: 
   const size = gaps.map((g) => promptSize(g.brief)).reduce((x, y) => ({ usual: x.usual + y.usual, most: x.most + y.most }));
   const k = (chars: number) => `${Math.ceil(chars / 3_500)}k`;
   out(`Ready to send ${gaps.length} past ${gaps.length === 1 ? "fix" : "fixes"} to ${[...new Set([cfg.model, cfg.hardModel ?? cfg.model])].join(" and ")}, with the code around ${gaps.length === 1 ? "it" : "them"}, nearby tests, and what the new tests print when they run. About ${k(size.usual)} tokens if every first test works, at most about ${k(size.most)}.`);
+  if (to) out(`What becomes of each fix will be sent to ${to.url}: commit ids, the outcome, the path of a new test, and the reason for a skipped one. No code and no test output.`);
   if (!(await goAhead(a.yes, out))) return 2;
 
   out("Installing today's code and running your tests twice…");
   const opened = await DockerWorkspace.open({ repo: dir, sha: head, recipe, workdir: a.dir });
   if ("error" in opened) throw new Error(`${opened.error}\n${opened.log.slice(-1_500)}`);
   const n = { closed: 0, caught: 0, skipped: 0, open: 0, failed: 0 };
+  const became: ClosedGap[] = [];
   let inARow = 0;
   let tried = 0;
   try {
@@ -79,7 +83,10 @@ export async function runClose(a: Extract<Args, { command: "close" }>, out: (s: 
         const r = await closeGap(brief, await planTest(brief, ask), { ws: opened.workspace, repo, head, fix: g.fix, undone: g.undone, runs: a.runs, ask, baseline, knownGap: known });
         inARow = 0;
         n[r.status]++;
-        out(`  ${r.status.padEnd(7)}  ${name}\n${await told(r, dir)}`);
+        const lost = r.status === "closed" ? save(dir, r.path, r.code) : null;
+        out(`  ${r.status.padEnd(7)}  ${name}\n${told(r, lost)}`);
+        // A fix too large to read was never judged, and a test that couldn't be saved holds nothing back.
+        became.push(r.status === "closed" ? (lost ? { sha: g.fix.sha, status: "open" } : { sha: g.fix.sha, status: "closed", test: r.path }) : { sha: g.fix.sha, status: r.status === "skipped" && r.reason === TOO_LARGE ? "open" : r.status, reason: r.reason });
       } catch (err) {
         n.failed++;
         inARow++;
@@ -94,21 +101,26 @@ export async function runClose(a: Extract<Args, { command: "close" }>, out: (s: 
   const left = wanted.length - Math.min(wanted.length, a.limit) + (gaps.length - tried);
   if (left) out(`${left} more ${left === 1 ? "gap was" : "gaps were"} not tried.${wanted.length > a.limit ? ` Use --limit ${wanted.length} for all of them.` : ""}`);
   if (n.closed) out("The new tests are in your working copy. Read them before you commit them.");
+  if (to && became.length) {
+    const { recorded, unknown } = await send<{ recorded: number; unknown: number }>(to, closeUpload(to.repository, became)).catch((err: Error) => {
+      throw new Error(`That is all done, but what became of each fix wasn't uploaded: ${err.message}`);
+    });
+    if (recorded) out(`Recorded ${recorded} at ${to.url}/drills`);
+    if (unknown) out(`${unknown} of them ${unknown === 1 ? "isn't" : "aren't"} in any drill you uploaded, so ${unknown === 1 ? "it wasn't" : "they weren't"} recorded. Upload the drill first, with: aftershock drill --upload`);
+  }
   return n.failed && !n.closed && !n.skipped && !n.open && !n.caught ? 2 : 0;
 }
 
-async function told(r: Closed, dir: string): Promise<string> {
+function told(r: Closed, lost: string | null): string {
   const say = (s: string) => `           ${s.split("\n")[0].slice(0, 200)}`;
   if (r.status !== "closed") return say(r.reason);
-  const problem = save(dir, r.path, r.code);
   // A proven test is never lost, even when it can't be saved.
-  return problem ? `${say(r.symptom)}\n${say(problem)} Here it is:\n\n${r.code}` : `${say(r.symptom)}\n${say(`${r.path} · ${r.reason}`)}`;
+  return lost ? `${say(r.symptom)}\n${say(lost)} Here it is:\n\n${r.code}` : `${say(r.symptom)}\n${say(`${r.path} · ${r.reason}`)}`;
 }
 
 /** Fixes a drill could undo without anything failing. */
-function readReport(file: string): { head: string; gaps: string[] } {
-  const report = JSON.parse(fs.readFileSync(path.resolve(file), "utf8")) as Partial<DrillReport>;
-  if (!Array.isArray(report.results)) throw new Error(`${file} is not a drill report. Make one with: aftershock drill --json report.json`);
+function readGaps(file: string): { head: string; gaps: string[] } {
+  const report = readReport(file);
   return { head: String(report.head ?? ""), gaps: report.results.filter((r) => r.outcome === "through" || r.outcome === "lead").map((r) => String(r.fix.sha)) };
 }
 

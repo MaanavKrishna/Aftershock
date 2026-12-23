@@ -35,9 +35,12 @@ const theFix = (b: Brief) => [
 
 const planPrompt = (b: Brief) => [...theFix(b), ...b.sources.map((s) => fence(`file ${s.path} today`, s.content))].join("\n\n");
 
+/** A skip that says nothing about the fix itself. */
+export const TOO_LARGE = "The fix and its files are too large to send to a model.";
+
 /** Decides whether undoing this fix is a bug someone would notice and want a test for. Reads only; runs nothing. */
 export async function planTest(b: Brief, ask: Ask): Promise<Plan> {
-  if (planPrompt(b).length > PROMPT_LIMIT) return { worth: false, reason: "The fix and its files are too large to send to a model.", symptom: "", how: "" };
+  if (planPrompt(b).length > PROMPT_LIMIT) return { worth: false, reason: TOO_LARGE, symptom: "", how: "" };
   const p = parseModelJson(await ask([{ role: "system", content: CLOSE_PLAN_SYSTEM }, { role: "user", content: planPrompt(b) }], { role: "hard", schema: CLOSE_PLAN_SCHEMA })) as Partial<Plan>;
   if (typeof p?.worth !== "boolean" || typeof p.reason !== "string") throw new InvalidModelOutput("The model did not say whether a test is worth it");
   return { worth: p.worth, reason: p.reason.slice(0, 600), symptom: String(p.symptom ?? "").slice(0, 600), how: String(p.how ?? "").slice(0, 2_000) };

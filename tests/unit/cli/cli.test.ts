@@ -48,3 +48,15 @@ describe("close", () => {
     expect(() => parseArgs(["close", "--from", "a", "--fix", "b"])).toThrow(/--from .* or --fix/);
   });
 });
+
+describe("--upload", () => {
+  test("is off unless asked for", () => {
+    expect(parseArgs(["drill"])).toMatchObject({ upload: false });
+    expect(parseArgs(["drill", "--upload"])).toMatchObject({ upload: true });
+    expect(parseArgs(["close", "--fix", "abc", "--upload"])).toMatchObject({ upload: true });
+  });
+  test("a saved drill can only be uploaded", () => {
+    expect(parseArgs(["drill", "--upload", "--from", "drill.json"])).toMatchObject({ from: "drill.json", upload: true });
+    expect(() => parseArgs(["drill", "--from", "drill.json"])).toThrow(/--upload/);
+  });
+});

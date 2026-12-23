@@ -23,6 +23,8 @@ jobs:
           install: pip install -r requirements.txt pytest
 ```
 
+Keep `fetch-depth: 0`. With the whole history, the comment can also say which past bug fixes wrote the lines a pull request removes or edits. That section is for information and never changes the result.
+
 Inputs: `token` (required), `install`, `framework`, `tests` (default `tests/aftershock`), `working-directory`, `pr`, `url`. Exit code 1 means an incident would recur; 2 means inconclusive.
 
 `dist/aftershock.mjs` is the bundled Aftershock CLI (`npm run build:action`); CI checks it matches the source.

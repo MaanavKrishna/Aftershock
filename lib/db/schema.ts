@@ -197,6 +197,8 @@ export const prChecks = pgTable("pr_checks", {
   checkRunId: bigint("check_run_id", { mode: "number" }),
   commentId: bigint("comment_id", { mode: "number" }),
   overridden: boolean("overridden").notNull().default(false),
+  /** Past bug fixes whose lines this change removes or edits, found by the CLI in git. For information: never part of the verdict. */
+  pastFixes: jsonb("past_fixes").$type<import("@/lib/history/touched").PastFix[]>().notNull().default([]),
   createdAt: created(),
 }, (t) => [index("pr_checks_workspace_created").on(t.workspaceId, t.createdAt), index("pr_checks_repo_pr").on(t.repoId, t.prNumber)]);
 
@@ -305,6 +307,61 @@ export const usage = pgTable(
   (t) => [primaryKey({ columns: [t.workspaceId, t.month] })],
 );
 
+/** One run of `aftershock drill` on someone's machine or in CI, sent with --upload. It holds no code and no test output. */
+export const drills = pgTable("drills", {
+  id: id(),
+  workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  repoId: text("repo_id").notNull().references(() => repositories.id, { onDelete: "cascade" }),
+  headSha: text("head_sha").notNull(),
+  /** The folder of a monorepo that was drilled ("" = the whole repository). */
+  dir: text("dir").notNull().default(""),
+  framework: text("framework").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  durationMs: integer("duration_ms").notNull().default(0),
+  /** What was searched and run: numbers shown beside the results so they can be read fairly. */
+  facts: jsonb("facts").$type<DrillFacts>().notNull(),
+  createdAt: created(),
+}, (t) => [
+  // Sending the same drill again changes nothing.
+  uniqueIndex("drills_repo_head_started").on(t.repoId, t.headSha, t.startedAt),
+  index("drills_workspace_started").on(t.workspaceId, t.startedAt),
+]);
+
+export type DrillFacts = { commits: number; fixes: number; movedOn: number; shallow: boolean; tests: number; steady: number; types: string | null; built?: boolean; /** Set when time ran out: how many fixes were picked. */ planned?: number };
+/** What became of a gap. It belongs to the fix, so every drill of the repository shows the same state. */
+export type GapState = "open" | "closed" | "dismissed";
+
+/** One past fix that a drill undid, and what noticed. */
+export const drillResults = pgTable("drill_results", {
+  id: id(),
+  drillId: text("drill_id").notNull().references(() => drills.id, { onDelete: "cascade" }),
+  workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  repoId: text("repo_id").notNull().references(() => repositories.id, { onDelete: "cascade" }),
+  fixSha: text("fix_sha").notNull(),
+  title: text("title").notNull(),
+  /** The day of the fix, as git gives it (YYYY-MM-DD). */
+  fixedOn: text("fixed_on").notNull(),
+  pr: integer("pr"),
+  files: jsonb("files").$type<string[]>().notNull().default([]),
+  outcome: text("outcome").$type<import("@/lib/domain/catch").Outcome>().notNull(),
+  proven: boolean("proven").notNull(),
+  /** The first tests that noticed; `noticed` counts them all. */
+  by: jsonb("by").$type<string[]>().notNull().default([]),
+  noticed: integer("noticed").notNull().default(0),
+  reason: text("reason"),
+  /** Only means something while nothing notices the bug. */
+  state: text("state").$type<GapState>().notNull().default("open"),
+  stateReason: text("state_reason"),
+  stateFrom: text("state_from").$type<"person" | "close">(),
+  /** Null when `aftershock close` set the state, or once that person deletes their account. */
+  stateBy: text("state_by").references(() => users.id, { onDelete: "set null" }),
+  stateAt: timestamp("state_at", { withTimezone: true }),
+  /** The test that `aftershock close` proved for this gap. */
+  testPath: text("test_path"),
+}, (t) => [uniqueIndex("drill_results_drill_fix").on(t.drillId, t.fixSha), index("drill_results_repo_fix").on(t.repoId, t.fixSha), index("drill_results_workspace").on(t.workspaceId)]);
+
+export type DrillRow = typeof drills.$inferSelect;
+export type DrillResultRow = typeof drillResults.$inferSelect;
 export type IncidentRow = typeof incidents.$inferSelect;
 export type TimeTravelRunRow = typeof timeTravelRuns.$inferSelect;
 export type RepositoryRow = typeof repositories.$inferSelect;

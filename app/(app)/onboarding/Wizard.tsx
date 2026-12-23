@@ -5,6 +5,7 @@ import { finishOnboarding } from "../actions/workspace";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Feedback";
 import { TextField } from "@/components/ui/Field";
+import { FirstDrill } from "@/components/app/drills/FirstDrill";
 import { Check, Shield } from "@/components/ui/icons";
 
 type Repo = { id: string; name: string; meta: string; framework: string; supported: boolean; install: string };
@@ -13,6 +14,7 @@ const STEPS = [
   ["runner", "Runner", "Sandbox or your Actions"],
   ["model", "Model", "Who drafts the tests"],
   ["incident", "First incident", "Import and prove one"],
+  ["drill", "First drill", "Optional"],
 ] as const;
 
 /** A selectable card: a signal ring marks the choice (it is interactive, not a verdict). */
@@ -29,15 +31,15 @@ function StepHead({ level, title, sub }: { level: 1 | 2; title: string; sub: Rea
   );
 }
 
-/** `serverModel`: the provider this server already has a key for, if any. */
-export function Wizard({ repos, installUrl, serverModel }: { repos: Repo[]; installUrl: string | null; serverModel: "claude" | "muse" | null }) {
+/** `serverModel`: the provider this server already has a key for, if any. `url`: this server's own address. */
+export function Wizard({ repos, installUrl, serverModel, url }: { repos: Repo[]; installUrl: string | null; url: string; serverModel: "claude" | "muse" | null }) {
   const [step, setStep] = useState(0);
   const [runner, setRunner] = useState<"sandbox" | "actions">("sandbox");
   const [provider, setProvider] = useState<"claude" | "muse" | "gateway" | "custom">(serverModel ?? "claude");
   const panel = (i: number) => (step === i ? "flex animate-[fl-in_240ms_var(--ease-fl)] flex-col gap-6 p-8 max-sm:p-5" : "hidden");
   return (
     <form action={finishOnboarding} className="grid items-start gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10">
-      <ol aria-label="Setup steps" className="m-0 grid list-none grid-cols-4 gap-1 p-0 lg:flex lg:flex-col">
+      <ol aria-label="Setup steps" className="m-0 grid list-none grid-cols-5 gap-1 p-0 lg:flex lg:flex-col">
         {STEPS.map(([id, label, sub], i) => {
           const done = i < step;
           const now = i === step;
@@ -195,6 +197,12 @@ export function Wizard({ repos, installUrl, serverModel }: { repos: Repo[]; inst
             }
           />
           <p className="m-0 text-callout text-fg-3">No labelled issues? You can also paste a postmortem or fill a form on the next page.</p>
+        </div>
+
+        <div className={panel(4)}>
+          <StepHead level={2} title="Run your first drill" sub="Optional, and you can do it any time. A drill brings your past bugs back into today’s code, one at a time, and shows which ones nothing would notice." />
+          <FirstDrill url={url} />
+          <p className="m-0 text-callout text-fg-3">It runs on your machine, in Docker, and takes minutes. The result appears under Drills. Your code isn’t uploaded.</p>
         </div>
 
         <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border-soft bg-s2 px-8 py-4 max-sm:px-5">

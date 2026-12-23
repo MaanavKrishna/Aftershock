@@ -64,13 +64,14 @@ export class RepoReader {
     return [...out.matchAll(/^([0-9a-f]{40}) \d+ (\d+)/gm)].map((m) => ({ sha: m[1], line: Number(m[2]) }));
   };
   /** Where the work at hand started: this branch's own commits count as part of it, unless there are too many to be one piece of work. */
-  base = async (): Promise<string | null> => {
-    const head = await this.resolve("HEAD");
+  base = async (ref = "HEAD"): Promise<string | null> => {
+    const head = await this.resolve(ref);
     const main = (await this.resolve("refs/remotes/origin/HEAD")) ?? (await this.resolve("refs/remotes/origin/main")) ?? (await this.resolve("refs/remotes/origin/master"));
-    const from = main && head ? ((await this.git("merge-base", main, head)) ?? "").trim() : "";
+    const from = main && head ? await this.mergeBase(main, head) : null;
     if (!from || from === head) return head;
-    return Number(await this.git("rev-list", "--count", `${from}..HEAD`)) <= 50 ? from : head;
+    return Number(await this.git("rev-list", "--count", `${from}..${head}`)) <= 50 ? from : head;
   };
+  mergeBase = async (a: string, b: string) => ((await this.git("merge-base", a, b)) ?? "").trim() || null;
   /** Everything changed since a commit, committed or not. */
   since = async (sha: string) => (await this.git("diff", ...PLAIN_DIFF, "--unified=3", sha, "--")) ?? "";
   diffOf = async (from: string, to: string, paths: string[]) => (paths.length ? ((await this.git("diff", ...PLAIN_DIFF, "--unified=3", from, to, "--", ...paths)) ?? "") : "");
@@ -88,6 +89,9 @@ export class RepoReader {
   message = async (sha: string) => ((await this.git("log", "-1", "--format=%b", sha, "--")) ?? "").trim();
   /** Where this folder is inside its repository; empty at the top. */
   prefix = async () => ((await this.git("rev-parse", "--show-prefix")) ?? "").trim();
+  /** The repository's own folder. */
+  top = async () => ((await this.git("rev-parse", "--show-toplevel")) ?? "").trim() || null;
+  shallow = async () => (await this.git("rev-parse", "--is-shallow-repository"))?.trim() === "true";
   parentOf = async (sha: string) => this.resolve(`${sha}^1`);
   reader = (sha: string, within = "") => (f: string) => this.file(sha, within ? `${within}/${f}` : f);
 }
