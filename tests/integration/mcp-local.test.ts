@@ -158,7 +158,7 @@ describe.runIf(pytestAvailable())("the local MCP server", () => {
       now = (await send("tasks/get", { taskId: started.taskId })).result;
       await new Promise((r) => setTimeout(r, 100));
     }
-    expect(now).toMatchObject({ resultType: "complete", status: "completed", result: { isError: false, structuredContent: { status: "done", gaps: [{ id: a.fix }] } } });
+    expect(now).toMatchObject({ resultType: "complete", status: "completed", result: { resultType: "complete", isError: false, structuredContent: { status: "done", gaps: [{ id: a.fix }] } } });
     expect((await send("tasks/get", { taskId: "nope" })).error?.code).toBe(-32602);
     const next = (await send("tools/call", { name: "start_run", arguments: { kind: "drill" } })).result;
     expect((await send("tasks/cancel", { taskId: next.taskId })).result).toMatchObject({ resultType: "complete" });

@@ -46,7 +46,7 @@ export const rpcError = (id: Id, code: number, message: string, data?: unknown):
 const content = (r: ToolResult, withData: boolean) => ({ content: [{ type: "text", text: r.text }], ...(withData ? { structuredContent: { ...(r.note ? { note: r.note } : {}), ...r.data } } : {}), isError: Boolean(r.isError) });
 function taskView(t: Task) {
   const s = t.state();
-  return { taskId: t.id, status: s.status, statusMessage: s.message, createdAt: new Date(t.started).toISOString(), lastUpdatedAt: new Date(s.changed).toISOString(), ttlMs: null, pollIntervalMs: 5_000, ...(s.status === "completed" && s.result ? { result: content(s.result, !s.result.isError) } : {}) };
+  return { taskId: t.id, status: s.status, statusMessage: s.message, createdAt: new Date(t.started).toISOString(), lastUpdatedAt: new Date(s.changed).toISOString(), ttlMs: null, pollIntervalMs: 5_000, ...(s.status === "completed" && s.result ? { result: { resultType: "complete", ...content(s.result, !s.result.isError) } } : {}) };
 }
 const noted = (s: z.ZodObject) => s.extend({ note: z.string().optional().describe("How to read the rest") });
 
