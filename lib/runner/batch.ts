@@ -30,12 +30,18 @@ export function cleanUpWhenInterrupted() {
   watching = true;
   for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
     process.once(signal, () => {
-      if (made.containers.size) spawnSync("docker", ["rm", "-f", ...made.containers], { stdio: "ignore", timeout: 60_000 });
-      if (made.images.size) spawnSync("docker", ["rmi", "-f", ...made.images], { stdio: "ignore", timeout: 120_000 });
-      made.folders.forEach(removeTree);
+      cleanUp();
       process.exit(code);
     });
   }
+}
+
+/** Removes whatever runs that haven't ended have left. */
+export function cleanUp() {
+  if (made.containers.size) spawnSync("docker", ["rm", "-f", ...made.containers], { stdio: "ignore", timeout: 60_000 });
+  if (made.images.size) spawnSync("docker", ["rmi", "-f", ...made.images], { stdio: "ignore", timeout: 120_000 });
+  made.folders.forEach(removeTree);
+  for (const s of Object.values(made)) s.clear();
 }
 
 const LIMITS = ["--memory", "4g", "--cpus", "2", "-e", "HOME=/tmp", "-e", "CI=1"];

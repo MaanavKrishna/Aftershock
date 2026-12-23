@@ -4,6 +4,7 @@ import { closeLocal, LOCAL_TOOLS, newState, type LocalCtx } from "@/lib/mcp/loca
 import { handle, rpcError } from "@/lib/mcp/protocol";
 import { RepoReader } from "@/lib/drill/repo";
 import { installer } from "@/lib/drill/run";
+import { cleanUp } from "@/lib/runner/batch";
 import { exec } from "@/lib/runner/exec";
 import { frameworkDef } from "@/lib/runner/frameworks";
 import type { Recipe } from "@/lib/runner/recipe";
@@ -36,6 +37,7 @@ export async function runMcp(a: Extract<Args, { command: "mcp" }>, input: NodeJS
   // The client closed our input, which is how it says goodbye.
   await Promise.race([Promise.all(inFlight), new Promise((r) => setTimeout(r, 1_000))]);
   await closeLocal(ctx.state);
+  cleanUp();
   return 0;
 }
 
@@ -47,7 +49,7 @@ export function localContext(a: Omit<Extract<Args, { command: "mcp" }>, "command
   const read = async () => {
     if ((await repo.resolve("HEAD")) === null) throw new Error(`${dir} is not a git repository with commits. Start the server with --repo <path>.`);
     if (await repo.prefix()) throw new Error("Start the server from the top of the repository, with --dir for one folder of it.");
-    const r = await recipeFor(dir, repo, (await repo.resolve("HEAD"))!, a);
+    const r = await recipeFor(dir, repo, (await repo.resolve("HEAD"))!, a, true);
     if (r.unsupported || !frameworkDef(r.framework).suite) throw new Error(`Aftershock can only drill pytest, Vitest and Jest so far. This repository tests with ${r.unsupported ?? frameworkDef(r.framework).label}.`);
     return r;
   };

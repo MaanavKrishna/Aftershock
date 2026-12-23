@@ -53,12 +53,16 @@ export function reviewerFor(name: string, a: { reviews: number; yes: boolean }, 
   };
 }
 
-/** What to run and how, from the repository's files, its settings file and the options, in rising order of weight. */
-export async function recipeFor(dir: string, repo: RepoReader, head: string, a: { dir?: string; framework?: Framework; install?: string }): Promise<Recipe> {
+/**
+ * What to run and how, from the repository's files, its settings file and the options, in rising order of weight.
+ * `committed`: take the settings from the commit. A coding agent can edit the working copy, and the install command runs with the network on.
+ */
+export async function recipeFor(dir: string, repo: RepoReader, head: string, a: { dir?: string; framework?: Framework; install?: string }, committed = false): Promise<Recipe> {
   const found = await detectRecipe(repo.reader(head), { within: a.dir });
-  // The same settings file the app reads, from the working copy so a change can be tried before it is committed.
+  // The same settings file the app reads. A person's own run takes it from the working copy, so a change can be tried before it is committed.
   const file = path.join(dir, CONFIG_PATH);
-  const config = fs.existsSync(file) ? parseRepoConfig(fs.readFileSync(file, "utf8")) : {};
+  const settings = committed ? await repo.file(head, CONFIG_PATH) : fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+  const config = settings === null ? {} : parseRepoConfig(settings);
   const mine = (a.dir && config.packages?.find((p) => p.path === a.dir)) || config;
   const framework = a.framework ?? mine.framework;
   const install = a.install ?? mine.installCmd;

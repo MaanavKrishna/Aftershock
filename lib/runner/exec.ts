@@ -72,12 +72,13 @@ export function removeTree(dir: string) {
     const walk = (d: string) => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, e.name);
+        if (e.isSymbolicLink()) continue; // changing a link changes what it points to, which may be anywhere
         try {
           fs.chmodSync(p, 0o700);
         } catch {
           // already gone
         }
-        if (e.isDirectory() && !e.isSymbolicLink()) walk(p);
+        if (e.isDirectory()) walk(p);
       }
     };
     fs.chmodSync(dir, 0o700);

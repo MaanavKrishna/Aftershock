@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { cleanEnv, exec } from "@/lib/runner/exec";
 
 /** Settings that would change what git prints, reset so a person's own configuration can't alter a result. */
-const PLAIN = ["core.quotePath=false", "color.ui=false", "log.showSignature=false", "diff.renames=true", "core.fsmonitor=false", "blame.ignoreRevsFile="].flatMap((c) => ["-c", c]);
+const PLAIN = ["core.quotePath=false", "color.ui=false", "log.showSignature=false", "diff.renames=true", "core.fsmonitor=false", "core.hooksPath=/dev/null", "blame.ignoreRevsFile="].flatMap((c) => ["-c", c]);
 /** The same for diffs, which also have external programs and other prefixes. */
 export const PLAIN_DIFF = ["--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
 

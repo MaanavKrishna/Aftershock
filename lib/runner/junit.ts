@@ -32,8 +32,40 @@ function reason(short: string | undefined, body: string | undefined): string {
 
 /** The report's test cases. What tests printed, and properties they recorded, are left out: they may contain anything. */
 function testcases(xml: string): string[] {
-  const plain = xml.replace(/<(system-out|system-err|properties)\b(?:\s[^>]*[^/>])?>[\s\S]*?<\/\1>/g, "");
-  return plain.match(/<testcase\b(?:\s+[\w:.-]+="[^"]*")*\s*(?:\/>|>[\s\S]*?<\/testcase>)/g) ?? [];
+  let plain = xml.length > MAX_REPORT ? "" : xml;
+  for (const name of ["system-out", "system-err", "properties"]) {
+    let kept = "";
+    let from = 0;
+    for (const e of elements(plain, name, /(?:\s[^>]{0,2000}[^/>])?>/y)) {
+      kept += plain.slice(from, e.at);
+      from = e.at + e.text.length;
+    }
+    plain = kept + plain.slice(from);
+  }
+  return elements(plain, "testcase", /(?:\s+[\w:.-]+="[^"]*")*\s*\/?>/y).map((e) => e.text);
+}
+const MAX_REPORT = 100_000_000;
+
+/**
+ * Every whole element of this name, in one pass. A test can write anything into its report, and a pattern that
+ * looks for the end again from each opening tag takes minutes on a report of openings alone.
+ */
+function elements(xml: string, name: string, rest: RegExp): { at: number; text: string }[] {
+  const [open, close] = [`<${name}`, `</${name}>`];
+  const out: { at: number; text: string }[] = [];
+  let end = xml.indexOf(close);
+  for (let at = xml.indexOf(open); at >= 0; ) {
+    rest.lastIndex = at + open.length;
+    const tag = rest.exec(xml)?.[0];
+    let to = at + open.length;
+    if (tag?.endsWith("/>")) out.push({ at, text: xml.slice(at, (to += tag.length)) });
+    else if (tag) {
+      while (end >= 0 && end < at) end = xml.indexOf(close, at);
+      if (end >= 0) out.push({ at, text: xml.slice(at, (to = end + close.length)) });
+    }
+    at = xml.indexOf(open, to);
+  }
+  return out;
 }
 
 /**

@@ -56,6 +56,9 @@ async function prove(a: Extract<ReturnType<typeof parseArgs>, { command: "prove"
   return exitCodeForProve(d.status);
 }
 
+/** Tests get no access to our token. A test, or something it installs, could otherwise report results of its own. */
+const withoutOurs = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("AFTERSHOCK_"))) as NodeJS.ProcessEnv;
+
 function runInPlace(repo: string, framework: Framework, testPath: string, runs: number): RunResult[] {
   const results: RunResult[] = [];
   for (let i = 0; i < runs; i++) {
@@ -64,7 +67,7 @@ function runInPlace(repo: string, framework: Framework, testPath: string, runs: 
     fs.rmSync(junit, { force: true });
     const t0 = Date.now();
     const cmd = frameworkDef(framework).inPlaceCommand(testPath, junit);
-    const r = spawnSync("sh", ["-c", cmd], { cwd: repo, timeout: 120_000, stdio: "ignore" });
+    const r = spawnSync("sh", ["-c", cmd], { cwd: repo, timeout: 120_000, stdio: "ignore", env: withoutOurs() });
     results.push(r.error ? { outcome: "error", durationMs: Date.now() - t0, message: "Test exceeded the time limit" } : parseJUnit(fs.existsSync(junit) ? fs.readFileSync(junit, "utf8") : "", Date.now() - t0, framework));
   }
   return results;
