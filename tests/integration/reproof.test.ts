@@ -8,27 +8,13 @@ import * as s from "@/lib/db/schema";
 import { setDeps } from "@/lib/timetravel/deps";
 import { setStartOverride } from "@/lib/workflows/start";
 import type { RunSpec } from "@/lib/runner/types";
-import { ledgerWorld } from "../support/world";
-import { LEDGER_TEST, dockerAvailable } from "../support/fixtureRepo";
+import { makeRepo } from "../support/fixtureRepo";
+import { provenWorld } from "../support/reproofWorld";
 
 afterEach(() => {
   setDeps({});
   setStartOverride(null);
 });
-
-async function provenWorld(code = LEDGER_TEST) {
-  const w = await ledgerWorld();
-  const db = await getDb();
-  await db.update(s.workspaces).set({ settings: { flags: { reproof: true } } }).where(eq(s.workspaces.id, w.ws.id));
-  await db.update(s.incidents).set({ status: "proven", parentSha: w.git.parent }).where(eq(s.incidents.id, w.incident.id));
-  const [mem] = await db.insert(s.memoryTests).values({ workspaceId: w.ws.id, incidentId: w.incident.id, repoId: w.repo.id, path: "tests/aftershock/test_inc_1.py", fn: "test_retry_is_rejected", code }).returning();
-  const reload = async () => (await db.select().from(s.memoryTests).where(eq(s.memoryTests.id, mem.id)))[0];
-  const commit = (file: string, content: string) => {
-    fs.writeFileSync(path.join(w.git.dir, file), content);
-    execFileSync("git", ["-C", w.git.dir, "commit", "-qam", "later change"]);
-  };
-  return { ...w, mem, reload, commit };
-}
 
 const fakeRunner = (outcome: "passed" | "failed", seen: RunSpec[]) =>
   setDeps({ runner: () => ({ kind: "docker", run: async (spec) => (seen.push(spec), { installOk: true, results: Array.from({ length: spec.runs }, () => ({ outcome, durationMs: 1 })), log: "", cpuMs: 5, wallMs: 5 }) }) });
@@ -66,6 +52,21 @@ describe("re-proof", () => {
     expect(seen).toEqual([]);
     expect((await w.reload()).guardDetail).toMatch(/ledger\.py/);
   });
+  test("a test once proven only because the fix's new function was missing is marked for re-proof", async () => {
+    const repo = makeRepo({ "requirements.txt": "", "ledger.py": "def pay(x):\n    return 201\n" }, { "ledger.py": "def pay(x):\n    return 201\n\n\ndef is_duplicate(x):\n    return True\n" });
+    const w = await provenWorld("import ledger\n\ndef test_a():\n    assert ledger.is_duplicate(1)\n");
+    const db = await getDb();
+    await db.update(s.repositories).set({ cloneUrl: repo.dir }).where(eq(s.repositories.id, w.repo.id));
+    const failed = { outcome: "failed" as const, durationMs: 1, message: "AttributeError: module 'ledger' has no attribute 'is_duplicate'" };
+    const [run] = await db.insert(s.timeTravelRuns).values({ incidentId: w.incident.id, attempt: 1, parentSha: repo.parent, fixSha: repo.fix, status: "proven", beforeResults: [failed, failed, failed] }).returning();
+    await db.update(s.memoryTests).set({ runId: run.id }).where(eq(s.memoryTests.id, w.mem.id));
+    const seen: RunSpec[] = [];
+    fakeRunner("failed", seen);
+    const { runReproof } = await import("@/lib/workflows/reproof");
+    expect(await runReproof(w.mem.id)).toBe("reprove");
+    expect(seen).toEqual([]);
+    expect((await w.reload()).guardDetail).toContain("is_duplicate");
+  });
   test("mixed or broken runs leave the status unchanged", async () => {
     const w = await provenWorld();
     setDeps({ runner: () => ({ kind: "docker", run: async () => ({ installOk: false, results: [{ outcome: "error", durationMs: 1 }, { outcome: "error", durationMs: 1 }], log: "", cpuMs: 1, wallMs: 1 }) }) });
@@ -94,14 +95,4 @@ describe("re-proof", () => {
     expect(sun.reproved).toBeGreaterThanOrEqual(1);
     expect((await w.reload()).guardStatus).toBe("guarding");
   });
-});
-
-describe.runIf(dockerAvailable())("re-proof in Docker", () => {
-  test("a real proven test still guards; a test that asserts nothing is weak", async () => {
-    const w = await provenWorld();
-    const { runReproof } = await import("@/lib/workflows/reproof");
-    expect(await runReproof(w.mem.id)).toBe("guarding");
-    const weak = await provenWorld("def test_nothing():\n    assert True\n");
-    expect(await runReproof(weak.mem.id)).toBe("weak");
-  }, 240_000);
 });

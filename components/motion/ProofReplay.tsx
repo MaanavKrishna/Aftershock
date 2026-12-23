@@ -124,7 +124,7 @@ export function ProofReplay() {
 
   const status = stage >= 5 ? "Aftershock on PR #214" : stage >= 4 ? "Settled: INC-12 is guarded" : "INC-12 · live";
   return (
-    <figure ref={root} className="m-0 flex flex-col overflow-hidden rounded-stage border border-border bg-s1 shadow-e2" aria-label="Replay of a real proof: INC-12">
+    <figure ref={root} className="m-0 flex flex-col overflow-hidden rounded-stage border border-border bg-s1 shadow-e2" aria-label="Replay of a sample proof: INC-12">
       <div className="relative border-b border-border-soft bg-sunken px-4 pb-2.5 pt-4 sm:px-5">
         <svg viewBox="0 0 600 56" className="h-14 w-full" preserveAspectRatio="none" aria-hidden="true">
           <line x1="0" x2="600" y1="28" y2="28" className="stroke-border" strokeWidth="1" vectorEffect="non-scaling-stroke" />

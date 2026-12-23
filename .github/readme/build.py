@@ -12,8 +12,8 @@ colour below is a token from app/globals.css. Panels use the dark theme, the
 product's hero theme, and paint their own rounded background, so they look the
 same on GitHub light and dark. Verdict colours (proven, recur, safe,
 inconclusive, flaky) are used for verdicts only, and every verdict has an icon,
-a word and a tint, as in the product. The motif is a seismograph trace that
-spikes at an incident and settles into a proven-green line.
+a word and a tint, as in the product. The motif is a seismograph trace: a bug
+that passes every test unnoticed until a new one stops it.
 
 Type: Geist Sans and Geist Mono, weights 400, 500 and 600 only. Each SVG embeds
 a WOFF2 subset of exactly the glyphs it uses, with system fallbacks, so type
@@ -32,6 +32,7 @@ complete.
 """
 import base64
 import io
+import json
 import math
 import os
 import random
@@ -64,7 +65,9 @@ HEAD = "#0B63CE"
 HEAD_NOTE = "#626B7A"
 GITHUB_LIGHT, GITHUB_DARK = "#FFFFFF", "#0D1117"
 
-VERSION = "0.2.2"
+# The case the hero draws, counted from the results of the runs.
+with open(os.path.join(HERE, "..", "..", "bench", "results.json"), encoding="utf-8") as fh:
+    TESTS = next(r["tests"] for r in json.load(fh) if r["name"] == "marshmallow")
 SITE = "aftershock-mk.vercel.app"
 
 # css class -> (font file, family, weight, fallback)
@@ -406,91 +409,67 @@ def seismic(x0, x1, y, spike, settle, amp, gid, seed=7, width=2.4, cls="draw", d
 
 
 # ================================================================ HERO
+def loud(x0, gate, y, peaks, step, scale=1.0):
+    """The bug's trace: as loud when it leaves the tests as when it went in, because nothing stopped it."""
+    rnd = random.Random(5)
+    pts, x, i = [], x0, 0
+    while x < gate:
+        amp = scale * (10 + sum(a * math.exp(-((x - c) / w) ** 2) for c, w, a in peaks)) * (.62 + .38 * rnd.random())
+        pts.append(f"{x:.1f},{y + (amp if i % 2 else -amp):.1f}")
+        x += step
+        i += 1
+    return "M" + " L".join(pts) + f" L{gate},{y}"
+
+
 def hero():
-    W, H = 1600, 900
-    defs, bg, edge = panel_frame(W, H, 28)
+    W, H = 1600, 896
+    defs, bg, edge = panel_frame(W, H, 28, dots=False)
     L = 72
-    # top bar
     top = (logomark(L, 50, 40)
            + T(L + 54, 79, "Aftershock", "fs", 27, FG, ls=-0.54)
-           + T(W - L, 76, f"V{VERSION} / APACHE-2.0 / HOSTED OR SELF-HOSTED", "fm", 15, FG3, "end", 1.6)
+           + T(W - L, 76, "OPEN SOURCE / APACHE-2.0", "fm", 15, FG3, "end", 1.6)
            + f'<line x1="{L}" y1="124" x2="{W - L}" y2="124" stroke="{BORDER}"/>')
-
-    # headline: the site's tagline
-    lines = ["Every incident", "becomes a test.", "Git history proves it."]
-    size = 96
-    while max(measure(s, "fs", size, -size * .035) for s in lines) > 760:
-        size -= 1
+    lines = ["If an old bug came back,", "would your tests notice?"]
+    size = 112
     ls = round(-size * .035, 2)
-    y0 = 236
     head = ""
     for i, s in enumerate(lines):
-        col = FG if i < 2 else FG2
-        head += f'<g class="fade" style="animation-delay:{.08 * i:.2f}s">' + T(L - 4, y0 + i * size * 1.04, s, "fs", size, col, ls=ls) + "</g>"
-    lede = ["Aftershock turns a production incident into a regression test",
-            "that must fail on the commit before the fix and pass on the fix,",
-            "then guards every pull request against the incident coming back."]
-    lsz = fit(max(lede, key=lambda s: measure(s, "fb", 22)), "fb", 22, 760)
-    lede_svg = "".join(T(L, 508 + i * 34, s, "fr", lsz, FG2) for i, s in enumerate(lede))
+        head += f'<g class="fade" style="animation-delay:{.08 * i:.2f}s">' + T(L - 5, 248 + i * size * 1.02, s, "fs", size, FG if i == 0 else FG2, ls=ls) + "</g>"
+    lede = ["Aftershock brings your past bugs back into today's code, one at a time, and shows what notices.",
+            "Where nothing does, it gets you a test that is proven to catch that bug."]
+    lede_svg = "".join(T(L, 428 + i * 36, s, "fr", 25, FG2) for i, s in enumerate(lede))
 
-    # the proof card: INC-12 from the demo workspace
-    cx, cy, cw, ch = 904, 168, 624, 432
-    p = f'<g class="fade" style="animation-delay:.25s">' + card(cx, cy, cw, ch, 20, S1, BORDER_STRONG)
-    p += T(cx + 32, cy + 50, "INC-12", "fmb", 15, FG3, ls=1.2)
-    sev, sw = chip(cx + 32 + measure("INC-12", "fmb", 15, 1.2) + 14, cy + 45, "SEV-1", 12, RECUR, SOFT[RECUR], cls="fmb", pad=8, h=24, ls=1)
-    p += sev
-    p += T(cx + cw - 32, cy + 50, "ecommerce-api", "fm", 15, FG3, "end")
-    title = "Payment retry charged a customer twice"
-    p += T(cx + 32, cy + 92, title, "fs", fit(title, "fs", 27, cw - 64, -0.4), FG, ls=-0.4)
-    p += f'<line x1="{cx + 32}" y1="{cy + 122}" x2="{cx + cw - 32}" y2="{cy + 122}" stroke="{BORDER}"/>'
-    # git history: parent of fix, then the fix
-    gx = cx + 52
-    r1, r2 = cy + 178, cy + 278
-    p += f'<line x1="{gx}" y1="{cy + 138}" x2="{gx}" y2="{cy + 318}" stroke="{BORDER_STRONG}" stroke-width="2"/>'
-    rows = [(r1, RECUR, "3f2a1c9", "the commit before the fix", False, "FAILS 3/3"),
-            (r2, PROVEN, "aa86f56", "fix: reject duplicate pending payment", True, "PASSES 3/3")]
-    for k, (ry, col, sha, msg, ok, verdict) in enumerate(rows):
-        p += f'<circle cx="{gx}" cy="{ry}" r="9" fill="{S1}" stroke="{col}" stroke-width="3"/>'
-        p += T(gx + 28, ry - 4, sha, "fmm", 19, FG)
-        p += T(gx + 28, ry + 22, msg, "fr", fit(msg, "fr", 16, 270), FG3)
-        for j in range(3):
-            p += cell(cx + cw - 32 - 3 * 40 + 6 + j * 40, ry - 28, ok, 34, "pop", .9 + .45 * k + .1 * j)
-        p += T(cx + cw - 32, ry + 30, verdict, "fmb", 12, col, "end", 1.2)
-    # admitted
-    p += f'<line x1="{cx + 32}" y1="{cy + 344}" x2="{cx + cw - 32}" y2="{cy + 344}" stroke="{BORDER}"/>'
-    pv, pw = pill(cx + 32, cy + 388, "proven", 17, cls="pop", style="animation-delay:1.9s")
-    p += pv
-    path = "tests/aftershock/test_inc_12_payment_retry.py"
-    p += T(cx + 32 + pw + 16, cy + 394, path, "fm", fit(path, "fm", 15, cw - 64 - pw - 16), FG2)
-    p += "</g>"
-
-    # the seismic band
-    by = 742
-    band = ""
-    for k in range(-3, 4):
-        band += f'<line x1="0" y1="{by + k * 22}" x2="{W}" y2="{by + k * 22}" stroke="#FFFFFF" stroke-opacity="{.035 if k else .06}"/>'
-    spike, fix_x, settle = 470, 905, 1180
-    grad, trace = seismic(-10, W + 10, by, spike, settle, 74, "tr", seed=12, width=2.6, delay=.3)
-    marks = ""
-    for x, col, lab, anchor in [(spike, RECUR, "INC-12 INCIDENT", "start"), (fix_x, FG2, "AA86F56 FIX MERGES", "start"),
-                                (settle + 40, PROVEN, "PROVEN / GUARDING EVERY PR", "start")]:
-        marks += (f'<line x1="{x}" y1="{by - 92}" x2="{x}" y2="{by + 70}" stroke="{col}" stroke-opacity=".45" stroke-dasharray="3 5"/>'
-                  f'<circle cx="{x}" cy="{by - 92}" r="3.5" fill="{col}"/>'
-                  + T(x + 12, by - 87, lab, "fmb", 13, col, ls=1.4))
-    foot = (f'<line x1="{L}" y1="836" x2="{W - L}" y2="836" stroke="{BORDER}"/>'
-            + T(L, 868, "CAPTURE / TIME TRAVEL / MEMORY / GUARD", "fm", 14, FG3, ls=1.8)
-            + T(W - L, 868, "SAMPLE: INC-12 FROM THE DEMO WORKSPACE", "fm", 14, FG3, "end", 1.8))
-    body = (f'<defs>{defs}{grad}<radialGradient id="glow"><stop offset="0" stop-color="{SIGNAL}" stop-opacity=".09"/>'
+    # the drawing: one dot for each test marshmallow has, the type checker, and the new test
+    y, rows, gap, fx = 706, 20, 11, 372
+    cols, rest = divmod(TESTS, rows)
+    ty = y - rows * gap / 2
+    types, gate = 1202, 1372
+    field = (f'<rect x="{fx}" y="{ty}" width="{cols * gap}" height="{rows * gap}" fill="url(#test)"/>'
+             + (f'<rect x="{fx + cols * gap}" y="{ty}" width="{gap}" height="{rest * gap}" fill="url(#test)"/>' if rest else ""))
+    d = loud(0, gate, y, [(215, 62, 72), (520, 100, 72), (690, 55, 40), (890, 100, 78), (1290, 50, 70)], 8.4)
+    art = (f'<line x1="0" y1="{y}" x2="{W}" y2="{y}" stroke="{BORDER}"/>{field}'
+           f'<line x1="{types}" y1="{ty}" x2="{types}" y2="{ty + rows * gap}" stroke="{FG3}" stroke-width="2" stroke-dasharray="7 5"/>'
+           f'<path class="draw" pathLength="1" d="{d}" fill="none" stroke="{RECUR}" stroke-width="2.6" stroke-linejoin="round"/>'
+           f'<rect x="{gate - 5}" y="{ty}" width="10" height="{rows * gap}" rx="5" fill="{PROVEN}"/>'
+           f'<path class="draw" pathLength="1" style="animation-delay:2s" d="M{gate},{y}H{W}" fill="none" stroke="{PROVEN}" stroke-width="3"/>')
+    labels = ""
+    for x, title, note, col in [(L, "An old bug comes back", "its fix, 5429f0d4, is undone", RECUR),
+                                (fx, f"{TESTS:,} tests run. None of them notice.", "one dot is one of marshmallow's own tests", FG),
+                                (types - 92, "Nor do the types", "nothing new reported", FG),
+                                (gate - 56, "The new test stops it", "", PROVEN)]:
+        labels += T(x, ty - 56, title, "fs", 20, col, ls=-.2) + (T(x, ty - 30, note, "fr", 16, FG3) if note else "")
+    foot = T(L, 862, "A real bug: from marshmallow import * crashed until April 2025. The tests are counted, the wave is only a drawing.", "fr", 16, FG3)
+    body = (f'<defs>{defs}<pattern id="test" x="{fx}" y="{ty}" width="{gap}" height="{gap}" patternUnits="userSpaceOnUse">'
+            f'<circle cx="{gap / 2}" cy="{gap / 2}" r="2.1" fill="{FG3}"/></pattern>'
+            f'<radialGradient id="glow"><stop offset="0" stop-color="{SIGNAL}" stop-opacity=".13"/>'
             f'<stop offset="1" stop-color="{SIGNAL}" stop-opacity="0"/></radialGradient></defs>'
-            f'<g clip-path="url(#clip)">{bg}<ellipse cx="1216" cy="330" rx="620" ry="380" fill="url(#glow)"/>'
-            f'{top}{head}{lede_svg}{p}{band}{marks}{trace}{foot}</g>{edge}')
-    write("hero.svg", doc(W, H, body, "", "Aftershock. Every incident becomes a test. Git history proves it. Aftershock "
-                          "turns a production incident into a regression test that must fail on the commit before the fix "
-                          "and pass on the fix, then guards every pull request against the incident coming back. A sample "
-                          "incident, INC-12, payment retry charged a customer twice: its test fails 3 of 3 runs on commit "
-                          "3f2a1c9, the commit before the fix, and passes 3 of 3 on the fix aa86f56, so it is proven. "
-                          "Below, a seismograph trace spikes at the incident and settles into a green line once the fix "
-                          "is proven."))
+            f'<g clip-path="url(#clip)">{bg}<ellipse cx="{W / 2}" cy="0" rx="820" ry="420" fill="url(#glow)"/>'
+            f'{top}{head}{lede_svg}{art}{labels}{foot}</g>{edge}')
+    write("hero.svg", doc(W, H, body, "", "Aftershock. If an old bug came back, would your tests notice? Aftershock brings "
+                          "your past bugs back into today's code, one at a time, and shows what notices. Where nothing does, "
+                          "it gets you a test that is proven to catch that bug. A real case, drawn: from marshmallow import * "
+                          f"crashed until April 2025. With its fix undone, the bug passes all {TESTS:,} of marshmallow's tests "
+                          "and its type checker unnoticed, and is stopped by the new test."))
 
 
 # ================================================================ SECTION HEADERS (transparent)
@@ -590,7 +569,7 @@ def how_it_works():
     rl = "passed before the fix? redraft with the failure, up to 3 times"
     body += T((rx0 + rx1) / 2, ry - 14, rl, "fr", 17, FG2, "middle")
 
-    top = (T(M + 2, 70, "HOW AN INCIDENT BECOMES A TEST", "fmb", 16, FG2, ls=2)
+    top = (T(M + 2, 70, "GUARD: HOW A NEW INCIDENT BECOMES A TEST", "fmb", 16, FG2, ls=2)
            + T(W - M, 70, "EVERY RUN: A FRESH MICROVM / NO NETWORK / NO SECRETS", "fm", 15, FG3, "end", 1.8))
     foot = T(M + 2, H - 40, "A model never marks anything proven or safe; only test runs do. Mixed results are never green.",
              "fr", 17, FG3)
@@ -739,29 +718,6 @@ def art_still(aw):
     return g
 
 
-def art_agents(aw):
-    g = card(0, 4, aw, 236, 14, SUNKEN, BORDER_STRONG)
-    for k, c in enumerate((RECUR, INCONCLUSIVE, PROVEN)):
-        g += f'<circle cx="{24 + k * 18}" cy="28" r="5" fill="{c}" fill-opacity=".7"/>'
-    g += T(aw - 20, 33, "MCP /api/mcp", "fm", 12, FG3, "end", 1)
-    lines = [("fmm", SIGNAL, "check_change"), ("fm", FG2, '  ["app/services/payment_service.py"]'),
-             ("fm", FG3, "→ INC-12  Payment retry charged a"), ("fm", FG3, "  customer twice"),
-             ("fm", PROVEN, "  keep: one order, one charge"), ("fm", FG3, "  test: test_inc_12_payment_retry.py")]
-    for k, (cls, col, s) in enumerate(lines):
-        g += T(22, 76 + k * 27, s, cls, fit(s, cls, 15, aw - 44), col)
-    tools = ["check_change", "list_lessons", "get_incident", "ask"]
-    x, y = 0, 278
-    for tl in tools:
-        c, w = chip(x, y, tl, 13, FG2, S2, BORDER, "fm", 10, 30, ls=0)
-        if x + w > aw:
-            x, y = 0, y + 40
-            c, w = chip(x, y, tl, 13, FG2, S2, BORDER, "fm", 10, 30, ls=0)
-        g += c
-        x += w + 8
-    g += T(0, 334, "+ lessons in AGENTS.md and LESSONS.md", "fr", 15, FG3)
-    return g
-
-
 def art_evidence(aw):
     g = card(0, 4, aw, 262, 14, SUNKEN, BORDER_STRONG)
     J = [(FG3, "{"),
@@ -847,23 +803,16 @@ def tiles():
          "04 Still guarding, re-proved weekly. Take today's main, undo the fix, run the test twice. Fails both times: "
          "still guarding. Passes both times: Weak, the bug could come back unnoticed. The fix can't be undone: Drifted, "
          "the fixed lines were rewritten since. A Labs feature.")
-    tile("tile-agents.svg", False, "05", "Coding agents", "Coding agents remember",
-         ["An MCP server answers before the change is made;",
-          "lessons sync into AGENTS.md by pull request."], art_agents,
-         "05 Coding agents remember. An MCP server at /api/mcp: check_change with the files an agent edited returns "
-         "INC-12, payment retry charged a customer twice, the behaviour to keep (one order, one charge) and the test "
-         "that will run. Tools: check_change, list_lessons, get_incident, ask. Lessons also land in AGENTS.md and "
-         "LESSONS.md.")
-    tile("tile-evidence.svg", False, "06", "Audit evidence", "Signed audit evidence",
+    tile("tile-evidence.svg", False, "05", "Audit evidence", "Signed audit evidence",
          ["Each incident's proof and guard history, signed with",
           "Ed25519 and verifiable against a public JWKS."], art_evidence,
-         "06 Signed audit evidence. A JSON bundle with schema aftershock.evidence/v1 holds the incident, the fix, every "
+         "05 Signed audit evidence. A JSON bundle with schema aftershock.evidence/v1 holds the incident, the fix, every "
          "proof attempt, the memory tests, every guarded pull request and the epicenter, signed with Ed25519 (EdDSA) "
          "over RFC 8785 canonical JSON and verifiable with a public JWKS, for SOC 2 and DORA.")
-    tile("tile-isolation.svg", False, "07", "Isolation", "Your code runs isolated",
+    tile("tile-isolation.svg", False, "06", "Isolation", "Your code runs isolated",
          ["Every run gets a fresh microVM. The network is cut",
           "before tests run, and no secrets ever enter it."], art_isolation,
-         "07 Your code runs isolated. Every run is a fresh microVM: clone with a read-only token for one repository, "
+         "06 Your code runs isolated. Every run is a fresh microVM: clone with a read-only token for one repository, "
          "install dependencies with the network on, cut the network before any test runs, then run the tests three "
          "times with no secrets inside.")
 
@@ -881,7 +830,7 @@ def stack():
             ("alert", "Alerts and tickets", "Sentry and PagerDuty; seven more sources in Labs"),
             ("globe", "Browser", "the app and the public site"),
             ("terminal", "CLI and GitHub Action", "/api/v1; checks on your own runners"),
-            ("agent", "Coding agents", "MCP server at /api/mcp")]
+            ("agent", "Coding agents", "the hosted server at /api/mcp")]
     ys = [124 + k * (lh + lg) for k in range(5)]
 
     def box(x, y, w, h, ic, title, sub, col=FG2, fill=S1, delay=0.0, sub2=None):
@@ -927,7 +876,7 @@ def stack():
     rx, rw = 1190, W - M - 1190
     right = [("db", "Postgres", "Neon on Vercel; embedded PGlite locally", "and when self-hosted", PROVEN),
              ("box", "Runner", "Vercel Sandbox microVM, or Docker;", "network cut before tests, no secrets", RECUR),
-             ("spark", "Model provider", "Muse, Vercel AI Gateway or any", "OpenAI-compatible endpoint", FLAKY)]
+             ("spark", "Model provider", "Claude, Vercel AI Gateway or any", "OpenAI-compatible endpoint", FLAKY)]
     rh = 142
     rgap = (ah - 3 * rh) / 2
     for k, (ic, a, b, c, col) in enumerate(right):
@@ -945,7 +894,7 @@ def stack():
           "app/(site) and app/(app) pages, app/api/webhooks, app/api/v1 and app/api/mcp, lib/workflows (time travel, "
           "PR check, Epicenter and nightly, on Vercel Workflow) and lib/domain (pure, unit-tested verdict logic). It "
           "uses Postgres (Neon on Vercel, embedded PGlite locally and self-hosted), a runner (a Vercel Sandbox microVM "
-          "or Docker, network cut before tests, no secrets) and a model provider (Muse, Vercel AI Gateway or any "
+          "or Docker, network cut before tests, no secrets) and a model provider (Claude, Vercel AI Gateway or any "
           "OpenAI-compatible endpoint). Keys are encrypted with AES-256-GCM."))
 
 
@@ -955,26 +904,29 @@ def cta():
     defs, bg, edge = panel_frame(W, H, 28)
     L = 72
     g = logomark(L, 60, 44)
-    head = "Your last incident is waiting."
+    head = "Start with the bugs you already know."
     size = fit(head, "fs", 72, 1000, -2.5)
     g += f'<g class="fade">' + T(L - 3, 196, head, "fs", size, FG, ls=round(-size * .035, 2)) + "</g>"
-    sub = ["Turn it into a test that git history proves. Try Aftershock at",
-           f"{SITE}, or self-host it with Docker Compose."]
+    sub = ["The Drill needs Docker and a full clone of a project that tests with pytest,",
+           "Vitest or Jest. No account and no key."]
     for i, s in enumerate(sub):
         g += T(L, 252 + i * 34, s, "fr", fit(s, "fr", 23, 960), FG2)
     # the button
-    bt = "Try it live"
+    bt = "Run the Drill"
     bw = measure(bt, "fs", 24) + 40 + 34
     bx, by_ = W - L - bw, 150
     g += (f'<g class="pop" style="animation-delay:.4s"><rect x="{bx:.0f}" y="{by_}" width="{bw:.0f}" height="64" rx="12" fill="{SIGNAL}"/>'
           + T(bx + 24, by_ + 41, bt, "fs", 24, ON_SIGNAL)
           + arrow(bx + bw - 44, by_ + 32, bx + bw - 24, by_ + 32, ON_SIGNAL, 2.6, 8) + "</g>")
     g += T(W - L, by_ + 104, "APACHE-2.0 / OPEN SOURCE", "fm", 14, FG3, "end", 1.8)
-    grad, trace = seismic(-10, W + 10, 372, 300, 760, 30, "ctr", seed=3, width=2.2, delay=.2, noise=1.6)
-    svg = (f'<defs>{defs}{grad}</defs><g clip-path="url(#clip)">{bg}'
-           f'<line x1="0" y1="372" x2="{W}" y2="372" stroke="#FFFFFF" stroke-opacity=".05"/>{g}{trace}</g>{edge}')
-    write("cta.svg", doc(W, H, svg, "", f"Your last incident is waiting. Turn it into a test that git history proves. "
-                         f"Try Aftershock at {SITE}, or self-host it with Docker Compose. Apache-2.0."))
+    gate = 1240
+    d = loud(0, gate, 366, [(180, 60, 30), (560, 90, 34), (900, 90, 32), (1130, 50, 34)], 8.4, .9)
+    svg = (f'<defs>{defs}</defs><g clip-path="url(#clip)">{bg}'
+           f'<path class="draw" pathLength="1" d="{d}" fill="none" stroke="{RECUR}" stroke-width="2.2" stroke-linejoin="round"/>'
+           f'<rect x="{gate - 4}" y="322" width="8" height="88" rx="4" fill="{PROVEN}"/>'
+           f'<path d="M{gate},366H{W}" stroke="{PROVEN}" stroke-width="2.6"/>{g}</g>{edge}')
+    write("cta.svg", doc(W, H, svg, "", "Start with the bugs you already know. The Drill needs Docker and a full clone of a "
+                         "project that tests with pytest, Vitest or Jest. No account and no key. Apache-2.0."))
 
 
 # ================================================================ main
@@ -985,15 +937,16 @@ def main():
     assert no >= 4.5 and nd >= 3.0, (no, nd)
     hero()
     for name, idx, title, note in [
-        ("h-how.svg", "01", "How it works", "incident / proof / guard"),
-        ("h-features.svg", "02", "What it does", "capture / prove / remember / guard"),
-        ("h-see.svg", "03", "See it", "the demo workspace"),
-        ("h-start.svg", "04", "Get started", "hosted / docker compose / development"),
-        ("h-hood.svg", "05", "Under the hood", "next.js / postgres / microvms"),
-        ("h-docs.svg", "06", "Documentation", "every guide in docs/"),
-        ("h-status.svg", "07", "Status", f"v{VERSION} / current limits"),
-        ("h-contribute.svg", "08", "Contributing", "issues and pull requests welcome"),
-        ("h-licence.svg", "09", "Licence", "apache-2.0"),
+        ("h-features.svg", "01", "What it does", "drill / close / guard"),
+        ("h-start.svg", "02", "Try it", "docker / no account / no key"),
+        ("h-results.svg", "03", "What it found", "counted, failures included"),
+        ("h-agents.svg", "04", "For coding agents", "plugin / local server / hosted server"),
+        ("h-guard.svg", "05", "Guard your pull requests", "incidents become proven tests"),
+        ("h-hood.svg", "06", "Under the hood", "next.js / postgres / microvms"),
+        ("h-docs.svg", "07", "Documentation", "every guide in docs/"),
+        ("h-status.svg", "08", "Status", "what it doesn't do"),
+        ("h-contribute.svg", "09", "Contributing", "issues and pull requests welcome"),
+        ("h-licence.svg", "10", "Licence", "apache-2.0"),
     ]:
         header(name, idx, title, note)
     how_it_works()

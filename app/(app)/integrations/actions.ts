@@ -6,7 +6,7 @@ import { authorize, currentScope } from "@/lib/auth/scope";
 import { getDb } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { encrypt, decrypt } from "@/lib/crypto";
-import type { FormState } from "../actions";
+import type { FormState } from "../actions/shared";
 import type { IntakeKind } from "@/lib/db/schema";
 import { flagEnabled } from "@/lib/flags";
 import { audit } from "@/lib/data/lifecycle";
@@ -24,14 +24,14 @@ async function sourceFrom(form: FormData, scope: Scope): Promise<SourceDef | nul
   return def;
 }
 
-async function upsert(workspaceId: string, kind: IntakeKind | "model", config: Record<string, string>, secret?: string) {
+async function upsert(workspaceId: string, kind: IntakeKind | "model", config: Record<string, string>, secret?: string, clearSecret = false) {
   const db = await getDb();
   const [existing] = await db.select().from(s.integrations).where(and(eq(s.integrations.workspaceId, workspaceId), eq(s.integrations.kind, kind)));
   const merged = { ...(existing?.config ?? {}), ...config };
   await db
     .insert(s.integrations)
     .values({ workspaceId, kind, config: merged, enabled: true, secretCiphertext: secret ? encrypt(secret) : null })
-    .onConflictDoUpdate({ target: [s.integrations.workspaceId, s.integrations.kind], set: { config: merged, enabled: true, ...(secret ? { secretCiphertext: encrypt(secret) } : {}) } });
+    .onConflictDoUpdate({ target: [s.integrations.workspaceId, s.integrations.kind], set: { config: merged, enabled: true, ...(secret ? { secretCiphertext: encrypt(secret) } : clearSecret ? { secretCiphertext: null } : {}) } });
 }
 
 export async function saveMapping(_p: FormState, form: FormData): Promise<FormState> {
@@ -94,28 +94,34 @@ export async function testDelivery(_p: FormState, form: FormData): Promise<FormS
 export async function saveModel(_p: FormState, form: FormData): Promise<FormState> {
   const { session, allowed } = await authorize("manageIntegrations");
   if (!allowed) return { error: "Only owners and admins can do this." };
+  const { isPublicHttpsUrl, keepsKey, PROVIDERS } = await import("@/lib/model/provider");
   const provider = String(form.get("provider"));
-  if (!["muse", "gateway", "custom"].includes(provider)) return { error: "Choose a provider." };
-  const model = String(form.get("model") ?? "").trim();
+  if (!PROVIDERS.includes(provider as (typeof PROVIDERS)[number])) return { error: "Choose a provider." };
+  const model = provider === "claude" ? "" : String(form.get("model") ?? "").trim();
   const baseUrl = String(form.get("baseUrl") ?? "").trim();
-  if (provider !== "muse" && !model) return { error: "Enter a model name." };
-  const { isPublicHttpsUrl } = await import("@/lib/model/provider");
+  if ((provider === "gateway" || provider === "custom") && !model) return { error: "Enter a model name." };
   if (provider === "custom" && !isPublicHttpsUrl(baseUrl)) return { error: "The base URL must be a public https:// address (no localhost or private networks)." };
   const key = String(form.get("apiKey") ?? "").trim();
-  await upsert(session.workspaceId, "model", { provider, model, ...(provider === "custom" ? { baseUrl } : {}) }, key || undefined);
+  const [before] = await (await getDb()).select().from(s.integrations).where(and(eq(s.integrations.workspaceId, session.workspaceId), eq(s.integrations.kind, "model")));
+  const drop = Boolean(before?.secretCiphertext) && !keepsKey(before.config, { provider, baseUrl });
+  await upsert(session.workspaceId, "model", { provider, model, ...(provider === "custom" ? { baseUrl } : {}) }, key || undefined, drop);
   revalidatePath("/integrations");
+  if (drop && !key) return { ok: "Saved. The previous key was removed because it belonged to the old provider. Add a key if the server doesn't have one." };
   return { ok: "Saved. Use “Test connection” to check it." };
 }
 
 export async function testModel(): Promise<FormState> {
   const { session } = await currentScope();
   try {
-    const { complete } = await import("@/lib/model/provider");
+    const { complete, workspaceModel } = await import("@/lib/model/provider");
     const t0 = Date.now();
-    const res = await complete(session.workspaceId, [{ role: "user", content: 'Reply with exactly {"ok": true}' }]);
-    await (await getDb()).insert(s.deliveries).values({ workspaceId: session.workspaceId, kind: "model", event: "connection test", detail: `${((Date.now() - t0) / 1000).toFixed(1)}s · ${res.model}`, ok: true });
+    const ping = (role: "routine" | "hard") => complete(session.workspaceId, [{ role: "user", content: 'Reply with exactly {"ok": true}' }], { role });
+    const both = Boolean((await workspaceModel(session.workspaceId))?.hardModel);
+    const res = await Promise.all(both ? [ping("routine"), ping("hard")] : [ping("routine")]);
+    const names = res.map((r) => r.model).join(" and ");
+    await (await getDb()).insert(s.deliveries).values({ workspaceId: session.workspaceId, kind: "model", event: "connection test", detail: `${((Date.now() - t0) / 1000).toFixed(1)}s · ${names}`, ok: true });
     revalidatePath("/integrations");
-    return { ok: `Connected to ${res.model}.` };
+    return { ok: `Connected to ${names}.` };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "The model did not respond." };
   }

@@ -1,6 +1,7 @@
 "use client";
 import { useActionState } from "react";
-import { syncLessonsAction, type FormState } from "@/app/(app)/actions";
+import { syncLessonsAction } from "@/app/(app)/actions/repositories";
+import type { FormState } from "@/app/(app)/actions/shared";
 import { SelectField, FormMessage } from "@/components/ui/Field";
 import { buttonClass } from "@/components/ui/Button";
 

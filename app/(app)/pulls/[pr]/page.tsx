@@ -13,7 +13,7 @@ import { CheckCard } from "@/components/app/CheckCard";
 import { KeyValue } from "@/components/app/bits";
 import { incidentKey } from "@/lib/domain/ids";
 import { duration, stamp } from "@/lib/format";
-import { requestSuggestedFix } from "../../actions";
+import { requestSuggestedFix } from "../../actions/checks";
 import { OverrideForm } from "./OverrideForm";
 import { can } from "@/lib/auth/roles";
 

@@ -1,6 +1,6 @@
 import { ButtonLink } from "@/components/ui/Button";
 import { WorkspaceForm } from "@/app/(app)/settings/forms";
-import { setFlag } from "@/app/(app)/actions";
+import { setFlag } from "@/app/(app)/actions/workspace";
 import { FLAGS, flagEnabled, type Flag } from "@/lib/flags";
 import { planFor } from "@/lib/billing/plans";
 import { hours } from "@/lib/format";

@@ -92,6 +92,8 @@ describe("scoped writes", () => {
     await w.sc.upsertIntegration("model", { provider: "custom" });
     const [model] = await w.sc.integrations();
     expect(model).toMatchObject({ config: { provider: "custom" }, secretCiphertext: "secret-1" });
+    await w.sc.upsertIntegration("model", { provider: "claude" }, null);
+    expect((await w.sc.integrations()).find((i) => i.kind === "model")?.secretCiphertext).toBeNull();
     await w.sc.setMemberRole(w.user.id, "admin");
     expect((await w.sc.me(w.user.id))?.role).toBe("admin");
   });
@@ -99,7 +101,7 @@ describe("scoped writes", () => {
 
 describe("overrideCheck action", () => {
   test("refuses members, short reasons and unknown checks, then records the override with activity", async () => {
-    const { overrideCheck } = await import("@/app/(app)/actions");
+    const { overrideCheck } = await import("@/app/(app)/actions/checks");
     const w = await world();
     const form = (checkId: string, reason: string) => {
       const f = new FormData();
@@ -120,7 +122,8 @@ describe("overrideCheck action", () => {
   });
 
   test("dismissing and editing go through the workspace scope", async () => {
-    const { dismissSuggestedFix, editIncident } = await import("@/app/(app)/actions");
+    const { dismissSuggestedFix } = await import("@/app/(app)/actions/timeTravel");
+    const { editIncident } = await import("@/app/(app)/actions/incidents");
     const [a, b] = [await world(), await world()];
     who.current = { workspaceId: b.ws.id, userId: b.user.id, role: "owner" };
     const f = new FormData();

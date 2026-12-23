@@ -1,6 +1,6 @@
 {
   "name": "aftershock",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Every incident becomes a regression test that git history proves, then guards every pull request.",
   "license": "Apache-2.0",
   "homepage": "https://aftershock-mk.vercel.app",
@@ -21,15 +21,19 @@
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:fast": "vitest run --exclude \"tests/docker/**\"",
+    "test:docker": "vitest run tests/docker",
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --experimental-strip-types scripts/migrate.mts",
     "build:cli": "esbuild cli/aftershock.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/aftershock.mjs --alias:@=. --banner:js='#!/usr/bin/env node'",
     "vercel-build": "node scripts/vercel-build.mjs",
     "verify": "npm run typecheck && npm test && npm run build && npm run build:cli && npm audit --omit=dev --audit-level=high",
-    "build:action": "esbuild cli/aftershock.ts --bundle --platform=node --format=esm --target=node20 --outfile=action/dist/aftershock.mjs --alias:@=. --banner:js='#!/usr/bin/env node' --log-level=warning"
+    "build:plugin": "esbuild cli/mcpServer.ts --bundle --platform=node --format=esm --target=node20 --outfile=plugins/aftershock/server/aftershock-mcp.mjs --alias:@=. --log-level=warning",
+    "build:action": "esbuild cli/aftershock.ts --bundle --platform=node --format=esm --target=node20 --outfile=action/dist/aftershock.mjs --external:./drill --external:./close --external:./mcp --alias:@=. --banner:js='#!/usr/bin/env node' --log-level=warning"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
     "@electric-sql/pglite": "^0.6.3",
     "@neondatabase/serverless": "^1.2.2",
     "@octokit/app": "^16.1.5",
@@ -76,6 +80,7 @@
       "esbuild": "^0.25.12"
     },
     "zod": "$zod",
+    "minimatch@^10": "^11.0.22",
     "undici@^6": "^6.29.1",
     "undici@^7": "^7.30.1"
   },

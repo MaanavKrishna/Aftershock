@@ -4,16 +4,16 @@ import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 import { THEME_SCRIPT } from "@/lib/theme";
 
-const description = "Aftershock turns each production incident into a regression test that git history proves, then guards every pull request against it.";
+const description = "Aftershock brings your past bugs back into today’s code, one at a time, and shows what notices. Where nothing does, it gets you a test proven to catch that bug.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL ?? "http://127.0.0.1:3000"),
-  title: { default: "Aftershock — incidents become proven tests", template: "%s · Aftershock" },
+  title: { default: "Aftershock: would your tests notice an old bug coming back?", template: "%s · Aftershock" },
   description,
   applicationName: "Aftershock",
   alternates: { canonical: "/" },
-  openGraph: { type: "website", siteName: "Aftershock", title: "Aftershock — incidents become proven tests", description },
-  twitter: { card: "summary_large_image", title: "Aftershock — incidents become proven tests", description },
+  openGraph: { type: "website", siteName: "Aftershock", title: "Aftershock: would your tests notice an old bug coming back?", description },
+  twitter: { card: "summary_large_image", title: "Aftershock: would your tests notice an old bug coming back?", description },
   manifest: "/manifest.webmanifest",
 };
 

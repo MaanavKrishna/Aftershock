@@ -15,7 +15,7 @@ async function provenWorld() {
   await db.update(s.incidents).set({ status: "proven", parentSha: w.git.parent, fixPr: 7 }).where(eq(s.incidents.id, w.incident.id));
   const fail = { outcome: "failed" as const, durationMs: 12, message: "assert 201 == 400" };
   const pass = { outcome: "passed" as const, durationMs: 10 };
-  const [run] = await db.insert(s.timeTravelRuns).values({ incidentId: w.incident.id, attempt: 1, status: "proven", testPath: "tests/aftershock/test_inc_1.py", testCode: LEDGER_TEST, beforeResults: [fail, fail, fail], fixResults: [pass, pass, pass], log: "pytest output", model: "m", runner: "sandbox", finishedAt: new Date() }).returning();
+  const [run] = await db.insert(s.timeTravelRuns).values({ incidentId: w.incident.id, attempt: 1, parentSha: w.git.parent, fixSha: w.git.fix, status: "proven", testPath: "tests/aftershock/test_inc_1.py", testCode: LEDGER_TEST, beforeResults: [fail, fail, fail], fixResults: [pass, pass, pass], log: "pytest output", model: "m", runner: "sandbox", finishedAt: new Date() }).returning();
   const [mem] = await db.insert(s.memoryTests).values({ workspaceId: w.ws.id, incidentId: w.incident.id, repoId: w.repo.id, runId: run.id, path: "tests/aftershock/test_inc_1.py", fn: "test_retry_is_rejected", code: LEDGER_TEST, guardStatus: "guarding" }).returning();
   const [check] = await db.insert(s.prChecks).values({ workspaceId: w.ws.id, repoId: w.repo.id, prNumber: 41, title: "refactor", headSha: "a".repeat(40), baseSha: "b".repeat(40), testedSha: "c".repeat(40), status: "done", verdict: "recur", overridden: true }).returning();
   await db.insert(s.prCheckResults).values({ checkId: check.id, memoryTestId: mem.id, selectedBy: "files", runs: [fail, fail, fail], verdict: "recur" });
@@ -46,6 +46,15 @@ test("the evidence bundle records the proof, the guard history and overrides, si
   const jwks = await (await keys()).json();
   expect(verifyBundle(bundle, jwks)).toBe(true);
   expect(verifyBundle({ ...bundle, payload: { ...p, incident: { ...p.incident, status: "unproven" } } }, jwks)).toBe(false);
+});
+
+test("each attempt keeps the commits it ran on, even after the incident points at another fix", async () => {
+  const w = await provenWorld();
+  const db = await getDb();
+  await db.insert(s.timeTravelRuns).values({ incidentId: w.incident.id, attempt: 0, status: "rejected" }); // made before commits were recorded
+  await db.update(s.incidents).set({ fixSha: "e".repeat(40), parentSha: "d".repeat(40) }).where(eq(s.incidents.id, w.incident.id));
+  const p = (await (await get("1", w.auth)).json()).payload;
+  expect(p.proof.map((x: { beforeTheFix: { sha: string | null }; onTheFix: { sha: string | null } }) => [x.beforeTheFix.sha, x.onTheFix.sha])).toEqual([[null, null], [w.git.parent, w.git.fix]]);
 });
 
 test("evidence is only served to the incident's own workspace", async () => {

@@ -17,11 +17,15 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-python@v5   # or actions/setup-node, setup-go, setup-java, ruby/setup-ruby
         with: { python-version: "3.13" }
-      - uses: MaanavKrishna/Aftershock/action@v0.2.2
+      - uses: MaanavKrishna/Aftershock/action@v0.3.0
         with:
           token: ${{ secrets.AFTERSHOCK_TOKEN }}
           install: pip install -r requirements.txt pytest
 ```
+
+Never run this action on `pull_request_target`: it would run a stranger's code with your secrets. `pull_request` is safe.
+
+Keep `fetch-depth: 0`. With the whole history, the comment can also say which past bug fixes wrote the lines a pull request removes or edits. That section is for information and never changes the result.
 
 Inputs: `token` (required), `install`, `framework`, `tests` (default `tests/aftershock`), `working-directory`, `pr`, `url`. Exit code 1 means an incident would recur; 2 means inconclusive.
 

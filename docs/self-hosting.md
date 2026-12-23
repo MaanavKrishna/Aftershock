@@ -20,7 +20,7 @@ Run all of Aftershock on one machine you control: the app, its database, and tes
    cp .env.example .env
    ```
 
-   Set at least `AUTH_SECRET` (32+ random characters), `APP_URL`, `CRON_SECRET`, the `GITHUB_*` and `AUTH_GITHUB_*` values, and a model (`MODEL_API_KEY`, or a custom endpoint configured later under Integrations).
+   Set at least `AUTH_SECRET` (32+ random characters), `APP_URL`, `CRON_SECRET`, the `GITHUB_*` and `AUTH_GITHUB_*` values, and a model (`ANTHROPIC_API_KEY`, or a custom endpoint configured later under Integrations).
 3. Create the run folder and start:
 
    ```bash

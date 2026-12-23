@@ -1,5 +1,6 @@
 import { test, expect } from "vitest";
-import { FRAMEWORK_IDS, frameworkDef, isFramework, detectFramework, MISSING_CODE } from "@/lib/runner/frameworks";
+import { FRAMEWORK_IDS, frameworkDef, isFramework } from "@/lib/runner/frameworks";
+import { detectRecipe } from "@/lib/runner/recipe";
 
 const reader = (files: Record<string, string>) => async (p: string) => files[p] ?? null;
 
@@ -10,10 +11,10 @@ test("the registry knows every framework and rejects others", () => {
 });
 
 test("detection reads the repository's manifests", async () => {
-  expect(await detectFramework(reader({ "package.json": JSON.stringify({ devDependencies: { vitest: "3" } }), "package-lock.json": "{}" }))).toEqual({ framework: "vitest", install: "npm ci", language: "TypeScript" });
-  expect(await detectFramework(reader({ "package.json": JSON.stringify({ devDependencies: { jest: "29" } }) }))).toEqual({ framework: "jest", install: "npm install", language: "TypeScript" });
-  expect(await detectFramework(reader({ "requirements.txt": "pytest" }))).toEqual({ framework: "pytest", install: "pip install -r requirements.txt", language: "Python" });
-  expect(await detectFramework(reader({ "pyproject.toml": "[project]" }))).toEqual({ framework: "pytest", install: "pip install -e .", language: "Python" });
+  expect(await detectRecipe(reader({ "package.json": JSON.stringify({ devDependencies: { vitest: "3" } }), "package-lock.json": "{}" }))).toEqual({ framework: "vitest", install: "npm ci", installPlain: "npm ci --ignore-scripts", language: "TypeScript" });
+  expect(await detectRecipe(reader({ "package.json": JSON.stringify({ devDependencies: { jest: "29" } }) }))).toEqual({ framework: "jest", install: "npm install", installPlain: "npm install --ignore-scripts", language: "TypeScript" });
+  expect(await detectRecipe(reader({ "requirements.txt": "pytest" }))).toEqual({ framework: "pytest", install: "pip install -r requirements.txt", language: "Python" });
+  expect(await detectRecipe(reader({ "pyproject.toml": "[project]" }))).toEqual({ framework: "pytest", install: "pip install -e .", language: "Python" });
 });
 
 test("sandbox images use managed images, not deprecated runtimes", () => {
@@ -29,6 +30,7 @@ test("test files, setup files and test names per framework", () => {
   expect(py.testName("def test_total(cart):\n  pass")).toBe("test_total");
   const vt = frameworkDef("vitest");
   expect(vt.isTestFile("src/cart.test.ts")).toBe(true);
+  expect(vt.isTestFile("src/cart.test-d.ts")).toBe(true);
   expect(vt.isSetupFile("vitest.config.ts")).toBe(true);
   expect(vt.testName(`it("keeps totals positive", () => {})`)).toBe("keeps totals positive");
 });
@@ -43,12 +45,6 @@ test("draft paths follow each framework's layout", () => {
   expect(frameworkDef("vitest").definesTest("const x = 1")).toBe(false);
 });
 
-test("missing-code errors cover every language", () => {
-  expect(MISSING_CODE.test("ModuleNotFoundError: No module named 'x'")).toBe(true);
-  expect(MISSING_CODE.test("Cannot find module './cart'")).toBe(true);
-  expect(MISSING_CODE.test("assert 1 == 2")).toBe(false);
-});
-
 test("Playwright: flagged, junit output, drafts are .spec.ts files", () => {
   const d = frameworkDef("playwright");
   expect(d.flag).toBe("langPlaywright");
@@ -57,13 +53,18 @@ test("Playwright: flagged, junit output, drafts are .spec.ts files", () => {
   expect(d.checkDraftPath("e2e/aftershock/inc_3.spec.ts", "e2e/aftershock")).toBeNull();
   expect(d.checkDraftPath("e2e/aftershock/inc_3.test.py", "e2e/aftershock")).toMatch(/spec\.ts/);
   expect(d.definesTest('test("cart totals", async ({ page }) => {})')).toBe(true);
-  expect(d.missingCode.test("net::ERR_CONNECTION_REFUSED")).toBe(false);
 });
 
 test("Playwright is detected when it is the only JavaScript test runner, with drafts under its testDir", async () => {
   const pkg = JSON.stringify({ devDependencies: { "@playwright/test": "1.55.0" } });
-  expect(await detectFramework(reader({ "package.json": pkg, "playwright.config.ts": "export default defineConfig({ testDir: './tests/e2e', webServer: {} })" }))).toEqual({ framework: "playwright", install: "npm install", language: "TypeScript", testDir: "tests/e2e/aftershock" });
-  expect(await detectFramework(reader({ "package.json": pkg }))).toEqual({ framework: "playwright", install: "npm install", language: "TypeScript", testDir: "e2e/aftershock" });
+  expect(await detectRecipe(reader({ "package.json": pkg, "playwright.config.ts": "export default defineConfig({ testDir: './tests/e2e', webServer: {} })" }))).toEqual({ framework: "playwright", install: "npm install", installPlain: "npm install --ignore-scripts", language: "TypeScript", testDir: "tests/e2e/aftershock" });
+  expect(await detectRecipe(reader({ "package.json": pkg }))).toEqual({ framework: "playwright", install: "npm install", installPlain: "npm install --ignore-scripts", language: "TypeScript", testDir: "e2e/aftershock" });
   const both = JSON.stringify({ devDependencies: { "@playwright/test": "1", vitest: "3" } });
-  expect((await detectFramework(reader({ "package.json": both }))).framework).toBe("vitest");
+  expect((await detectRecipe(reader({ "package.json": both }))).framework).toBe("vitest");
+});
+
+test("a JavaScript test is recognised however it is written", () => {
+  const { definesTest } = frameworkDef("vitest");
+  for (const code of ["it('a', f)", "test.each([[1, f(2)]])('a', f)", "it.each`a|b`('x', f)", "it.skipIf(process.platform !== 'linux')('a', f)", "test.concurrent.only('a', f)"]) expect(definesTest(code), code).toBe(true);
+  for (const code of ["submit(x)", "const x = 1", "describe('a', f)"]) expect(definesTest(code), code).toBe(false);
 });

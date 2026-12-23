@@ -8,7 +8,7 @@ One Next.js 16 (App Router) application. Pure decision logic is separated from I
  Alerts ──────► │ /api/webhooks/<source>  ├─► lib/workflows ───┼──► Runner (Vercel Sandbox / Docker)
  (9 sources)    │ lib/integrations        ┘     │              │        one VM per run, no secrets
  CLI / CI ────► │ /api/v1/*                     ▼              │
- Browser ─────► │ app/(app) pages ──► lib/db ──► Postgres      │──► Model (Muse / AI Gateway / custom)
+ Browser ─────► │ app/(app) pages ──► lib/db ──► Postgres      │──► Model (Claude / AI Gateway / custom)
                 └──────────────────────────────────────────────┘
 ```
 
@@ -32,23 +32,43 @@ One Next.js 16 (App Router) application. Pure decision logic is separated from I
 
 **Daily** (`lib/workflows/daily.ts`, started by the daily cron) re-checks each memory test once on the default branch as its own step (`lib/workflows/nightly.ts`) and keeps 14 nights of health.
 
+**Drill** (`lib/drill`, `lib/close`) runs on a developer's machine or in CI, never on the server. `--upload` sends the result, without code or test output, to `POST /api/v1/drills` (`lib/drill/upload.ts` is both what the CLI sends and what the server accepts). It is stored in two tables:
+
+- `drills`: one row per run, unique by repository, commit and start time, so sending it twice changes nothing.
+- `drill_results`: one row per fix and drill, with what noticed it. The state of a gap (open, closed, or dismissed with a reason) belongs to the fix: a new drill copies it, and a change is written to every drill of that repository.
+
+Both go with their repository or workspace, and are part of the export. `lib/domain/drill.ts` decides what counts as a gap and `lib/domain/tremor.ts` draws it.
+
+**Why these lines are here** (`lib/history/touched.ts`): `aftershock check` compares a pull request with its base, asks `git blame` who wrote the lines it removes or edits, and keeps the commits that look like bug fixes. They arrive with the check report, are stored in `pr_checks.past_fixes`, and only ever reach the comment, not the verdict.
+
 Each workflow is a deterministic `"use workflow"` function calling `"use step"` functions. On Vercel the Workflow SDK makes them durable; locally and in tests the same code runs in-process (`lib/workflows/start.ts`).
 
 ## Code layout
 
 ```
-app/(site)/            public site: home, pricing, security, docs, sign in
-app/(app)/             product: overview, incidents, time travel, memory, pull requests,
-                       repositories, integrations, settings, onboarding; server actions
+app/(site)/            public site: home, product, pricing, security, evidence, docs, changelog
+app/(auth)/            sign in
+app/(app)/             product: overview, incidents, time travel, memory, pull requests, drills, insights,
+                       repositories, integrations, settings, onboarding
+app/(app)/actions/     server actions, one file per topic (integrations, notifications and Ask keep
+                       theirs beside their page); shared.ts holds what they share
+app/report/            read-only reliability report behind a secret link
+app/.well-known/       public keys that verify evidence bundles
 app/api/auth/          GitHub OAuth, demo sign-in, workspace switch, sign out
 app/api/webhooks/      GitHub and every alert source (signature- or token-verified, rate-limited)
 app/api/v1/            HTTP API (token or session)
+app/api/mcp/           MCP endpoint for coding agents
+app/api/badge/         public README badge
+app/api/health/        health check
 app/api/cron/          nightly re-check
 components/ui/         Pill, Card, Button, Field, Strip, Logo
-components/app/        sidebar, top bar, shared rows
+components/app/        sidebar, top bar, shared rows, settings tabs, insights charts
+components/app/drills/ the Drills page: the tremor picture, the gaps, the table, and how to run a first drill
 components/site/       marketing header/footer, hero, pricing
+components/motion/     motion setup (respects reduced motion) and the proof replay
 lib/domain/            verdicts, admission, relevance, fault lines, epicenter, lessons, ids
-lib/db/                Drizzle schema, client (Neon or PGlite), workspace-scoped queries, demo seed
+lib/db/                Drizzle schema, client (Neon or PGlite), demo seed
+lib/db/queries/        workspace-scoped queries, one file per topic, put together by scoped() in scope.ts
 lib/auth/              sessions (jose), GitHub OAuth, roles, API tokens
 lib/runner/            Runner interface; Docker and Vercel Sandbox; JUnit parsing; framework adapters
 lib/git/               commit resolution, file reads and history via the GitHub API or git CLI
@@ -56,10 +76,34 @@ lib/model/             provider config, fencing of untrusted text, prompts, vali
 lib/github/            App client, REST calls, webhook routing, comments, bot PRs, suggestions
 lib/integrations/      source registry (sources.ts), signatures, receive() and intake
 lib/workflows/         time travel, PR check, suggested fix, epicenter, retro-check, nightly
+lib/timetravel/        what the workflows depend on (runner, drafter, bot PR, tokens), which tests replace
+lib/incidents/         creating incidents, linking similar past ones, suggesting a merged PR as the fix
+lib/config/            reads .aftershock/config.yaml from a repository
+lib/evidence/          evidence bundles: collecting, canonical JSON, Ed25519 signing and verifying
+lib/notify/            activity feed, notification outbox, Slack and webhook delivery, weekly digest
+lib/data/              audit entries, deletion of incidents, repositories, workspaces and accounts, CSV
+lib/billing/           plans and their allowances, metering of sandbox time
+lib/mcp/               both MCP servers: messages (protocol.ts), the hosted tools (tools.ts) and the local ones that read git (local.ts)
+lib/drill/             the Drill: undoes past fixes in today's code and reports what notices; upload.ts is what it may send
+lib/close/             writes a test for a gap the Drill found, and keeps it only when running it proves it
+lib/history/           finds likely past fixes, the tests that came with them, and which ones wrote the lines a change edits
+lib/reviewers/         tests an AI reviewer on past changes that introduced a bug, mixed with good ones
+lib/docs/              renders docs/*.md and CHANGELOG.md for the site
+lib/net/               outbound requests that refuse private addresses
+lib/obs/               one-line JSON logs and request ids
 lib/http/              absolute URLs, rate limiting
 cli/                   aftershock CLI (bundled with esbuild)
+plugins/aftershock/    Claude Code plugin: the local MCP server, bundled, and the drill and close skills
+bench/                 what the Drill and Close did on 20 public projects, the rules set beforehand, and the scripts used
+action/                GitHub Action that runs a pull request's memory tests, with the bundled CLI
+scripts/               database migrations, demo-data removal, sandbox snapshot clean-up, Vercel build
 drizzle/               SQL migrations
-tests/unit, tests/integration, e2e/
+tests/unit/            unit tests, in folders that mirror lib/
+tests/integration/     tests of several parts together, with an in-memory database; no Docker
+tests/docker/          tests that run real containers; skipped when Docker isn't running
+tests/support/         helpers the tests share: fixture repositories and workspaces
+tests/fixtures/        sample test reports
+e2e/                   Playwright tests of the whole app
 ```
 
 ## Lists and paging

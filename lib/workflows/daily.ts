@@ -30,10 +30,10 @@ async function sweepNotifications(): Promise<number> {
   return (await deliverDue({ limit: 500 })).sent;
 }
 
-async function visibility(): Promise<number> {
+async function repositories(): Promise<number> {
   "use step";
-  const { refreshVisibility } = await import("@/lib/github/visibility");
-  return refreshVisibility();
+  const { refreshRepositories } = await import("@/lib/github/repositories");
+  return refreshRepositories();
 }
 
 async function digests(day: string): Promise<number> {
@@ -56,6 +56,7 @@ async function purge(day: string): Promise<{ repositories: number; workspaces: n
  */
 export async function daily(day: string): Promise<{ day: string; nightly: number; failed: number; retention: { logs: number; deliveries: number; notifications: number }; notified: number; reproved: number; purged: { repositories: number; workspaces: number } }> {
   "use workflow";
+  await repositories().catch(() => 0); // first: re-checks read each repository's default branch
   const ids = await memoryTestIds();
   let failed = 0;
   for (const id of ids) {
@@ -79,7 +80,6 @@ export async function daily(day: string): Promise<{ day: string; nightly: number
   }
   await digests(day).catch(() => 0);
   const notified = await sweepNotifications();
-  await visibility().catch(() => 0);
   const kept = await retention(day);
   const purged = await purge(day);
   return { day, nightly: ids.length, failed, retention: kept, notified, reproved, purged };

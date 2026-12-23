@@ -3,7 +3,7 @@ import { mergeCommitForPr } from "@/lib/github/pulls";
 
 const client = (data: unknown, fail = false) => ({
   request: async (route: string, params: Record<string, unknown>) => {
-    if (fail) throw new Error("404");
+    if (fail) throw Object.assign(new Error("Not Found"), { status: 404 });
     expect(route).toBe("GET /repos/{owner}/{repo}/pulls/{pull_number}");
     expect(params).toEqual({ owner: "o", repo: "r", pull_number: 2 });
     return { data };
@@ -18,6 +18,11 @@ test("unmerged, missing or unreadable pull requests resolve to null", async () =
   expect(await mergeCommitForPr(client({ merged: false, merge_commit_sha: "x" }), "o/r", 2)).toBeNull();
   expect(await mergeCommitForPr(client({}, true), "o/r", 2)).toBeNull();
   expect(await mergeCommitForPr(null, "o/r", 2)).toBeNull();
+});
+
+test("a rate limit or outage is an error, never “not merged”", async () => {
+  const down = { request: async () => { throw Object.assign(new Error("API rate limit exceeded"), { status: 403 }); } };
+  await expect(mergeCommitForPr(down, "o/r", 2)).rejects.toThrow(/rate limit/);
 });
 
 test("the test merge commit is used once GitHub has computed mergeability", async () => {

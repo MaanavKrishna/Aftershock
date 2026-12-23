@@ -4,6 +4,7 @@ import * as s from "@/lib/db/schema";
 import { incidentKey } from "@/lib/domain/ids";
 import { complete } from "./provider";
 import { fence, FENCE_RULE } from "./fence";
+import { ASK_SCHEMA } from "./schemas";
 import { parseModelJson } from "./validate";
 import { createLimiter } from "@/lib/http/rateLimit";
 
@@ -56,7 +57,7 @@ export async function askAftershock(workspaceId: string, question: string): Prom
     const res = await complete(workspaceId, [
       { role: "system", content: SYSTEM },
       { role: "user", content: `${fence("question", q)}\n\n${fence("incidents", context)}` },
-    ]);
+    ], { schema: ASK_SCHEMA });
     const out = parseModelJson(res.text) as { answer?: unknown; cite?: unknown };
     const allowed = new Map(ranked.map(({ i }) => [incidentKey(ws.incidentPrefix, i.number), i]));
     const keys = Array.isArray(out.cite) ? [...new Set(out.cite.filter((k): k is string => typeof k === "string" && allowed.has(k)))] : [];

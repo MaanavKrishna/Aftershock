@@ -8,14 +8,14 @@ export const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 export const FRAMEWORK_IDS = ["pytest", "vitest", "jest", "go", "junit", "rspec", "playwright"] as const;
 export type Framework = (typeof FRAMEWORK_IDS)[number];
 
-type Read = (path: string) => Promise<string | null>;
-
 export type FrameworkDef = {
   id: Framework;
   label: string;
   language: string;
   /** Docker image for the local runner. */
   dockerImage: string;
+  /** For the Drill, which runs whole suites: tests often need git or a compiler, and one that can't run can't catch anything. */
+  fullImage?: string;
   /** Vercel Sandbox managed image. */
   sandboxImage: string;
   /** Install phase (network allowed), wrapping the repository's own install command. */
@@ -24,6 +24,12 @@ export type FrameworkDef = {
   command(testPath: string, junitPath: string): string;
   /** The same, run directly in a checkout that is already set up (CI / --in-place). */
   inPlaceCommand(testPath: string, junitPath: string): string;
+  /**
+   * Runs many tests at once (the whole suite when `files` is empty). Only frameworks the Drill supports have it.
+   * `related` limits the run to tests that import those source files, where the framework can work that out.
+   */
+  suite?(junitPath: string, opts: { files?: string[]; related?: string[]; args?: string }): string;
+  findsRelated?: boolean;
   isTestFile(path: string): boolean;
   isSetupFile(path: string): boolean;
   definesTest(code: string): boolean;
@@ -32,8 +38,6 @@ export type FrameworkDef = {
   checkDraftPath(path: string, testDir: string): string | null;
   /** A short instruction for the model on naming and location. */
   draftHint(testDir: string): string;
-  /** Errors meaning "the code under test does not exist at this commit". */
-  missingCode: RegExp;
   /** Files whose contents decide the installed dependencies (the install cache key). */
   lockfiles: string[];
   /** Labs flag a workspace needs before this framework is used. */
@@ -56,19 +60,35 @@ const pytest: FrameworkDef = {
   label: "pytest",
   language: "Python",
   dockerImage: "python:3.12-slim",
+  fullImage: "python:3.12",
   sandboxImage: "vercel/sandbox/python:3.14",
-  setup: (install) => `${pythonVenv} && . .venv/bin/activate && ${install} && pip install -q pytest`,
+  setup: (install) => `${pythonVenv} && . .venv/bin/activate && ${install} && (python -c 'import pytest' 2>/dev/null || pip install -q pytest)`,
   command: (t, j) => `. .venv/bin/activate && python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   inPlaceCommand: (t, j) => `python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
-  isTestFile: (p) => /(^|\/)(test_[^/]+|[^/]+_test)\.py$/.test(p),
+  suite: (j, { files = [], args = "" }) => {
+    // Without a root of its own pytest picks one from the files it is given, and then names the same test differently in each run.
+    const run = (extra: string) => `python -m pytest -q --rootdir=. -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} --continue-on-collection-errors ${extra} ${args} --maxfail=0 ${files.map(q).join(" ")}`;
+    // Exit 4 is a usage error: usually addopts for a plugin that isn't installed (coverage), so try without them.
+    // Exit 5 means it found no tests: some projects name them *_tests.py and run them with unittest.
+    return `. .venv/bin/activate && (${run("")}; s=$?; case $s in 4) ${run("-o addopts=")};; 5) ${run("-o 'python_files=test_*.py *_test.py *_tests.py'")};; *) exit $s;; esac)`;
+  },
+  isTestFile: (p) => /(^|\/)(test_[^/]+|[^/]+_tests?)\.py$/.test(p),
   isSetupFile: (p) => /(^|\/)conftest\.py$/.test(p),
   definesTest: (code) => /^\s*(async\s+)?def test_\w+\s*\(/m.test(code),
   testName: (code) => code.match(/def (test_\w+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/^(test_\w+|\w+_test)\.py$/.test(p.split("/").pop()!) ? null : "pytest drafts must be test_*.py files"),
   draftHint: (dir) => `${dir}/test_<name>.py`,
-  missingCode: /collection failure|ImportError|ModuleNotFoundError|NameError|has no attribute/i,
   defaultTestDir: "tests/aftershock",
   lockfiles: ["requirements.txt", "requirements-dev.txt", "pyproject.toml", "poetry.lock", "uv.lock", "Pipfile.lock", "setup.py", "setup.cfg"],
+};
+
+/** The project's own tools, here or higher up in a monorepo. Not npx: npm refuses to run in projects that ask for another package manager. */
+export const BIN = `export PATH="${["", "/..", "/../..", "/../../.."].map((up) => `$PWD${up}/node_modules/.bin`).join(":")}:$PATH"`;
+
+/** Runs Vitest and makes sure its report ends up at `j`. A project's own settings can send it elsewhere, and then Vitest only names the place. */
+const vitest = (args: string, j: string) => {
+  const [log, status] = [q(`${j}.log`), q(`${j}.status`)];
+  return `${BIN} && mkdir -p "$(dirname ${q(j)})" && { { vitest ${args} --reporter=junit --outputFile=${q(j)} 2>&1; echo $? > ${status}; } | tee ${log}; [ -s ${q(j)} ] || cp "$(sed -n 's/^.*JUNIT report written to //p' ${log} | tail -n 1)" ${q(j)} 2>/dev/null; exit "$(cat ${status})"; }`;
 };
 
 const js = (id: "vitest" | "jest"): FrameworkDef => ({
@@ -76,32 +96,43 @@ const js = (id: "vitest" | "jest"): FrameworkDef => ({
   label: id,
   language: "TypeScript",
   dockerImage: "node:22-slim",
+  fullImage: "node:22",
   sandboxImage: "vercel/sandbox/node:22",
   setup: (install) => (id === "jest" ? `${install} && npm install --no-save --no-audit --no-fund jest-junit` : install),
   command: (t, j) =>
     id === "vitest"
-      ? `npx vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}`
-      : `JEST_JUNIT_OUTPUT_FILE=${q(j)} npx jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+      ? vitest(`run ${q(t)}`, j)
+      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest --runTestsByPath ${q(t)} --ci --reporters=default --reporters=jest-junit`,
   inPlaceCommand: (t, j) =>
     id === "vitest"
-      ? `npx vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}`
-      : `JEST_JUNIT_OUTPUT_FILE=${q(j)} npx jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
-  isTestFile: (p) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(p),
+      ? vitest(`run ${q(t)}`, j)
+      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest --runTestsByPath ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+  findsRelated: true,
+  // Jest's --reporters takes every word after it, so files come first. They are given as paths, because Jest reads a bare name as a pattern.
+  suite: (j, { files = [], related = [], args = "" }) => {
+    const paths = (related.length ? related : files).map(q).join(" ");
+    return id === "vitest"
+      ? vitest(`${related.length ? "related --run" : "run"} --coverage.enabled=false --bail=0 ${args} ${paths}`, j)
+      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest ${paths && (related.length ? "--findRelatedTests " : "--runTestsByPath ")}${paths} --ci --bail=0 --coverage=false ${args} --reporters=default --reporters=jest-junit`;
+  },
+  isTestFile: (p) => /(^|[./])(test|spec)(-d)?\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),
-  definesTest: (code) => /\b(test|it)(\.each\([^)]*\))?\s*\(/.test(code),
+  definesTest: (code) => /\b(test|it)(\.\w+(\((?:[^()]|\([^()]*\))*\)|`[^`]*`)?)*\s*\(/.test(code),
   testName: (code) => code.match(/\b(?:test|it)\(\s*["'`]([^"'`]+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/\.(test|spec)\.[cm]?[jt]sx?$/.test(p) ? null : `${id} drafts must be *.test.ts or *.test.js files`),
   draftHint: (dir) => `${dir}/<name>.test.ts`,
-  missingCode: /failed to load|Cannot find module|is not a function|is not exported|does not provide an export|is not defined/i,
   defaultTestDir: "tests/aftershock",
-  lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", ".npmrc"],
+  lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc"],
 });
 
 
 // Go: tests live next to their package (same package name), and only TestAftershock* runs.
 const GO_ENV = 'export GOPATH="$PWD/.aftershock-go" GOMODCACHE="$PWD/.aftershock-go/mod" GOCACHE="$PWD/.aftershock-go/cache" GOBIN="$PWD/.aftershock-go/bin" GOTOOLCHAIN=local GOFLAGS=-modcacherw';
 const goPkg = (testPath: string) => `./${testPath.includes("/") ? testPath.slice(0, testPath.lastIndexOf("/")) : "."}`;
-const goTest = (t: string, j: string) => `"$GOBIN/gotestsum" --junitfile ${q(j)} --format standard-quiet -- -count=1 -run '^TestAftershock' ${q(goPkg(t))}`;
+// gotestsum only reports "[build failed]", so compile first and put the compiler's own words in the report.
+const goTest = (t: string, j: string) =>
+  `mkdir -p .aftershock-out && if go test -count=1 -run '^$' ${q(goPkg(t))} > .aftershock-out/build.log 2>&1; then ${goSum(t, j)}; else printf '<testsuite errors="1"><testcase name="build"><error message="%s"/></testcase></testsuite>' "$(grep -m1 -E '^[^#].*\\.go:[0-9]+' .aftershock-out/build.log | sed 's/&/\\&amp;/g; s/</\\&lt;/g; s/"/\\&quot;/g' | cut -c1-400)" > ${q(j)}; cat .aftershock-out/build.log; exit 1; fi`;
+const goSum = (t: string, j: string) => `"$GOBIN/gotestsum" --junitfile ${q(j)} --format standard-quiet -- -count=1 -run '^TestAftershock' ${q(goPkg(t))}`;
 
 const go: FrameworkDef = {
   id: "go",
@@ -121,7 +152,6 @@ const go: FrameworkDef = {
   testName: (code) => code.match(/func\s+(TestAftershock\w*)/)?.[1],
   checkDraftPath: (p) => (/(^|\/)aftershock_\w+_test\.go$/.test(p) ? null : "Go drafts must be aftershock_<name>_test.go files next to the package they test"),
   draftHint: () => "<the package directory of the changed file>/aftershock_<name>_test.go, in the same package, with a test function named TestAftershock<Name>(t *testing.T)",
-  missingCode: /undefined: |no required module provides package|cannot find package|build failed|setup failed/i,
   lockfiles: ["go.mod", "go.sum"],
 };
 
@@ -168,7 +198,6 @@ const junit: FrameworkDef = {
   testName: (code) => code.match(/class\s+(\w+)/)?.[1],
   checkDraftPath: (p) => (/(^|\/)src\/test\/(java|kotlin)\/(.+\/)?Aftershock\w*Test\.(java|kt)$/.test(p) ? null : "Java and Kotlin drafts must be src/test/java/<package>/Aftershock<Name>Test.java (or .kt under src/test/kotlin)"),
   draftHint: () => "src/test/java/<the package of the changed class, as folders>/Aftershock<Name>Test.java (Kotlin: src/test/kotlin/…/Aftershock<Name>Test.kt), in the same package, using JUnit 5 @Test",
-  missingCode: /cannot find symbol|package \S+ does not exist|Unresolved reference|NoSuchMethodError|NoClassDefFoundError/i,
   lockfiles: ["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradle/libs.versions.toml", "gradle/wrapper/gradle-wrapper.properties"],
 };
 
@@ -179,7 +208,8 @@ x = ->(s) { CGI.escapeHTML(s.to_s)[0, 500] }
 d = (JSON.parse(File.read(ARGV[0])) rescue nil)
 if d.nil? || d["examples"].to_a.empty?
   why = d ? d["messages"].to_a.join(" ") : (File.read(ARGV[1]) rescue "rspec did not run")
-  why = why[/(uninitialized constant[^\\n]*|cannot load such file[^\\n]*|undefined method[^\\n]*|[A-Z]\\w*Error[^\\n]*)/] || why
+  # "NameError:" comes on its own line, before the line that says what is missing
+  why = why[/(uninitialized constant[^\\n]*|cannot load such file[^\\n]*|undefined (local variable or )?method[^\\n]*)/] || why[/[A-Z]\\w*Error[^\\n]*/] || why
   puts %(<testsuite errors="1"><testcase name="load"><error message="#{x.(why)}"/></testcase></testsuite>)
 else
   cases = d["examples"].map do |e|
@@ -216,7 +246,6 @@ const rspec: FrameworkDef = {
   testName: (code) => code.match(/\bit\s*\(?\s*["']([^"']+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/_spec\.rb$/.test(p) ? null : "RSpec drafts must be *_spec.rb files"),
   draftHint: (dir) => `${dir}/<name>_spec.rb`,
-  missingCode: /uninitialized constant|cannot load such file|undefined method|NameError|LoadError/i,
   lockfiles: ["Gemfile", "Gemfile.lock", ".ruby-version"],
 };
 
@@ -242,8 +271,7 @@ const playwright: FrameworkDef = {
   testName: (code) => code.match(/\btest\(\s*["'`]([^"'`]+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/\.spec\.[jt]s$/.test(p) ? null : "Playwright drafts must be *.spec.ts files"),
   draftHint: (dir) => `${dir}/<name>.spec.ts (import { test, expect } from "@playwright/test"; use page and baseURL)`,
-  missingCode: /Cannot find module|is not a function|is not exported/i,
-  lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", ".npmrc", "playwright.config.ts", "playwright.config.js"],
+  lockfiles: ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc", "playwright.config.ts", "playwright.config.js"],
 };
 
 const DEFS: Record<Framework, FrameworkDef> = { pytest, vitest: js("vitest"), jest: js("jest"), go, junit, rspec, playwright };
@@ -254,35 +282,4 @@ export function frameworkDef(id: Framework): FrameworkDef {
 
 export function isFramework(x: unknown): x is Framework {
   return typeof x === "string" && (FRAMEWORK_IDS as readonly string[]).includes(x);
-}
-
-export const MISSING_CODE = new RegExp(Object.values(DEFS).map((d) => d.missingCode.source).join("|"), "i");
-
-/** Picks the framework and install command from the repository's manifests. */
-export async function detectFramework(read: Read): Promise<{ framework: Framework; install: string; language: string; testDir?: string }> {
-  const pkg = await read("package.json");
-  if (pkg) {
-    let deps: Record<string, unknown> = {};
-    try {
-      const json = JSON.parse(pkg);
-      deps = { ...json.dependencies, ...json.devDependencies };
-    } catch {
-      // unreadable package.json: fall through to the defaults below
-    }
-    const lock = (await read("package-lock.json")) !== null;
-    const install = lock ? "npm ci" : "npm install";
-    if (deps["@playwright/test"] && !deps.vitest && !deps.jest) {
-      // Playwright only finds tests inside its configured testDir, so drafts go there.
-      const cfg = (await read("playwright.config.ts")) ?? (await read("playwright.config.js")) ?? "";
-      const dir = cfg.match(/testDir\s*:\s*["'`]\.?\/?([^"'`]*?)\/?["'`]/)?.[1];
-      return { framework: "playwright", install, language: "TypeScript", testDir: dir ? `${dir}/aftershock` : "e2e/aftershock" };
-    }
-    return { framework: deps.vitest ? "vitest" : "jest", install, language: "TypeScript" };
-  }
-  if ((await read("pom.xml")) !== null || (await read("build.gradle")) !== null || (await read("build.gradle.kts")) !== null) return { framework: "junit", install: "true", language: "Java" };
-  if ((await read("Gemfile")) !== null) return { framework: "rspec", install: "bundle install", language: "Ruby" };
-  if ((await read("go.mod")) !== null) return { framework: "go", install: "go mod download", language: "Go" };
-  if ((await read("requirements.txt")) !== null) return { framework: "pytest", install: "pip install -r requirements.txt", language: "Python" };
-  if ((await read("pyproject.toml")) !== null) return { framework: "pytest", install: "pip install -e .", language: "Python" };
-  return { framework: "pytest", install: "true", language: "Python" };
 }

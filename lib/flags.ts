@@ -7,7 +7,6 @@ export const FLAGS = {
   langPlaywright: "Frontend incidents (Playwright)",
   intakeExtra: "incident.io, Rootly, Opsgenie, Datadog, Linear, Jira and generic webhooks",
   notifications: "Slack and outbound webhooks",
-  mcp: "MCP server for coding agents",
   badge: "Public README badge",
   reproof: "Weekly still-guarding re-proof",
   testStrength: "Test strength by mutation after each proof",

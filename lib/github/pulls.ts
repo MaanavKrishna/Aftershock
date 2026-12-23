@@ -11,8 +11,10 @@ export async function mergeCommitForPr(client: Client | null, fullName: string, 
     const { data } = await client.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", { owner, repo, pull_number: pr });
     const d = data as { merged?: boolean; merge_commit_sha?: string | null };
     return d.merged && d.merge_commit_sha ? d.merge_commit_sha : null;
-  } catch {
-    return null;
+  } catch (err) {
+    // Only "no such pull request" means unmerged; a rate limit or outage must not read that way.
+    if ((err as { status?: number }).status === 404) return null;
+    throw err;
   }
 }
 

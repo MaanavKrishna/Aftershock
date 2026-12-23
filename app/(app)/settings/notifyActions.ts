@@ -10,7 +10,7 @@ import { audit } from "@/lib/data/lifecycle";
 import { checkTargetUrl } from "@/lib/net/safeFetch";
 import { newStandardSecret } from "@/lib/integrations/signatures";
 import { NOTIFY_EVENT_IDS } from "@/lib/notify/format";
-import type { FormState } from "../actions";
+import type { FormState } from "../actions/shared";
 
 const MAX_TARGETS = 10;
 

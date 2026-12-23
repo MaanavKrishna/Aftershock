@@ -36,6 +36,8 @@ export const PullRequest = (p: P) => <Svg {...p}><circle cx="6" cy="6" r="2.5" /
 export const Branch = (p: P) => <Svg {...p}><circle cx="6" cy="5.5" r="2.5" /><circle cx="6" cy="18.5" r="2.5" /><circle cx="18" cy="8" r="2.5" /><path d="M6 8v8M18 10.5c0 4-6 3-11 6" /></Svg>;
 export const Bolt = (p: P) => <Svg {...p}><path d="M13 3 5 13.5h6L10 21l9-11h-6z" /></Svg>;
 export const Memory = (p: P) => <Svg {...p}><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 9h8M8 12h8M8 15h5" /></Svg>;
+/** A tremor breaking the surface. */
+export const Tremor = (p: P) => <Svg {...p}><path d="M3 10h5M16 10h5" /><path d="m12 21-1.5-3 3-2.5-3.5-3 4-3L10 6l2-3" /></Svg>;
 export const Chart = (p: P) => <Svg {...p}><path d="M4 20V4M4 20h16" /><path d="m7 15 4-4 3 3 5-6" /></Svg>;
 export const Gear = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M4.4 4.4l2.1 2.1M17.5 17.5l2.1 2.1M2.5 12h3M18.5 12h3M4.4 19.6l2.1-2.1M17.5 6.5l2.1-2.1" /></Svg>;
 export const Plug = (p: P) => <Svg {...p}><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" /></Svg>;

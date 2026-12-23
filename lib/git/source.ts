@@ -3,7 +3,7 @@ import { GithubSource } from "./github";
 import type { GitSource } from "./types";
 import { frameworkDef, type Framework } from "@/lib/runner/frameworks";
 
-export { NotReproducible, type GitSource, type Resolved } from "./types";
+export { HistoryUnavailable, NotReproducible, type GitSource, type Resolved } from "./types";
 
 /** GitHub repositories are read through the REST API (no git binary on Vercel); anything else through the git CLI. */
 export async function sourceFor(repo: { cloneUrl: string; fullName: string }, token?: string): Promise<GitSource> {

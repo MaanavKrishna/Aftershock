@@ -1,6 +1,7 @@
 import { complete } from "./provider";
 import { fence } from "./fence";
 import { TRIAGE_SYSTEM } from "./prompts";
+import { TRIAGE_SCHEMA } from "./schemas";
 import { parseModelJson } from "./validate";
 
 export type Candidate = { id: string; key: string; title: string; expected: string; files: string[] };
@@ -18,7 +19,7 @@ export async function triageIncidents(workspaceId: string, pr: { title: string; 
           fence("candidates", candidates.map((c) => `${c.id} · ${c.key} · ${c.title} · expected: ${c.expected} · files: ${c.files.join(", ")}`).join("\n")),
         ].join("\n\n"),
       },
-    ]);
+    ], { schema: TRIAGE_SCHEMA });
     const out = parseModelJson(res.text) as { add?: unknown };
     const known = new Set(candidates.map((c) => c.id));
     return Array.isArray(out.add) ? [...new Set(out.add.filter((x): x is string => typeof x === "string" && known.has(x)))] : [];

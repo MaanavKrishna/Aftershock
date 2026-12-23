@@ -1,6 +1,8 @@
 "use client";
 import { useActionState } from "react";
-import { saveWorkspace, createToken, type FormState } from "../actions";
+import { saveWorkspace } from "../actions/workspace";
+import { createToken } from "../actions/tokens";
+import type { FormState } from "../actions/shared";
 import { Button } from "@/components/ui/Button";
 import { FormMessage, SelectField, TextField } from "@/components/ui/Field";
 import { CopyText } from "@/components/ui/CopyText";

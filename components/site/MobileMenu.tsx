@@ -33,7 +33,7 @@ export function MobileMenu({ items }: { items: readonly (readonly [string, strin
       <nav aria-label="Mobile" className="fixed inset-x-0 top-16 flex max-h-[calc(100dvh-4rem)] flex-col gap-1 overflow-y-auto border-b border-border bg-canvas px-4 pb-6 pt-3 shadow-e2">
         <NavLinks items={items} variant="sheet" />
         <Link href="/signin" className="flex min-h-12 items-center rounded-control px-3 text-body font-medium text-fg no-underline hover:bg-s2">Sign in</Link>
-        <ButtonLink href="/signin" size="lg" className="mt-3 w-full">Install on GitHub</ButtonLink>
+        <ButtonLink href="/docs/drill" size="lg" className="mt-3 w-full">Run the Drill</ButtonLink>
       </nav>
     </details>
   );

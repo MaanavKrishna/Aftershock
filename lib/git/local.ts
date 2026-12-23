@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { NotReproducible, REF, type GitSource, type Resolved } from "./types";
+import { NotReproducible, REF, type GitSource, type History, type Resolved } from "./types";
 
 function git(args: string[], timeoutMs = 120_000): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
@@ -57,7 +57,7 @@ export class LocalSource implements GitSource {
     if (!parentSha) throw new NotReproducible("The fix is the repository’s first commit, so there is no “before the fix” to travel back to.");
     const title = (await git(["-C", dir, "log", "-1", "--format=%s", fixSha])).out.trim();
     const files = (await git(["-C", dir, "diff", "--name-only", parentSha, fixSha])).out.split("\n").map((f) => f.trim()).filter(Boolean);
-    const diff = (await git(["-C", dir, "diff", "--unified=3", parentSha, fixSha])).out.slice(0, 40_000);
+    const diff = (await git(["-C", dir, "diff", "--unified=3", parentSha, fixSha])).out.slice(0, 400_000);
     return { fixSha, parentSha, title, changedFiles: files, diff };
   }
 
@@ -73,9 +73,11 @@ export class LocalSource implements GitSource {
     return r.ok ? r.out.split("\n").filter(Boolean) : [];
   }
 
-  async firstParentChain(sha: string, max: number): Promise<{ sha: string; subject: string }[]> {
-    if (!REF.test(sha)) return [];
-    const r = await git(["-C", this.dir, "log", "--first-parent", `-n${max}`, "--format=%H%x09%s", sha]);
-    return r.ok ? r.out.split("\n").filter(Boolean).map((l) => ({ sha: l.split("\t")[0], subject: l.split("\t").slice(1).join("\t") })) : [];
+  async firstParentChain(sha: string, max: number): Promise<History> {
+    if (!REF.test(sha)) return { commits: [], reachedRoot: false };
+    const r = await git(["-C", this.dir, "log", "--first-parent", `-n${max}`, "--format=%H%x09%P%x09%s", sha]);
+    const rows = r.ok ? r.out.split("\n").filter(Boolean).map((l) => l.split("\t")) : [];
+    const shallow = (await git(["-C", this.dir, "rev-parse", "--is-shallow-repository"])).out.trim() === "true";
+    return { commits: rows.map(([c, , ...subject]) => ({ sha: c, subject: subject.join("\t") })), reachedRoot: rows.length > 0 && rows.at(-1)![1] === "" && !shallow };
   }
 }

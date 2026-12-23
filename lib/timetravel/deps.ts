@@ -14,6 +14,8 @@ export type DraftInput = {
   feedback?: string;
   hint?: string;
   previous?: string;
+  /** An earlier draft in this run failed or never arrived. */
+  retry?: boolean;
 };
 export type Draft = { path: string; code: string; model: string; tokens?: number };
 export interface Drafter {

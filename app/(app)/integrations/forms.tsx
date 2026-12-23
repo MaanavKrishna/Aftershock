@@ -1,6 +1,6 @@
 "use client";
 import { useActionState } from "react";
-import type { FormState } from "../actions";
+import type { FormState } from "../actions/shared";
 import { rotateSecret, saveMapping, saveSecret, testDelivery, saveModel, testModel } from "./actions";
 import { Button } from "@/components/ui/Button";
 import { FormMessage, TextField } from "@/components/ui/Field";
@@ -82,7 +82,7 @@ export function ModelForm({ provider, model, baseUrl }: { provider: string; mode
   const [t, test, p2] = useActionState<FormState, FormData>(async () => testModel(), {});
   return (
     <div className="flex flex-col gap-5">
-      <form action={save} className="flex flex-col gap-4">
+      <form action={save} className="group/model flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <span className="text-callout font-medium text-fg" aria-hidden="true">
             Provider
@@ -92,18 +92,19 @@ export function ModelForm({ provider, model, baseUrl }: { provider: string; mode
             label="Provider"
             value={provider}
             options={[
-              { value: "muse", label: "Muse" },
+              { value: "claude", label: "Claude" },
               { value: "gateway", label: "AI Gateway" },
               { value: "custom", label: "Custom" },
+              ...(provider === "muse" ? [{ value: "muse", label: "Muse" }] : []),
             ]}
           />
-          <span className="text-caption text-fg-3">Muse uses the server key. AI Gateway takes one key for many models. Custom is any OpenAI-compatible endpoint.</span>
+          <span className="text-caption text-fg-3">Claude uses Haiku 5.5 for everyday work and Sonnet 5.6 for harder drafts and repairs. AI Gateway takes one key for many models. Custom is any OpenAI-compatible endpoint.</span>
         </div>
-        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+        <div className="grid gap-4 group-has-[[value=claude]:checked]/model:hidden sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
           <TextField label="Model" name="model" defaultValue={model} placeholder="model name" mono />
           <TextField label="Base URL (custom only)" name="baseUrl" defaultValue={baseUrl} placeholder="https://your-endpoint/v1" mono />
         </div>
-        <TextField label="API key" name="apiKey" type="password" autoComplete="off" placeholder="Leave empty to keep the current key" hint="Encrypted at rest. Never sent to a sandbox." />
+        <TextField label="API key" name="apiKey" type="password" autoComplete="off" placeholder="Leave empty to keep the current key" hint="Encrypted at rest. Never sent to a sandbox. Leave empty to use the server's key, if it has one." />
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={p1}>
             Save model

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
 type Bucket = { count: number; resetAt: number };
@@ -61,8 +62,26 @@ export function limitedWorkspace(key: string): NextResponse | null {
   return tooMany(perWorkspace(key));
 }
 
+/** API requests with an unknown token are counted per address, so inventing a new token never buys a new allowance. */
+const badTokens = createLimiter({ limit: 300, windowMs: 60_000 });
+/** Tokens this process has seen work. They are never refused because someone behind the same address sends bad ones. */
+const goodTokens = new Set<string>();
+const fingerprint = (auth: string) => createHash("sha256").update(auth).digest("base64");
+export function recordGoodToken(req: NextRequest): void {
+  if (goodTokens.size > 10_000) goodTokens.clear();
+  goodTokens.add(fingerprint(req.headers.get("authorization") ?? ""));
+}
+export function recordBadToken(req: NextRequest): void {
+  badTokens(`tok:${ipOf(req)}`);
+}
+
 /** Returns a 429 response when the caller is over its limit, otherwise null. */
 export function limited(req: NextRequest, kind: "webhook" | "api"): NextResponse | null {
+  const auth = req.headers.get("authorization");
+  if (kind === "api" && auth && !goodTokens.has(fingerprint(auth))) {
+    const blocked = tooMany(badTokens.peek(`tok:${ipOf(req)}`));
+    if (blocked) return blocked;
+  }
   const r = (kind === "webhook" ? webhooks : api)(`${kind}:${req.nextUrl.pathname.split("/").slice(0, 4).join("/")}:${clientKey(req, kind)}`);
   return r.ok ? null : NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { "retry-after": String(r.retryAfterSeconds) } });
 }

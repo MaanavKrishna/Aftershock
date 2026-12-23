@@ -31,14 +31,9 @@ test("numeric character references in failure messages are decoded", () => {
   const xml = `<testsuite><testcase name="t"><failure message="AssertionError: assert -1000 == 0&#10; +  where -1000 = total_cents()&#x27;x&#x27;">x</failure></testcase></testsuite>`;
   expect(parseJUnit(xml, 0).message).toBe("AssertionError: assert -1000 == 0\n +  where -1000 = total_cents()'x'");
 });
-test("a test whose imports fail is marked as missing code", async () => {
-  const { codeAbsent } = await import("@/lib/runner/junit");
-  expect(codeAbsent({ outcome: "error", durationMs: 0, message: "The test file failed to load" })).toBe(true);
-  expect(codeAbsent({ outcome: "error", durationMs: 0, message: "ModuleNotFoundError: No module named 'shop.receipt'" })).toBe(true);
-  expect(codeAbsent({ outcome: "error", durationMs: 0, message: "Dependency install failed (exit 1)" })).toBe(false);
-  expect(codeAbsent({ outcome: "failed", durationMs: 0, message: "AttributeError: 'Cart' object has no attribute 'item_count'" })).toBe(true);
-  expect(codeAbsent({ outcome: "failed", durationMs: 0, message: "assert 1 == 3" })).toBe(false);
-  expect(codeAbsent({ outcome: "passed", durationMs: 0 })).toBe(false);
+test("a pytest collection failure says which import was missing", () => {
+  const xml = `<testsuite errors="1"><testcase name="tests.test_a"><error message="collection failure">tests/test_a.py:1: in &lt;module&gt;\n    from shop import refund\nE   ImportError: cannot import name &#x27;refund&#x27; from &#x27;shop&#x27;</error></testcase></testsuite>`;
+  expect(parseJUnit(xml, 0)).toMatchObject({ outcome: "error", message: "collection failure: ImportError: cannot import name 'refund' from 'shop'" });
 });
 test("several JUnit files concatenated into one report are read as one run", () => {
   const a = `<?xml version="1.0"?><testsuite name="A"><testcase name="ok"/></testsuite>`;

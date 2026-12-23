@@ -19,7 +19,8 @@ import { AutoRefresh } from "@/components/app/AutoRefresh";
 import { ProofTimeline } from "@/components/app/ProofTimeline";
 import { incidentKey } from "@/lib/domain/ids";
 import { stamp, timeAgo } from "@/lib/format";
-import { acceptSuggestedFix, addAnotherTest, addNote, deleteIncidentAction, dismissSuggestedFix, linkFix, rerunRelated, retryTimeTravel, searchEpicenter } from "../../actions";
+import { acceptSuggestedFix, addAnotherTest, dismissSuggestedFix, linkFix, rerunRelated, retryTimeTravel, searchEpicenter } from "../../actions/timeTravel";
+import { addNote, deleteIncidentAction } from "../../actions/incidents";
 import { ConfirmDelete } from "@/components/app/ConfirmDelete";
 import { can } from "@/lib/auth/roles";
 

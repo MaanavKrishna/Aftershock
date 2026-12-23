@@ -9,7 +9,7 @@ import { fieldsFromIssue } from "@/lib/domain/issueBody";
 
 const clip = (f: { trigger: string; observed: string; expected: string }) => ({ trigger: f.trigger.slice(0, 2000), observed: f.observed.slice(0, 4000), expected: f.expected.slice(0, 2000) });
 
-type Repo = { id: number; name: string; full_name: string; private?: boolean };
+type Repo = { id: number; name: string; full_name: string; private?: boolean; default_branch?: string };
 type Payload = Record<string, any>; // GitHub payloads; only the fields read below are trusted, after the signature check.
 
 async function workspaceByInstallation(installationId: number | undefined) {
@@ -40,8 +40,10 @@ async function addRepos(workspaceId: string, repos: Repo[]) {
       continue;
     }
     const d = await github.detectFramework(workspaceId, r.full_name);
+    // Installation deliveries don't say which branch is the default, so ask.
+    const details = await github.repoDetails(workspaceId, r.full_name);
     const { frameworkDef } = await import("@/lib/runner/frameworks");
-    await db.insert(s.repositories).values({ workspaceId, githubRepoId: String(r.id), fullName: r.full_name, name: r.name, cloneUrl: `https://github.com/${r.full_name}.git`, framework: d.framework, installCmd: d.install, language: d.language, testDir: d.testDir ?? frameworkDef(d.framework).defaultTestDir, isPrivate: typeof r.private === "boolean" ? r.private : null });
+    await db.insert(s.repositories).values({ workspaceId, githubRepoId: String(r.id), fullName: r.full_name, name: r.name, cloneUrl: `https://github.com/${r.full_name}.git`, framework: d.framework, installCmd: d.install, language: d.language, testDir: d.testDir ?? frameworkDef(d.framework).defaultTestDir, isPrivate: typeof r.private === "boolean" ? r.private : (details?.isPrivate ?? null), ...(details ? { defaultBranch: details.defaultBranch } : {}) });
   }
 }
 
@@ -86,6 +88,12 @@ export async function handleGithubEvent(name: string, p: Payload): Promise<{ not
 
   const repo = p.repository?.full_name ? await repoByFullName(ws.id, p.repository.full_name) : null;
   if (!repo) return { note: "repository not tracked" };
+  // Every delivery names the current default branch: follow it when it was renamed or switched.
+  const branch = p.repository.default_branch;
+  if (typeof branch === "string" && branch && branch !== repo.defaultBranch) {
+    await db.update(s.repositories).set({ defaultBranch: branch }).where(eq(s.repositories.id, repo.id));
+    repo.defaultBranch = branch;
+  }
 
   if (name === "issues" && p.action === "closed") {
     const label = (ws.settings.issueLabel ?? "incident").toLowerCase();
@@ -132,12 +140,12 @@ export async function handleGithubEvent(name: string, p: Payload): Promise<{ not
       return { note: "merged" };
     }
     if (["opened", "synchronize", "reopened", "ready_for_review"].includes(p.action)) {
-      const { files, diff } = await github.prFiles(ws.id, repo.fullName, pr.number);
+      const { files, diff, count, truncated } = await github.prFiles(ws.id, repo.fullName, pr.number);
       const checkRunId = await github.createCheckRun(ws.id, repo.fullName, pr.head.sha);
       const [prev] = await db.select().from(s.prChecks).where(and(eq(s.prChecks.repoId, repo.id), eq(s.prChecks.prNumber, pr.number))).limit(1);
       const [check] = await db
         .insert(s.prChecks)
-        .values({ workspaceId: ws.id, repoId: repo.id, prNumber: pr.number, title: String(pr.title).slice(0, 200), headSha: pr.head.sha, baseSha: pr.base.sha, filesChanged: files.length, changedFiles: files, diff, status: "queued", checkRunId, commentId: prev?.commentId ?? null, author: pr.user?.login ?? null, authorIsBot: pr.user ? isBot(pr.user) : false })
+        .values({ workspaceId: ws.id, repoId: repo.id, prNumber: pr.number, title: String(pr.title).slice(0, 200), headSha: pr.head.sha, baseSha: pr.base.sha, filesChanged: count ?? files.length, changedFiles: files, filesTruncated: Boolean(truncated), diff, status: "queued", checkRunId, commentId: prev?.commentId ?? null, author: pr.user?.login ?? null, authorIsBot: pr.user ? isBot(pr.user) : false })
         .returning();
       await db.update(s.repositories).set({ lastCheckAt: new Date() }).where(eq(s.repositories.id, repo.id));
       await logDelivery(ws.id, `pull_request.${p.action}`, `#${pr.number} · signature ok`);
@@ -161,12 +169,12 @@ export async function handleGithubEvent(name: string, p: Payload): Promise<{ not
     const ref = String(g.head_ref ?? "");
     if (!/^[0-9a-f]{40}$/.test(headSha)) return { note: "ignored" };
     const prNumber = Number(ref.match(/\/pr-(\d+)-[0-9a-f]+$/)?.[1] ?? 0);
-    const { files, diff } = await github.compareFiles(ws.id, repo.fullName, String(g.base_sha), headSha);
+    const { files, diff, count, truncated } = await github.compareFiles(ws.id, repo.fullName, String(g.base_sha), headSha);
     const checkRunId = await github.createCheckRun(ws.id, repo.fullName, headSha);
     const title = String(g.head_commit?.message ?? `Merge queue · PR #${prNumber}`).split("\n")[0].slice(0, 200);
     const [check] = await db
       .insert(s.prChecks)
-      .values({ workspaceId: ws.id, repoId: repo.id, prNumber, title, headSha, baseSha: String(g.base_sha), testedSha: headSha, mergeGroupRef: ref.slice(0, 300), filesChanged: files.length, changedFiles: files, diff, status: "queued", checkRunId })
+      .values({ workspaceId: ws.id, repoId: repo.id, prNumber, title, headSha, baseSha: String(g.base_sha), testedSha: headSha, mergeGroupRef: ref.slice(0, 300), filesChanged: count ?? files.length, changedFiles: files, filesTruncated: Boolean(truncated), diff, status: "queued", checkRunId })
       .returning();
     await logDelivery(ws.id, "merge_group.checks_requested", `PR #${prNumber} · ${headSha.slice(0, 7)}`);
     await startPrCheck(check.id);

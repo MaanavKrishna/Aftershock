@@ -10,10 +10,8 @@ import {
   TestTargetButton,
 } from "@/app/(app)/settings/notifyForms";
 import { updateTarget } from "@/app/(app)/settings/notifyActions";
-import {
-  deleteAccountAction,
-  deleteWorkspaceAction,
-} from "@/app/(app)/actions";
+import { deleteAccountAction } from "@/app/(app)/actions/account";
+import { deleteWorkspaceAction } from "@/app/(app)/actions/workspace";
 import { NOTIFY_EVENTS, NOTIFY_EVENT_IDS } from "@/lib/notify/format";
 import { timeAgo } from "@/lib/format";
 import { Note, Row, Section, type Rows } from "./Section";

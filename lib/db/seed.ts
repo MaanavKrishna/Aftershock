@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "./client";
 import * as s from "./schema";
+import { demoDrills } from "./demoDrills";
 import type { RunResult } from "@/lib/domain/verdict";
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
@@ -68,7 +69,7 @@ const steps = (state: "proven" | "rejected"): s.RunStep[] =>
     ? [
         { key: "load", label: "Load incident and fix", detail: "Issue #41 → PR #44 → aa86f56, parent 3f2a1c9", state: "ok", ms: 400 },
         { key: "context", label: "Read context", detail: "Fix diff, conftest.py, 2 nearby test files", state: "ok", ms: 1100 },
-        { key: "draft", label: "Draft test", detail: "Muse Spark · with attempt 1’s failure as feedback", state: "ok", ms: 9800 },
+        { key: "draft", label: "Draft test", detail: "Claude Sonnet 5.6 · with attempt 1’s failure as feedback", state: "ok", ms: 9800 },
         { key: "before", label: "Run before the fix ×3", detail: "Failed 3/3 — the incident reproduces", state: "ok", ms: 14200 },
         { key: "fix", label: "Run on the fix ×3", detail: "Passed 3/3", state: "ok", ms: 13700 },
         { key: "admit", label: "Admit to memory", detail: "Stored with evidence and both commit SHAs", state: "ok", ms: 200 },
@@ -77,7 +78,7 @@ const steps = (state: "proven" | "rejected"): s.RunStep[] =>
     : [
         { key: "load", label: "Load incident and fix", detail: "Issue #41 → PR #44 → aa86f56, parent 3f2a1c9", state: "ok", ms: 500 },
         { key: "context", label: "Read context", detail: "Fix diff, conftest.py, 2 nearby test files", state: "ok", ms: 1200 },
-        { key: "draft", label: "Draft test", detail: "Muse Spark", state: "ok", ms: 8600 },
+        { key: "draft", label: "Draft test", detail: "Claude Haiku 5.5", state: "ok", ms: 8600 },
         { key: "before", label: "Run before the fix ×3", detail: "Passed 3/3 — expected failures. Rejected.", state: "bad", ms: 13900 },
         { key: "fix", label: "Run on the fix ×3", detail: "Skipped: nothing to prove", state: "skip" },
         { key: "admit", label: "Admit to memory", detail: "Skipped", state: "skip" },
@@ -153,19 +154,19 @@ export async function seedDemo(): Promise<{ workspaceId: string; userId: string 
     const [r12a, r12b] = await tx
       .insert(s.timeTravelRuns)
       .values([
-        { incidentId: inc[12].id, attempt: 1, status: "rejected", reason: "The draft passed before the fix, so it does not reproduce the incident.", feedback: "The previous draft never retried; the incident requires a second identical request.", testPath: "tests/aftershock/test_inc_12_payment_retry.py", testCode: INC12_CODE_1, beforeResults: runs("passed"), fixResults: [], steps: steps("rejected"), log: LOG_REJECTED, inputs: INPUTS, model: "muse-spark-1.3-contributor", tokens: 3900, cpuMs: 9000, wallMs: 24000, createdAt: ago(5811), finishedAt: ago(5811) },
-        { incidentId: inc[12].id, attempt: 2, status: "proven", reason: "Failed 3/3 before the fix and passed 3/3 on it.", testPath: "tests/aftershock/test_inc_12_payment_retry.py", testCode: INC12_CODE, beforeResults: runs("failed"), fixResults: runs("passed"), steps: steps("proven"), log: LOG_PROVEN, inputs: INPUTS, model: "muse-spark-1.3-contributor", tokens: 4100, cpuMs: 18000, wallMs: 41000, createdAt: ago(5800), finishedAt: ago(5800) },
+        { incidentId: inc[12].id, attempt: 1, status: "rejected", reason: "The draft passed before the fix, so it does not reproduce the incident.", feedback: "The previous draft never retried; the incident requires a second identical request.", testPath: "tests/aftershock/test_inc_12_payment_retry.py", testCode: INC12_CODE_1, beforeResults: runs("passed"), fixResults: [], steps: steps("rejected"), log: LOG_REJECTED, inputs: INPUTS, model: "claude-haiku-5-5", tokens: 3900, cpuMs: 9000, wallMs: 24000, createdAt: ago(5811), finishedAt: ago(5811) },
+        { incidentId: inc[12].id, attempt: 2, status: "proven", reason: "Failed 3/3 before the fix and passed 3/3 on it.", testPath: "tests/aftershock/test_inc_12_payment_retry.py", testCode: INC12_CODE, beforeResults: runs("failed"), fixResults: runs("passed"), steps: steps("proven"), log: LOG_PROVEN, inputs: INPUTS, model: "claude-sonnet-5-6", tokens: 4100, cpuMs: 18000, wallMs: 41000, createdAt: ago(5800), finishedAt: ago(5800) },
         { incidentId: inc[17].id, attempt: 1, status: "running", testPath: "tests/aftershock/inc-17-discount-refresh.test.ts", testCode: "// INC-17 · draft 1\nimport { test, expect } from 'vitest'\n", beforeResults: runs("failed"), fixResults: [], steps: [
           { key: "load", label: "Load incident and fix", detail: "Issue #208 → PR #212 → b81f4a2", state: "ok", ms: 300 },
           { key: "context", label: "Read context", detail: "Fix diff and 2 nearby test files", state: "ok", ms: 900 },
-          { key: "draft", label: "Draft test", detail: "Muse Spark", state: "ok", ms: 9100 },
+          { key: "draft", label: "Draft test", detail: "Claude Haiku 5.5", state: "ok", ms: 9100 },
           { key: "before", label: "Run before the fix ×3", detail: "Failed 3/3 — the incident reproduces", state: "ok", ms: 15000 },
           { key: "fix", label: "Run on the fix ×3", detail: "Running", state: "running" },
           { key: "admit", label: "Admit to memory", detail: "Waiting", state: "pending" },
           { key: "pr", label: "Open bot pull request", detail: "Waiting", state: "pending" },
-        ], log: "", inputs: [], runner: "sandbox", model: "muse-spark-1.3-contributor", createdAt: ago(3) },
-        { incidentId: inc[15].id, attempt: 3, status: "unproven", reason: "Out of drafts: every draft passed before the fix.", testPath: "tests/aftershock/inc-15-stale-total.test.ts", testCode: "// INC-15 · draft 3\n", beforeResults: runs("passed"), steps: [], log: "", inputs: [], model: "muse-spark-1.3-contributor", createdAt: ago(1440), finishedAt: ago(1440) },
-        { incidentId: inc[5].id, attempt: 1, status: "rejected", reason: "The draft passed before the fix, so it does not reproduce the incident.", testPath: "tests/aftershock/inc-05-search-deleted.test.ts", testCode: "// INC-05 · draft 1\n", beforeResults: runs("passed"), steps: [], log: "", inputs: [], model: "muse-spark-1.3-contributor", createdAt: ago(36000), finishedAt: ago(36000) },
+        ], log: "", inputs: [], runner: "sandbox", model: "claude-haiku-5-5", createdAt: ago(3) },
+        { incidentId: inc[15].id, attempt: 3, status: "unproven", reason: "Out of drafts: every draft passed before the fix.", testPath: "tests/aftershock/inc-15-stale-total.test.ts", testCode: "// INC-15 · draft 3\n", beforeResults: runs("passed"), steps: [], log: "", inputs: [], model: "claude-sonnet-5-6", createdAt: ago(1440), finishedAt: ago(1440) },
+        { incidentId: inc[5].id, attempt: 1, status: "rejected", reason: "The draft passed before the fix, so it does not reproduce the incident.", testPath: "tests/aftershock/inc-05-search-deleted.test.ts", testCode: "// INC-05 · draft 1\n", beforeResults: runs("passed"), steps: [], log: "", inputs: [], model: "claude-haiku-5-5", createdAt: ago(36000), finishedAt: ago(36000) },
       ])
       .returning();
     void r12a;
@@ -234,12 +235,16 @@ export async function seedDemo(): Promise<{ workspaceId: string; userId: string 
       { checkId: byPr[217].id, incidentId: inc[12].id, reason: "Only documentation changed" },
     ]);
 
+    const drills = demoDrills(ws.id, { api: eco.id, web: web.id }, ago);
+    await tx.insert(s.drills).values(drills.drills);
+    await tx.insert(s.drillResults).values(drills.results);
+
     await tx.insert(s.notes).values({ incidentId: inc[12].id, userId: me.id, text: "Two customers were charged twice before we caught this. Never again.", createdAt: ago(5815) });
 
     await tx.insert(s.integrations).values([
       { workspaceId: ws.id, kind: "sentry", config: { rule: "level ≥ error · projects: ecommerce-api, storefront-web", secretHint: "3f9a" } },
       { workspaceId: ws.id, kind: "pagerduty", config: { services: "payments → ecommerce-api · workers → billing-worker", secretHint: "a71c" } },
-      { workspaceId: ws.id, kind: "model", config: { provider: "muse", model: "muse-spark-1.3-contributor" } },
+      { workspaceId: ws.id, kind: "model", config: { provider: "claude", model: "" } },
     ]);
     await tx.insert(s.deliveries).values([
       { workspaceId: ws.id, kind: "github", event: "pull_request.synchronize", detail: "#214 · signature ok", ok: true, createdAt: ago(5779) },

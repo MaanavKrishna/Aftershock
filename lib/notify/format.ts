@@ -10,7 +10,7 @@ export const NOTIFY_EVENTS: Record<NotifyEvent, string> = {
   "nightly.failing": "Memory test failing on main",
   "test.quarantined": "Memory test quarantined",
   "check.overridden": "Failing check overridden",
-  "test.weakened": "Memory test no longer guards (weak or drifted)",
+  "test.weakened": "Memory test no longer guards (weak, drifted or needs re-proof)",
   "digest.weekly": "Weekly summary (Mondays)",
 };
 export const NOTIFY_EVENT_IDS = Object.keys(NOTIFY_EVENTS) as NotifyEvent[];

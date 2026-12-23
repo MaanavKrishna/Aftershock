@@ -119,11 +119,16 @@ export async function finalizeCheck(checkId: string, results: { selected: Select
   const db = await getDb();
   const [check] = await db.select().from(s.prChecks).where(eq(s.prChecks.id, checkId));
   const [repo] = await db.select().from(s.repositories).where(eq(s.repositories.id, check.repoId));
-  const { codeAbsent } = await import("@/lib/runner/junit");
+  const { absentCode, sameFailure } = await import("@/lib/domain/missing");
+  const { inArray } = await import("drizzle-orm");
+  const proofs = results.length
+    ? await db.select({ id: s.memoryTests.id, before: s.timeTravelRuns.beforeResults }).from(s.memoryTests).innerJoin(s.timeTravelRuns, eq(s.timeTravelRuns.id, s.memoryTests.runId)).where(inArray(s.memoryTests.id, results.map((x) => x.selected.memoryTestId)))
+    : [];
   // A test that cannot even find the code it covers says nothing about a recurrence: the branch predates that code.
-  const missing = (r: RunResult): RunResult =>
-    codeAbsent(r) ? { outcome: "error", durationMs: r.durationMs, message: `The code this test covers is not on this branch (${(r.message ?? "").slice(0, 160)}). Rebase on ${repo.defaultBranch} and push again.` } : r;
-  results = results.map((x) => ({ ...x, runs: x.runs.map(missing) }));
+  // Unless that is exactly how the incident failed when it was proven: then it is the incident.
+  const missing = (r: RunResult, t: Selected): RunResult =>
+    absentCode(r, { framework: t.framework ?? repo.framework, testCode: t.code }) && !proofs.find((p) => p.id === t.memoryTestId)?.before.some((b) => b.outcome === r.outcome && sameFailure(b.message, r.message)) ? { outcome: "error", durationMs: r.durationMs, message: `The code this test covers is not on this branch (${(r.message ?? "").slice(0, 160)}). Rebase on ${repo.defaultBranch} and push again.` } : r;
+  results = results.map((x) => ({ ...x, runs: x.runs.map((r) => missing(r, x.selected)) }));
   const rows = results.map(({ selected, runs }) => {
     const verdict = prVerdict(runs);
     const failure = runs.find((r) => r.outcome !== "passed")?.message;
@@ -136,7 +141,9 @@ export async function finalizeCheck(checkId: string, results: { selected: Select
   });
   if (rows.length) await db.insert(s.prCheckResults).values(rows);
   if (skips.length) await db.insert(s.prCheckSkips).values(skips.map((k) => ({ checkId, ...k })));
-  const verdict = aggregatePr(rows.map((r) => r.verdict));
+  const ran = aggregatePr(rows.map((r) => r.verdict));
+  // GitHub stops listing files on very large changes, so a relevant test may not have been selected: never green.
+  const verdict = check.filesTruncated && (ran === "safe" || ran === "skipped") ? "inconclusive" : ran;
   const durationMs = Date.now() - new Date(check.createdAt).getTime();
   await db.update(s.prChecks).set({ status: "done", verdict, runner, durationMs }).where(eq(s.prChecks.id, checkId));
   (await import("@/lib/obs/log")).log.info("pull request check finished", { checkId, verdict, runner, durationMs, tests: rows.length });
@@ -146,12 +153,12 @@ export async function finalizeCheck(checkId: string, results: { selected: Select
   }
   const url = `${process.env.APP_URL ?? ""}/pulls/${check.prNumber}?repo=${repo.name}`;
   const body = renderComment({
-    verdict, skipped: skips.length, url, runner, risk: check.risk,
+    verdict, skipped: skips.length, url, runner, risk: check.risk, truncated: check.filesTruncated, repository: repo.fullName, pastFixes: check.pastFixes,
     results: results.map(({ selected, runs }, i) => ({ key: selected.key, title: selected.title, testPath: selected.path, verdict: rows[i].verdict, passed: runs.filter((r) => r.outcome === "passed").length, runs: runs.length, failure: rows[i].failureExcerpt ?? undefined })),
   });
   const conclusion = verdict === "recur" ? ((mode ?? repo.checkMode) === "blocking" ? "failure" : "neutral") : verdict === "inconclusive" ? "neutral" : "success";
   await github.completeCheckRun(check.workspaceId, repo.fullName, check.checkRunId, conclusion, body, url);
-  if (!check.mergeGroupRef && (verdict !== "skipped" || check.commentId || check.risk?.level === "high")) {
+  if (!check.mergeGroupRef && (verdict !== "skipped" || check.commentId || check.risk?.level === "high" || check.pastFixes?.length)) {
     const commentId = await github.upsertComment(check.workspaceId, repo.fullName, check.prNumber, body, check.commentId);
     if (commentId) await db.update(s.prChecks).set({ commentId }).where(eq(s.prChecks.id, checkId));
   }

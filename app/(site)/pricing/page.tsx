@@ -3,60 +3,52 @@ import { ButtonLink } from "@/components/ui/Button";
 import { Check } from "@/components/ui/icons";
 import { Band, Container, PageHero, SectionHead } from "@/components/site/Section";
 import { Faq } from "@/components/site/Faq";
-import { PLAN_COPY, planLabel } from "@/components/site/plans";
-import { CostCalculator } from "@/components/site/CostCalculator";
 
-export const metadata: Metadata = { title: "Pricing", description: "Free for open source and small teams. Team is free during the beta, then $20 per active committer a month.", alternates: { canonical: "/pricing" } };
+export const metadata: Metadata = { title: "Pricing", description: "The command line and plugin are free and open source. The hosted app is free during the beta.", alternates: { canonical: "/pricing" } };
+
+const WAYS: { name: string; price: string; per: string; body: string; cta: [string, string]; main?: boolean; features: string[] }[] = [
+  { name: "On your machine", price: "Free", per: "Open source, Apache 2.0", body: "Drill, Close and the local server for coding agents.", cta: ["Run the Drill", "/docs/drill"], main: true, features: ["No account", "Drill, prove and check_change need no key", "Runs in your own Docker", "Claude Code plugin, or any client that starts a local MCP server", "Close uses your own Anthropic key, and Anthropic bills you for it"] },
+  { name: "Hosted app", price: "Free", per: "During the beta", body: "Guard: new incidents become tests that run on every pull request.", cta: ["Install on GitHub", "/signin"], features: ["Public and private repositories", "Alerts, notifications and insights", "Checks on your own GitHub Actions, or in our sandbox", "The hosted server for coding agents", "Signed evidence for each incident"] },
+  { name: "Self-hosted", price: "Free", per: "Open source, Apache 2.0", body: "The whole app on one machine you control, with Docker Compose.", cta: ["Read the guide", "/docs/self-hosting"], features: ["Your own GitHub App and database", "Runs in your own Docker", "Bring your own model, including a self-hosted one", "Signs evidence with your own key"] },
+];
 
 const FAQ: [string, string][] = [
-  ["Who counts as an active committer?", "Anyone who opened a pull request that Aftershock checked in the last 30 days, on a private repository. Reviewers, viewers and bots (Dependabot, Renovate, Aftershock itself) are free."],
-  ["What counts against sandbox time?", "Active CPU time in the sandbox: installing dependencies and running tests. Waiting on the network or on the model does not count. Runs on your own GitHub Actions never count."],
-  ["What happens at the sandbox limit?", "Repositories that already report from GitHub Actions switch to it automatically. Others show an inconclusive check that says why; nothing is skipped silently."],
-  ["When does billing start?", "Not before v0.3. Team stays free during the beta and you will get 30 days’ notice before any charge."],
-  ["Can we bring our own model?", "Yes. Vercel AI Gateway or any OpenAI-compatible endpoint, including self-hosted models. A model’s output is always a draft until git history proves it."],
+  ["Will the hosted app cost money later?", "It may, and we haven’t set a price. You will get 30 days’ notice before any charge, and you can leave without paying. The command line stays open source."],
+  ["What does Close cost to run?", "You pay Anthropic for the tokens it uses with your key. Close tells you roughly how many it needs, and asks before it sends anything. With a coding agent or a test you write yourself, it needs no key."],
+  ["Is anything limited in the beta?", "Yes. Time in our sandbox has a monthly limit. When it runs out, a check ends as Inconclusive and says why, or moves to GitHub Actions if the repository already reports from there. Checks on your own GitHub Actions don’t count."],
+  ["Can we bring our own model to the hosted app?", "Yes. Claude is the default. You can use your own Anthropic key, Vercel AI Gateway or any OpenAI-compatible endpoint. A model’s output is always a draft until running it proves it."],
+  ["What do we keep if we leave?", "Your tests. They are ordinary files in your repository, and they run in your CI without us."],
 ];
 
 export default function Pricing() {
   return (
     <>
-      <PageHero eyebrow="Pricing" title="Pay for proof, not for seats that watch." lede="Run checks on your own GitHub Actions and the free plan never runs out. Use the hosted sandbox when you want no setup at all." />
-      <section aria-label="Plans">
+      <PageHero eyebrow="Pricing" title="Free during the beta." lede="The command line is open source and stays that way. The hosted app is free while it is in beta, and there is nothing to pay today." />
+      <section aria-label="Ways to use Aftershock">
         <Container className="pb-20 lg:pb-30">
           <div className="grid gap-4 lg:grid-cols-3">
-            {PLAN_COPY.map((p) => {
-              const featured = p.id === "team";
-              return (
-                <article key={p.id} className={`relative flex flex-col gap-6 rounded-stage border p-7 shadow-e1 ${featured ? "border-border-strong bg-s1 shadow-e2" : "border-border bg-s1"}`}>
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="m-0 text-title-2 font-semibold text-fg">{planLabel(p.id)}</h2>
-                      {featured && <span className="inline-flex min-h-6 items-center rounded-full border border-border-strong px-2.5 text-caption font-medium text-fg-2">Free during the beta</span>}
-                    </div>
-                    <p className="m-0 text-callout text-fg-3">{p.who}</p>
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    <span className="text-display-2 font-semibold tabular-nums text-fg">{p.price}</span>
-                    <span className="text-callout text-fg-3">{p.per}</span>
-                  </div>
-                  <ButtonLink href={p.cta[1]} size="lg" variant={featured ? "primary" : "secondary"}>{p.cta[0]}</ButtonLink>
-                  <ul className="m-0 flex list-none flex-col gap-3 border-t border-border-soft p-0 pt-6 text-ui text-fg-2">
-                    {p.features.map((f) => (
-                      <li key={f} className="flex gap-2.5"><Check size={16} className="mt-0.5 shrink-0 text-fg-3" />{f}</li>
-                    ))}
-                  </ul>
-                </article>
-              );
-            })}
+            {WAYS.map((p) => (
+              <article key={p.name} className={`flex flex-col gap-6 rounded-stage border bg-s1 p-6 sm:p-7 ${p.main ? "border-border-strong shadow-e2" : "border-border shadow-e1"}`}>
+                <div className="flex flex-col gap-1.5">
+                  <h2 className="m-0 text-title-2 font-semibold text-fg">{p.name}</h2>
+                  <p className="m-0 text-body text-fg-2 lg:min-h-11">{p.body}</p>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-display-2 font-semibold text-fg">{p.price}</span>
+                  <span className="text-callout text-fg-3">{p.per}</span>
+                </div>
+                <ButtonLink href={p.cta[1]} size="lg" variant={p.main ? "primary" : "secondary"}>{p.cta[0]}</ButtonLink>
+                <ul className="m-0 flex list-none flex-col gap-3 border-t border-border-soft p-0 pt-6 text-ui text-fg-2">
+                  {p.features.map((f) => <li key={f} className="flex gap-2.5"><Check size={16} className="mt-0.5 shrink-0 text-fg-3" />{f}</li>)}
+                </ul>
+              </article>
+            ))}
           </div>
         </Container>
       </section>
-      <Band tone="s1" labelledBy="worth-h">
-        <SectionHead id="worth-h" title="Is it worth it for us?" lede="Compare the price with what repeat incidents already cost you." />
-        <CostCalculator />
-      </Band>
-      <Band labelledBy="faq-h">
+      <Band tone="s1" labelledBy="faq-h">
         <div className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr]">
-          <SectionHead id="faq-h" title="Questions teams ask first" />
+          <SectionHead id="faq-h" title="Questions about cost" />
           <Faq items={FAQ} />
         </div>
       </Band>

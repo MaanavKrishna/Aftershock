@@ -10,16 +10,19 @@ cp .env.example .env.local   # set AUTH_SECRET to 32+ random characters
 AFTERSHOCK_DEMO=1 npm run dev
 ```
 
-Docker (Docker Desktop or Colima) is needed for the runner tests and for real time travel locally.
+Docker (Docker Desktop or Colima) is needed for the tests in `tests/docker/` and for real time travel locally.
 
 ## Before you open a pull request
 
 ```bash
-npm run verify      # typecheck, unit + integration tests, production build (compiles workflows), CLI, audit
+npm run test:fast   # unit + integration tests, no Docker: quick enough to run as you work
+npm run test:docker # the tests in tests/docker/; skipped when Docker isn't running
+npm run verify      # typecheck, all tests, production build (compiles workflows), CLI, audit
 npm run test:e2e
 ```
 
 - Write the failing test first, then the fix. Bugs need a regression test.
+- Unit tests live in `tests/unit/`, in folders that mirror `lib/`. A test that runs real containers goes in `tests/docker/`, so `test:fast` stays quick.
 - Keep decision logic in `lib/domain/` pure and unit-tested; put I/O at the edges.
 - Every query goes through `scoped(workspaceId)`.
 - After changing `lib/db/schema.ts`, run `npm run db:generate` and commit the migration.

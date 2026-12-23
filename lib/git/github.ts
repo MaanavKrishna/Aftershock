@@ -1,6 +1,9 @@
-import { NotReproducible, REF, type GitSource, type Resolved } from "./types";
+import { HistoryUnavailable, NotReproducible, REF, type GitSource, type History, type Resolved } from "./types";
 
-type Commit = { sha: string; parents: { sha: string }[]; commit: { message: string }; files?: { filename: string; patch?: string }[] };
+/** GitHub's answers for "there is no such thing here": not found, not a valid object, empty repository. */
+const ABSENT = new Set([404, 409, 422]);
+
+type Commit = { sha: string; parents: { sha: string }[]; commit: { message: string }; files?: { filename: string; previous_filename?: string; patch?: string }[] };
 
 /** Repository history through the GitHub REST API — used on servers without a git binary. */
 export class GithubSource implements GitSource {
@@ -18,10 +21,18 @@ export class GithubSource implements GitSource {
     });
   }
 
+  /** The response, or null when GitHub says it doesn't exist. Any other failure throws: it must never read as "missing". */
+  private async find(path: string, what: string, accept?: string): Promise<Response | null> {
+    const res = await this.get(path, accept);
+    if (res.ok) return res;
+    if (ABSENT.has(res.status)) return null;
+    throw new HistoryUnavailable(res.status, what);
+  }
+
   private async commit(ref: string): Promise<Commit | null> {
     if (!REF.test(ref)) return null;
-    const res = await this.get(`/commits/${encodeURIComponent(ref)}`);
-    return res.ok ? ((await res.json()) as Commit) : null;
+    const res = await this.find(`/commits/${encodeURIComponent(ref)}`, `commit ${ref}`);
+    return res ? ((await res.json()) as Commit) : null;
   }
 
   async revParse(ref: string) {
@@ -38,36 +49,42 @@ export class GithubSource implements GitSource {
       parentSha: c.parents[0].sha,
       title: c.commit.message.split("\n")[0],
       changedFiles: files.map((f) => f.filename),
-      diff: files.filter((f) => f.patch).map((f) => `--- a/${f.filename}\n+++ b/${f.filename}\n${f.patch}`).join("\n").slice(0, 40_000),
+      diff: files.filter((f) => f.patch).map((f) => `--- a/${f.filename}\n+++ b/${f.filename}\n${f.patch}`).join("\n").slice(0, 400_000),
     };
   }
 
   async readFileAt(sha: string, file: string, max = 12_000) {
     if (!REF.test(sha)) return null;
-    const res = await this.get(`/contents/${file.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(sha)}`, "application/vnd.github.raw");
-    return res.ok ? (await res.text()).slice(0, max) : null;
+    const res = await this.find(`/contents/${file.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(sha)}`, file, "application/vnd.github.raw");
+    return res ? (await res.text()).slice(0, max) : null;
   }
 
   async listFiles(sha: string) {
     if (!REF.test(sha)) return [];
-    const res = await this.get(`/git/trees/${encodeURIComponent(sha)}?recursive=1`);
-    if (!res.ok) return [];
+    const res = await this.find(`/git/trees/${encodeURIComponent(sha)}?recursive=1`, "the file list");
+    if (!res) return [];
     const data = (await res.json()) as { tree: { path: string; type: string }[] };
     return data.tree.filter((t) => t.type === "blob").map((t) => t.path);
   }
 
-  async firstParentChain(sha: string, max: number) {
-    if (!REF.test(sha)) return [];
-    const res = await this.get(`/commits?sha=${encodeURIComponent(sha)}&per_page=100`);
-    if (!res.ok) return [];
-    const list = (await res.json()) as Commit[];
-    const bySha = new Map(list.map((c) => [c.sha, c]));
-    const out: { sha: string; subject: string }[] = [];
-    let cur = bySha.get(list[0]?.sha);
-    while (cur && out.length < max) {
-      out.push({ sha: cur.sha, subject: cur.commit.message.split("\n")[0] });
-      cur = cur.parents[0] ? bySha.get(cur.parents[0].sha) : undefined;
+  async firstParentChain(sha: string, max: number): Promise<History> {
+    const commits: History["commits"] = [];
+    if (!REF.test(sha)) return { commits, reachedRoot: false };
+    let next: string | undefined = sha;
+    // Each page lists commits by date with side branches mixed in, so a parent can fall outside it: ask again from there.
+    for (let page = 0; next && commits.length < max && page < 10; page++) {
+      const res = await this.find(`/commits?sha=${encodeURIComponent(next)}&per_page=100`, "the commit history");
+      if (!res) break;
+      const list = (await res.json()) as Commit[];
+      const bySha = new Map(list.map((c) => [c.sha, c]));
+      let cur: Commit | undefined = bySha.get(next) ?? (page === 0 ? list[0] : undefined);
+      if (!cur) break;
+      while (cur && commits.length < max) {
+        commits.push({ sha: cur.sha, subject: cur.commit.message.split("\n")[0] });
+        next = cur.parents[0]?.sha;
+        cur = next ? bySha.get(next) : undefined;
+      }
     }
-    return out;
+    return { commits, reachedRoot: commits.length > 0 && !next };
   }
 }

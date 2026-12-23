@@ -12,6 +12,7 @@ const NAV: NavItem[] = [
   { id: "incidents", label: "Incidents" },
   { id: "memory", label: "Memory" },
   { id: "pulls", label: "Pull requests" },
+  { id: "drills", label: "Drills" },
   { id: "insights", label: "Insights" },
   { id: "repositories", label: "Repositories" },
   { id: "integrations", label: "Integrations" },

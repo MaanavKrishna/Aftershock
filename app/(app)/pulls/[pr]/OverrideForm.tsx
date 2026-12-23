@@ -1,6 +1,7 @@
 "use client";
 import { useActionState } from "react";
-import { overrideCheck, type FormState } from "../../actions";
+import { overrideCheck } from "../../actions/checks";
+import type { FormState } from "../../actions/shared";
 import { TextArea, FormMessage } from "@/components/ui/Field";
 import { buttonClass } from "@/components/ui/Button";
 import { ChevronDown } from "@/components/ui/icons";

@@ -9,7 +9,7 @@ import { CopyText } from "@/components/ui/CopyText";
 import { EmptyState, PageHeader } from "@/components/ui/Feedback";
 import { Table, THead, Th, Tr, Td } from "@/components/ui/Table";
 import { External, Repo } from "@/components/ui/icons";
-import { deleteRepositoryAction, setRepoSetting } from "../actions";
+import { deleteRepositoryAction, setRepoSetting } from "../actions/repositories";
 import { ConfirmDelete } from "@/components/app/ConfirmDelete";
 import { can } from "@/lib/auth/roles";
 import { hours, timeAgo } from "@/lib/format";
