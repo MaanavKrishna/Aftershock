@@ -1,11 +1,29 @@
 import type { CheckVerdict } from "@/lib/db/schema";
+import type { PastFix } from "@/lib/history/touched";
 
 export const COMMENT_MARKER = "<!-- aftershock:check -->";
 
 export type CommentResult = { key: string; title: string; testPath: string; verdict: CheckVerdict; passed: number; runs: number; failure?: string };
 
+/**
+ * Someone else's words as a code span. GitHub shows those as they are: no formatting, links, mentions, references or HTML.
+ * Only a backtick or a line break could end one early, so neither gets in.
+ */
+const asCode = (s: string, max: number) => `\`${s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, " ").replaceAll("`", "'").trim().slice(0, max) || "(no title)"}\``;
+
+/** Which past bug fixes wrote the lines this change removes or edits. Folded away, because it is only for information. */
+function whyHere(repository: string, fixes: PastFix[]): string[] {
+  const files = (l: string[]) => `${l.slice(0, 3).map((f) => asCode(f, 200)).join(", ")}${l.length > 3 ? ` and ${l.length - 3} more` : ""}`;
+  return [
+    `<details><summary>Why these lines are here: ${fixes.length} past bug ${fixes.length === 1 ? "fix" : "fixes"}</summary>`, "",
+    `This change removes or edits lines that ${fixes.length === 1 ? "this fix" : "these fixes"} put there. That may be fine, and it doesn't change the result above.`, "",
+    ...fixes.map((f) => `- ${asCode(f.title, 120)} · [${f.sha.slice(0, 7)}](https://github.com/${repository}/commit/${f.sha}) · ${f.date} · ${files(f.files)}`), "",
+    "</details>",
+  ];
+}
+
 /** One comment per pull request, rewritten in place on every push. */
-export function renderComment(c: { verdict: CheckVerdict; results: CommentResult[]; skipped: number; url: string; runner?: string; risk?: import("@/lib/domain/risk").Risk | null; truncated?: boolean }): string {
+export function renderComment(c: { verdict: CheckVerdict; results: CommentResult[]; skipped: number; url: string; runner?: string; risk?: import("@/lib/domain/risk").Risk | null; truncated?: boolean; repository?: string; pastFixes?: PastFix[] }): string {
   const recur = c.results.filter((r) => r.verdict === "recur");
   const lines = [COMMENT_MARKER];
   if (c.verdict === "recur") {
@@ -30,6 +48,7 @@ export function renderComment(c: { verdict: CheckVerdict; results: CommentResult
     if (c.truncated) reasons.unshift("Aftershock could not see every file this change touches (GitHub limits very large ones), so a relevant test may not have run.");
     for (const why of reasons.slice(0, 3)) lines.push("", `Why: ${why}`);
   }
+  if (c.repository && c.pastFixes?.length) lines.push("", ...whyHere(c.repository, c.pastFixes));
   lines.push("", `${c.results.length} relevant · ${c.skipped} skipped${c.runner ? ` · ran in ${c.runner}` : ""} · [Open the trace](${c.url})`);
   return lines.join("\n");
 }

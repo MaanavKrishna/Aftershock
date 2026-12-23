@@ -50,3 +50,31 @@ test("the comment states the recurrence risk with its reasons, and stays quiet w
   expect(high).toContain("Touches app/cart.py, the code behind INC-3 and INC-7");
   expect(renderComment({ ...base, risk: { level: "low", score: 0, incidents: [], reasons: [] } })).not.toContain("Risk:");
 });
+
+const past = (title: string, files = ["shop/cart.py"]) => ({ sha: "abcdef0123456789abcdef0123456789abcdef01", date: "2026-05-01", title, files });
+const withPast = (pastFixes: ReturnType<typeof past>[], verdict: "safe" | "recur" = "safe") => renderComment({ verdict, results: [], skipped: 0, url: "https://x", ...(verdict === "recur" ? { results: [res("INC-1", "recur", 0)] } : {}), repository: "acme/shop", pastFixes });
+
+test("the comment says which past fixes put the changed lines there, folded away, and that the result stands", () => {
+  const md = withPast([past("Fix negative total"), past("Fix tax", ["a.py", "b.py", "c.py", "d.py"])]);
+  expect(md).toContain("<details><summary>Why these lines are here: 2 past bug fixes</summary>");
+  expect(md).toContain("- `Fix negative total` · [abcdef0](https://github.com/acme/shop/commit/abcdef0123456789abcdef0123456789abcdef01) · 2026-05-01 · `shop/cart.py`");
+  expect(md).toContain("`a.py`, `b.py`, `c.py` and 1 more");
+  expect(md).toContain("doesn't change the result above");
+  expect(md.indexOf("Safe")).toBeLessThan(md.indexOf("<details>"));
+  expect(withPast([])).not.toContain("<details>");
+});
+
+test("a commit title can't add markdown, mentions, links, references or HTML to the comment", () => {
+  const nasty = ["`@team` **x**", "[a](https://evil.example)", "</details><img src=x> <!-- aftershock:check -->", "closes #12\n\n# Heading\n- item", "``` fence", "x\u202ey"];
+  for (const title of nasty) {
+    const line = withPast([past(title)]).split("\n").filter((l) => l.startsWith("- "));
+    expect(line).toHaveLength(1);
+    // Everything from the title sits inside one code span, which GitHub shows as it is.
+    const m = line[0].match(/^- `([^`]*)` · \[abcdef0\]/);
+    expect(m, line[0]).not.toBeNull();
+    expect(m![1]).not.toMatch(/[\u0000-\u001f\u202a-\u202e]/);
+  }
+  expect(withPast([past("```")])).toContain("- `'''` ·");
+  expect(withPast([past(" \n ")])).toContain("- `(no title)` ·");
+  expect(withPast([past("x", ["a`b @team.py"])])).toContain("`a'b @team.py`");
+});

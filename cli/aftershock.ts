@@ -11,6 +11,7 @@ import { parseJUnit } from "@/lib/runner/junit";
 import { testHash } from "@/lib/domain/testHash";
 import { decideAdmission } from "@/lib/domain/admission";
 import { prVerdict, type RunResult } from "@/lib/domain/verdict";
+import { pastFixesUnder, type PastFix } from "@/lib/history/touched";
 
 /** Commit titles, test names and model replies are printed as they come, so nothing in them may control the terminal. */
 const plain = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "");
@@ -69,6 +70,17 @@ function runInPlace(repo: string, framework: Framework, testPath: string, runs: 
   return results;
 }
 
+/** Says which past bug fixes wrote the lines this change edits. Never stops or changes a check: any trouble means saying nothing. */
+async function whyHere(repo: string, head: string, framework: Framework): Promise<PastFix[]> {
+  const tooLong = new Promise<never>((_, no) => setTimeout(no, 90_000).unref());
+  const { AFTERSHOCK_PR_HEAD: prHead, GITHUB_BASE_REF: baseRef } = process.env;
+  const { fixes, hint } = await Promise.race([pastFixesUnder(repo, { framework, head, prHead, baseRef }), tooLong]).catch(() => ({ fixes: [], hint: undefined }));
+  if (hint) out(`\n${hint}`);
+  if (fixes.length) out(`\nThis change edits lines that ${fixes.length === 1 ? "a past bug fix" : `${fixes.length} past bug fixes`} put there. For information only:`);
+  for (const f of fixes) out(`  ${f.sha.slice(0, 7)}  ${f.date}  ${f.title.slice(0, 90)}\n           ${f.files.slice(0, 3).join(", ")}${f.files.length > 3 ? ` and ${f.files.length - 3} more` : ""}`);
+  return fixes.map((f) => ({ ...f, title: f.title.slice(0, 300), files: f.files.slice(0, 20) }));
+}
+
 async function check(a: Extract<ReturnType<typeof parseArgs>, { command: "check" }>) {
   const repo = path.resolve(a.repo);
   const head = git(repo, "rev-parse", `${a.head}^{commit}`);
@@ -84,6 +96,7 @@ async function check(a: Extract<ReturnType<typeof parseArgs>, { command: "check"
     results.push({ path: `${prefix}${f}`, hash: testHash(git(repo, "show", `${head}:./${f}`)), runs, verdict });
     out(`  ${verdict.toUpperCase().padEnd(12)} ${f}  (${fmt(runs)})`);
   }
+  const pastFixes = await whyHere(repo, head, framework);
   if (a.report) {
     const url = process.env.AFTERSHOCK_URL;
     const token = process.env.AFTERSHOCK_TOKEN;
@@ -94,7 +107,7 @@ async function check(a: Extract<ReturnType<typeof parseArgs>, { command: "check"
     const res = await fetch(`${url.replace(/\/$/, "")}/api/v1/checks/report`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ repository: remote.replace(/^.*github\.com[:/]/, "").replace(/\.git$/, ""), pr: a.pr, head: prHead ?? head, prHead: Boolean(prHead), results: results.map(({ path: p, runs, hash }) => ({ path: p, runs, hash })) }),
+      body: JSON.stringify({ repository: remote.replace(/^.*github\.com[:/]/, "").replace(/\.git$/, ""), pr: a.pr, head: prHead ?? head, prHead: Boolean(prHead), results: results.map(({ path: p, runs, hash }) => ({ path: p, runs, hash })), pastFixes }),
     });
     if (!res.ok) throw new Error(`Reporting failed (${res.status}): ${await res.text()}`);
     out("Reported to Aftershock.");

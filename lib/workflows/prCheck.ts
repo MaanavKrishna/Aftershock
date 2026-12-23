@@ -153,7 +153,7 @@ export async function finalizeCheck(checkId: string, results: { selected: Select
   }
   const url = `${process.env.APP_URL ?? ""}/pulls/${check.prNumber}?repo=${repo.name}`;
   const body = renderComment({
-    verdict, skipped: skips.length, url, runner, risk: check.risk, truncated: check.filesTruncated,
+    verdict, skipped: skips.length, url, runner, risk: check.risk, truncated: check.filesTruncated, repository: repo.fullName, pastFixes: check.pastFixes,
     results: results.map(({ selected, runs }, i) => ({ key: selected.key, title: selected.title, testPath: selected.path, verdict: rows[i].verdict, passed: runs.filter((r) => r.outcome === "passed").length, runs: runs.length, failure: rows[i].failureExcerpt ?? undefined })),
   });
   const conclusion = verdict === "recur" ? ((mode ?? repo.checkMode) === "blocking" ? "failure" : "neutral") : verdict === "inconclusive" ? "neutral" : "success";

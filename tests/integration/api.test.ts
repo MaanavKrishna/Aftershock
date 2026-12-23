@@ -87,6 +87,26 @@ describe("HTTP API", () => {
     setGithubApi(null);
   });
 
+  test("past fixes behind the changed lines reach the comment, and never the verdict", async () => {
+    const w = await tokenWorld();
+    const { setGithubApi } = await import("@/lib/github/api");
+    const [inc] = await w.db.insert(s.incidents).values({ workspaceId: w.ws.id, repoId: w.repo.id, number: 1, title: "Retry charged twice", source: "form", status: "proven", watchedFiles: ["ledger.py"] }).returning();
+    const path = "tests/aftershock/test_inc_1.py";
+    await w.db.insert(s.memoryTests).values({ workspaceId: w.ws.id, incidentId: inc.id, repoId: w.repo.id, path, fn: "test_retry", code: LEDGER_TEST, botPrState: "merged" });
+    const comments: string[] = [];
+    setGithubApi({ prFiles: async () => ({ files: ["ledger.py"], diff: "", count: 1, truncated: false }), completeCheckRun: async () => undefined, upsertComment: async (_w: string, _r: string, _p: number, body: string) => (comments.push(body), 1) });
+    const send = async (pr: number, pastFixes: unknown) => (await report(new NextRequest("http://x/api/v1/checks/report", { method: "POST", headers: { ...w.auth, "content-type": "application/json" }, body: JSON.stringify({ repository: w.repo.fullName, pr, head: "abc1234", results: [{ path, runs: [{ outcome: "passed", durationMs: 1 }] }], pastFixes }) }))).json();
+    const fix = { sha: "a".repeat(40), date: "2026-05-01", title: "Fix @team `x`", files: ["ledger.py"] };
+    expect((await send(1, [fix])).verdict).toBe("safe");
+    expect(comments[0]).toContain("- `Fix @team 'x'` · [aaaaaaa](");
+    // A list the server can't read, or none at all, costs nothing but the section.
+    expect((await send(2, [{ ...fix, sha: "nope" }])).verdict).toBe("safe");
+    expect((await send(3, undefined)).verdict).toBe("safe");
+    expect(comments).toHaveLength(3);
+    expect(comments.slice(1).join()).not.toContain("<details>");
+    setGithubApi(null);
+  });
+
   test("a report about another workspace's repository is refused", async () => {
     const w = await tokenWorld();
     const res = await report(new NextRequest("http://x/api/v1/checks/report", { method: "POST", headers: { ...w.auth, "content-type": "application/json" }, body: JSON.stringify({ repository: "someone/else", pr: 1, head: "abc1234", results: [] }) }));

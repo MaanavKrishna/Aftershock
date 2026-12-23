@@ -18,6 +18,8 @@ const body = z.object({
   results: z.array(z.object({ path: z.string().max(300), runs: z.array(run).min(1).max(10), hash: z.string().max(100).optional() })).max(200),
   /** `head` is the pull request's own commit, not the merge commit GitHub checks out for Actions. */
   prHead: z.boolean().optional(),
+  /** Past bug fixes behind the lines this pull request changes. Only for information, so a bad list never costs the results. */
+  pastFixes: z.array(z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/), date: z.iso.date(), title: z.string().max(300), files: z.array(z.string().max(300)).min(1).max(50) })).max(10).optional().catch(undefined),
 });
 
 /** Results from a team's own GitHub Actions runner (`aftershock check --in-place --report`). */
@@ -64,6 +66,7 @@ export async function POST(req: NextRequest) {
     results.push(entry(x, [{ outcome: "error", durationMs: 0, message: changed.has(x.t.path) ? `This pull request removes or renames ${x.t.path}, so the incident it guards was not checked.` : `${x.t.path} should have run for this change, but the runner did not report it.` }]));
   }
   const skips = tests.filter((x) => !reported.has(x.t.id)).map((x) => ({ incidentId: x.i.id, reason: x.t.botPrState === "merged" ? "Not relevant to this change" : "Its test has not been merged yet" }));
+  if (d.pastFixes) await db.update(s.prChecks).set({ pastFixes: d.pastFixes }).where(eq(s.prChecks.id, check.id));
   await finalizeCheck(check.id, results, skips, "actions", 0);
   const [after] = await db.select().from(s.prChecks).where(eq(s.prChecks.id, check.id));
   return NextResponse.json({ verdict: after.verdict, check: after.id });
