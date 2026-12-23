@@ -10,7 +10,7 @@ type Kind = "action" | "page" | "incident" | "repo";
 type Item = { id: string; label: string; hint: string; href: string; kind: Kind };
 
 const PAGES: Item[] = [
-  ["overview", "Overview"], ["incidents", "Incidents"], ["memory", "Memory"], ["pulls", "Pull requests"], ["insights", "Insights"], ["repositories", "Repositories"], ["integrations", "Integrations"], ["settings", "Settings"],
+  ["overview", "Overview"], ["incidents", "Incidents"], ["memory", "Memory"], ["pulls", "Pull requests"], ["drills", "Drills"], ["insights", "Insights"], ["repositories", "Repositories"], ["integrations", "Integrations"], ["settings", "Settings"],
 ].map(([id, label]) => ({ id: `page-${id}`, label, hint: "Go to", href: `/${id}`, kind: "page" as const }));
 const ACTIONS: Item[] = [
   { id: "new", label: "Record a new incident", hint: "Action", href: "/incidents/new" },

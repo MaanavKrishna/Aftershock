@@ -32,7 +32,7 @@ export function headlineOf(l: Sorted[]): string {
   const gaps = count(l, "gap");
   if (gaps) return `${gaps} past ${gaps === 1 ? "fix was" : "fixes were"} undone and nothing noticed.`;
   if (!l.length) return "This drill had no results.";
-  if (count(l, "unclear") === l.length) return "This drill couldn't judge any of the old bugs it tried.";
+  if (count(l, "unclear") === l.length) return "This drill couldn’t judge any of the old bugs it tried.";
   return count(l, "closed", "dismissed") ? "No open gaps in this drill." : "Something noticed every old bug this drill could judge.";
 }
 
@@ -46,9 +46,11 @@ export function summaryOf(l: Sorted[]): string {
   const gaps = joined([through ? `${through} ${through === 1 ? "is a proven bug" : "are proven bugs"}` : "", leads ? (leads === 1 ? "1 is a lead that may never have been a bug" : `${leads} are leads that may never have been bugs`) : ""].filter(Boolean));
   const by = [own ? `only by the test written for ${own === 1 ? "it" : "them"}` : "", tests ? "by other tests" : "", types ? "by the type checker" : ""];
   const noticed = joined([own, tests, types].flatMap((n, i) => (n ? [`${n} ${by[i]}`] : []))).replace(/^(\d+) /, (_, n: string) => `${n} ${n === "1" ? "was" : "were"} noticed `);
-  return [gaps, noticed, unclear ? `${unclear} couldn't be judged` : ""].filter(Boolean).map((s) => `${s}.`).join(" ");
+  return [gaps, noticed, unclear ? `${unclear} couldn’t be judged` : ""].filter(Boolean).map((s) => `${s}.`).join(" ");
 }
 
 /** Safe to paste into a shell: the folder's name came from someone's machine. */
 export const quoted = (s: string) => (/^[\w@+./][\w@+./-]*$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 export const closeCommand = (sha: string, dir: string) => `aftershock close --fix ${sha.slice(0, 10)}${dir ? ` --dir ${quoted(dir)}` : ""}`;
+
+export const DISMISS_REASONS = ["It was never a bug", "Only wording, types or tidying", "It can't happen any more", "A real bug, but not worth a test"] as const;

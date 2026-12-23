@@ -37,12 +37,12 @@ describe("the words", () => {
     expect(headlineOf(of({}))).toBe("1 past fix was undone and nothing noticed.");
     expect(headlineOf(of({ outcome: "tests" }))).toBe("Something noticed every old bug this drill could judge.");
     expect(headlineOf(of({ state: "dismissed" }, { outcome: "tests" }))).toBe("No open gaps in this drill.");
-    expect(headlineOf(of({ outcome: "unclear" }))).toBe("This drill couldn't judge any of the old bugs it tried.");
+    expect(headlineOf(of({ outcome: "unclear" }))).toBe("This drill couldn’t judge any of the old bugs it tried.");
     expect(headlineOf([])).toBe("This drill had no results.");
   });
   test("the summary says what noticed the rest, without a score", () => {
     const s = summaryOf(of({ outcome: "through" }, {}, { outcome: "own-test" }, { outcome: "own-test" }, { outcome: "tests" }, { outcome: "types" }, { outcome: "unclear" }));
-    expect(s).toBe("1 is a proven bug and 1 is a lead that may never have been a bug. 2 were noticed only by the test written for them, 1 by other tests and 1 by the type checker. 1 couldn't be judged.");
+    expect(s).toBe("1 is a proven bug and 1 is a lead that may never have been a bug. 2 were noticed only by the test written for them, 1 by other tests and 1 by the type checker. 1 couldn’t be judged.");
     expect(s).not.toMatch(/%|score|safe/i);
     expect(summaryOf(of({ outcome: "own-test" }))).toBe("1 was noticed only by the test written for it.");
   });

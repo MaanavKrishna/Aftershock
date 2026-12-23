@@ -15,7 +15,7 @@ export default async function Onboarding() {
     <>
       <TopBar title="Set up Aftershock" />
       <main id="main" className="mx-auto box-border w-full max-w-[1120px] px-6 pb-16 pt-10 max-sm:px-4 max-sm:pt-6">
-        <Wizard serverModel={server === "claude" || server === "muse" ? server : null} installUrl={installUrl} repos={repos.map((r) => ({ id: r.id, name: r.name, meta: `${r.language} · ${r.framework}`, framework: r.framework, supported: true, install: r.installCmd }))} />
+        <Wizard url={(process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/$/, "")} serverModel={server === "claude" || server === "muse" ? server : null} installUrl={installUrl} repos={repos.map((r) => ({ id: r.id, name: r.name, meta: `${r.language} · ${r.framework}`, framework: r.framework, supported: true, install: r.installCmd }))} />
       </main>
     </>
   );

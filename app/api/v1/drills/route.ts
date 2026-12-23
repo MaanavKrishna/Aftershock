@@ -33,5 +33,5 @@ export async function POST(req: NextRequest) {
   if (d.kind === "close") return NextResponse.json(await scope.recordClosed(repo.id, d.results));
   const saved = await scope.recordDrill(repo.id, d);
   if (!saved) return problem(`${d.repository} was just removed from this workspace.`, 404);
-  return NextResponse.json({ ...saved, url: `${process.env.APP_URL?.replace(/\/$/, "") ?? req.nextUrl.origin}/drills/${saved.id}` }, { status: saved.duplicate ? 200 : 201 });
+  return NextResponse.json({ ...saved, url: `${(process.env.APP_URL || req.nextUrl.origin).replace(/\/$/, "")}/drills/${saved.id}` }, { status: saved.duplicate ? 200 : 201 });
 }

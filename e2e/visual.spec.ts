@@ -22,7 +22,7 @@ const PUBLIC_ROUTES = [
 ];
 const APP_ROUTES = [
   "/overview", "/incidents", "/incidents/new", "/incidents/12", "/incidents/12/travel", "/incidents/12/evidence",
-  "/memory", "/pulls", "/pulls/214", "/insights", "/repositories", "/integrations", "/settings", "/onboarding",
+  "/memory", "/pulls", "/pulls/214", "/drills", "/insights", "/repositories", "/integrations", "/settings", "/onboarding",
 ];
 
 async function newThemedPage(browser: Browser, baseURL: string | undefined, theme: Theme, width: number, height: number) {

@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "./client";
 import * as s from "./schema";
+import { demoDrills } from "./demoDrills";
 import type { RunResult } from "@/lib/domain/verdict";
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
@@ -233,6 +234,10 @@ export async function seedDemo(): Promise<{ workspaceId: string; userId: string 
       { checkId: byPr[214].id, incidentId: inc[6].id, reason: "Different repository" },
       { checkId: byPr[217].id, incidentId: inc[12].id, reason: "Only documentation changed" },
     ]);
+
+    const drills = demoDrills(ws.id, { api: eco.id, web: web.id }, ago);
+    await tx.insert(s.drills).values(drills.drills);
+    await tx.insert(s.drillResults).values(drills.results);
 
     await tx.insert(s.notes).values({ incidentId: inc[12].id, userId: me.id, text: "Two customers were charged twice before we caught this. Never again.", createdAt: ago(5815) });
 

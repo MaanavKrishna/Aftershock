@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as m from "motion/react-m";
-import { Bolt, Chart, Gear, Home, Memory, Plug, PullRequest, Repo } from "@/components/ui/icons";
+import { Bolt, Chart, Gear, Home, Memory, Plug, PullRequest, Repo, Tremor } from "@/components/ui/icons";
 import { SNAPPY } from "@/lib/motion";
 
-const ICONS = { overview: Home, incidents: Bolt, memory: Memory, pulls: PullRequest, insights: Chart, repositories: Repo, integrations: Plug, settings: Gear } as const;
+const ICONS = { overview: Home, incidents: Bolt, memory: Memory, pulls: PullRequest, drills: Tremor, insights: Chart, repositories: Repo, integrations: Plug, settings: Gear } as const;
 
 export type NavItem = { id: keyof typeof ICONS; label: string; badge?: number; hot?: boolean; badgeLabel?: string };
 
