@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { harmlessEdit } from "@/lib/drill/controls";
 import { describe, expect, test } from "vitest";
 import { RepoReader } from "@/lib/drill/repo";
 import { undoFix } from "@/lib/drill/undo";
@@ -56,6 +57,14 @@ describe.runIf(pytestAvailable())("bringing the whole bug back (pytest)", () => 
     const q = (s: string) => `Q = (\n    "SELECT name FROM t "\n    "${s}"\n)\n\n\ndef run(c):\n    return c.execute(Q).fetchall()\n`;
     const h = history(["feat", { ...start, "shop/db.py": q("WHERE 1 = 1"), "tests/test_ok.py": "def test_ok():\n    import shop.db\n" }], ["Fix deleted rows leaking", { "shop/db.py": q("WHERE deleted = 0"), "tests/test_db.py": "import sqlite3\nfrom shop.db import run\n\n\ndef test_deleted():\n    c = sqlite3.connect(':memory:')\n    c.execute('create table t(name, deleted)')\n    c.execute(\"insert into t values ('a', 1)\")\n    assert run(c) == []\n" }]);
     expect(await only(h)).toMatchObject({ outcome: "own-test", proven: true });
+  });
+
+  test("data that can't hold a comment, and a file with a byte order mark, are left able to load", async () => {
+    const h = history(["feat", { "prices.csv": "a,1\n", "bom.py": "\ufeffX = 1\n", "ok.py": "Y = 1\n" }]);
+    const by = Object.fromEntries((await harmlessEdit(new RepoReader(h.dir), h.head, ["prices.csv", "bom.py", "ok.py"])).map((c) => [c.path, c.content]));
+    expect(by["prices.csv"] ?? "a,1\n").toBe("a,1\n");
+    expect(by["bom.py"]).toMatch(/^\ufeff#/);
+    expect(by["ok.py"]).toMatch(/^#/);
   });
 
   test("a test that fails on any edit to the file isn't a catch", async () => {

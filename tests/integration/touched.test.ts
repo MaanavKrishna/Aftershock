@@ -41,6 +41,22 @@ describe("past fixes under a change", () => {
     expect((await look(p.dir)).fixes.map((f) => f.sha)).toEqual([p.fix]);
   });
 
+  test("a fix that isn't the last commit of the branch it was merged with", async () => {
+    const h = history(["feat", start]);
+    const commit = (m: string, f: string, c: string) => (fs.writeFileSync(path.join(h.dir, f), c), h.git("add", "-A"), h.git("commit", "-qm", m));
+    h.git("checkout", "-qb", "fix-total");
+    commit("wip", "shop/cart.py", cart(true));
+    commit("more", "shop/more.py", "A = 1\n");
+    commit("and more", "shop/more.py", "A = 2\n");
+    h.git("checkout", "-q", "main");
+    commit("feat: meanwhile", "shop/other.py", "X = 2\n");
+    h.git("merge", "-q", "--no-ff", "-m", "Merge pull request #7 from x/fix-total\n\nFix negative total", "fix-total");
+    const merge = h.git("rev-parse", "HEAD");
+    h.git("checkout", "-qb", "work");
+    commit("refactor", "shop/cart.py", cart(false));
+    expect((await look(h.dir)).fixes).toMatchObject([{ sha: merge, title: "Fix negative total" }]);
+  });
+
   test("from a folder below the top, only that folder counts", async () => {
     const p = pullRequest();
     expect((await look(path.join(p.dir, "shop"), { prHead: p.prHead })).fixes).toHaveLength(1);

@@ -46,6 +46,11 @@ describe("what a drill uploads", () => {
   });
 });
 
+test("a cut never leaves half an emoji, which the database refuses", () => {
+  const u = send([result(1, { outcome: "tests", by: [`${"x".repeat(299)}🎉`], fix: { sha: sha(1), date: "2026-05-01", title: `${"x".repeat(299)}🎉`, sources: ["a.py"] } })]);
+  expect(JSON.stringify(u)).not.toMatch(/\\ud[89ab]/i);
+});
+
 test("close uploads what became of each gap, without the reason a test failed", () => {
   const u = closeUpload("acme/shop", [
     { sha: sha(1), status: "closed", test: "tests/test_fix.py" },

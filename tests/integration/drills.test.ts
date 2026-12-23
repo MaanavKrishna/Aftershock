@@ -132,6 +132,16 @@ describe("what became of a gap", () => {
     expect(by[2]).toMatchObject({ state: "closed", testPath: "t.py", stateFrom: "close" });
   });
 
+  test.each([["caught", { state: "closed" }], ["skipped", { state: "dismissed" }], ["open", { state: "open", stateReason: expect.stringContaining("no test") }]])("a gap closed once and found again can be settled as %s", async (status, want) => {
+    const w = await world();
+    await w.post(w.drill(DAY1, [fix(1)]));
+    await w.post(w.close([{ sha: sha(1), status: "closed", test: "t.py" }]));
+    const later = new Date(Date.now() + 60_000).toISOString();
+    await w.post(w.drill(later, [fix(1)]));
+    await w.post(w.close([{ sha: sha(1), status, reason: "r" }]));
+    for (const r of await w.rows()) expect(r).toMatchObject(want);
+  });
+
   test("a skipped fix that a person opened again stays open when close skips it once more", async () => {
     const w = await world();
     const d = await w.post(w.drill(DAY1, [fix(1)]));

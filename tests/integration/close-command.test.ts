@@ -100,6 +100,17 @@ describe.runIf(pytestAvailable())("aftershock close", () => {
     expect(tests(h.dir)).toEqual(["test_fix_a.py", "test_fix_b.py", "test_fix_c.py", "test_ok.py"]);
   });
 
+  test("a report made in a folder is closed in that folder", async () => {
+    const h = history(["feat", { "package.json": '{"devDependencies":{"mocha":"11"}}', ...Object.fromEntries(Object.entries(start).map(([k, v]) => [`api/${k}`, v])) }], ["Fix a", { "api/shop/a.py": f("a", true) }]);
+    const report = path.join(h.dir, "..", `${path.basename(h.dir)}.json`);
+    fs.writeFileSync(report, JSON.stringify({ head: h.head, dir: "api", results: [{ outcome: "lead", fix: { sha: h.head } }] }));
+    let sent = "";
+    setModelClient(async (_c, messages) => ((sent += messages.at(-1)!.content), { model: "test", text: JSON.stringify(/You decide/.test(messages[0].content) ? { worth: true, reason: "r", symptom: "a is negative", how: "h" } : { code: T("a") }) }));
+    await run({ dir: h.dir, report });
+    expect(sent).toContain("shop/a.py");
+    expect(tests(path.join(h.dir, "api"))).toHaveLength(2);
+  });
+
   test("a report from another repository, or a folder below the top, is explained", async () => {
     const h = shop(["Fix a"]);
     fs.writeFileSync(h.report, JSON.stringify({ head: "x", results: [{ outcome: "lead", fix: { sha: "0123456789012345678901234567890123456789" } }] }));

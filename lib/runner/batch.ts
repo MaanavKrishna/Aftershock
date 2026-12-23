@@ -101,7 +101,8 @@ export class DockerWorkspace implements Workspace {
   async suite({ changes = [], files = [], related = [], tree, ownSetup }: Parameters<Workspace["suite"]>[0] = {}): Promise<SuiteRun> {
     const junit = `${this.workdir}/${OUT}/suite.xml`;
     const here = (l: string[]) => l.map((f) => path.posix.relative(this.workdir, `/w/${safeTestPath(f)}`));
-    const { run, output } = await this.inContainer(frameworkDef(this.recipe.framework).suite!(junit, { files: here(files), related: here(related), args: this.recipe.testArgs }), changes, junit, tree, ownSetup);
+    const command = frameworkDef(this.recipe.framework).suite!(junit, { files: here(files), related: here(related), args: this.recipe.testArgs });
+    const { run, output } = await this.inContainer(this.recipe.esm ? `export NODE_OPTIONS=--experimental-vm-modules && ${command}` : command, changes, junit, tree, ownSetup);
     if (run.timedOut) return { ok: false, reason: `The tests took longer than ${Math.round(this.timeoutMs / 60_000)} minutes`, ms: run.ms, log: run.out, timedOut: true };
     const cases = parseCases(output ?? "");
     if (!cases.length) return { ok: false, reason: `The tests did not run: ${lastLine(run.out)}`, ms: run.ms, log: run.out };

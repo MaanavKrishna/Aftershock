@@ -25,6 +25,9 @@ describe("Node", () => {
     expect(await detectRecipe(reader({ "package.json": pkg({ scripts: { test: "vitest run --config vitest.unit.ts" } }) }))).toMatchObject({ framework: "vitest", testArgs: "--config vitest.unit.ts" });
     expect((await detectRecipe(reader({ "package.json": JSON.stringify({ devDependencies: { mocha: "10" } }) }))).unsupported).toBe("Mocha");
   });
+  test("Jest with ES modules keeps the option its tests need to load", async () => {
+    expect(await detectRecipe(reader({ "package.json": JSON.stringify({ scripts: { test: "NODE_OPTIONS=--experimental-vm-modules jest" }, devDependencies: { jest: "30" } }) }))).toMatchObject({ framework: "jest", esm: true });
+  });
   test.each([
     [{}, ">=18", undefined], [{}, "^18 || ^20 || >=22", undefined], [{}, ">=24", "24"], [{}, "^20.0.0", "20"], [{ ".nvmrc": "v20.11.0\n" }, undefined, "20"], [{ ".nvmrc": "lts/*" }, undefined, undefined], [{}, ">=20 <23", undefined],
   ])("version: %j with engines %s → %s", async (files, node, expected) => {

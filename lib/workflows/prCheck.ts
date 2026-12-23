@@ -158,7 +158,7 @@ export async function finalizeCheck(checkId: string, results: { selected: Select
   });
   const conclusion = verdict === "recur" ? ((mode ?? repo.checkMode) === "blocking" ? "failure" : "neutral") : verdict === "inconclusive" ? "neutral" : "success";
   await github.completeCheckRun(check.workspaceId, repo.fullName, check.checkRunId, conclusion, body, url);
-  if (!check.mergeGroupRef && (verdict !== "skipped" || check.commentId || check.risk?.level === "high")) {
+  if (!check.mergeGroupRef && (verdict !== "skipped" || check.commentId || check.risk?.level === "high" || check.pastFixes?.length)) {
     const commentId = await github.upsertComment(check.workspaceId, repo.fullName, check.prNumber, body, check.commentId);
     if (commentId) await db.update(s.prChecks).set({ commentId }).where(eq(s.prChecks.id, checkId));
   }

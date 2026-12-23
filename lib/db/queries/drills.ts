@@ -49,17 +49,20 @@ export function drillQueries(workspaceId: string) {
       const db = await getDb();
       return db.transaction(async (tx) => {
         const here = and(myResults, eq(s.drillResults.repoId, repoId), inArray(s.drillResults.fixSha, results.map((r) => r.sha)));
-        const known = new Set((await tx.selectDistinct({ sha: s.drillResults.fixSha }).from(s.drillResults).where(here)).map((r) => r.sha));
+        const rows = await tx.select({ sha: s.drillResults.fixSha, state: s.drillResults.state, from: s.drillResults.stateFrom, at: s.drillResults.stateAt, drilled: s.drills.startedAt }).from(s.drillResults).innerJoin(s.drills, eq(s.drills.id, s.drillResults.drillId)).where(here);
+        const known = new Set(rows.map((r) => r.sha));
+        // Closed once, but a later drill found the gap again: its test was never kept, so it is open for Close.
+        const again = new Set(rows.filter((r) => r.state === "closed" && r.from === "close" && r.at && r.drilled > r.at).map((r) => r.sha));
         const stateAt = new Date();
         for (const r of results.filter((x) => known.has(x.sha))) {
           const fix = and(myResults, eq(s.drillResults.repoId, repoId), eq(s.drillResults.fixSha, r.sha));
           const byClose = { stateFrom: "close" as const, stateBy: null, stateAt };
           // What a person decided stands. Only a proven test changes it.
-          const undecided = and(fix, eq(s.drillResults.state, "open"), or(isNull(s.drillResults.stateFrom), eq(s.drillResults.stateFrom, "close")));
+          const undecided = again.has(r.sha) ? fix : and(fix, eq(s.drillResults.state, "open"), or(isNull(s.drillResults.stateFrom), eq(s.drillResults.stateFrom, "close")));
           if (r.status === "closed") await tx.update(s.drillResults).set({ ...byClose, state: "closed", stateReason: null, testPath: r.test ?? null }).where(fix);
           else if (r.status === "caught") await tx.update(s.drillResults).set({ ...byClose, state: "closed", stateReason: "A test you have now already notices it" }).where(undecided);
           else if (r.status === "skipped") await tx.update(s.drillResults).set({ ...byClose, state: "dismissed", stateReason: r.reason || "Not worth a test" }).where(undecided);
-          else await tx.update(s.drillResults).set({ stateReason: "aftershock close tried, and no test could be proven" }).where(and(fix, eq(s.drillResults.state, "open")));
+          else await tx.update(s.drillResults).set({ ...(again.has(r.sha) ? { state: "open" as const, stateFrom: null, stateAt, testPath: null } : {}), stateReason: "aftershock close tried, and no test could be proven" }).where(again.has(r.sha) ? fix : and(fix, eq(s.drillResults.state, "open")));
         }
         return { recorded: known.size, unknown: results.length - known.size };
       });

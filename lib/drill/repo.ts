@@ -6,6 +6,9 @@ const PLAIN = ["core.quotePath=false", "color.ui=false", "log.showSignature=fals
 /** The same for diffs, which also have external programs and other prefixes. */
 export const PLAIN_DIFF = ["--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
 
+/** More commits than this aren't one piece of work, but a long-lived branch. */
+export const MOST_COMMITS = 50;
+
 export type FileKind = "file" | "executable" | "link" | "other";
 
 /** Read-only access to a local checkout's history. */
@@ -63,13 +66,16 @@ export class RepoReader {
     const out = (await this.git("blame", "-w", "-M", "--porcelain", ...lines.flatMap((n) => ["-L", `${n},${n}`]), sha, "--", path)) ?? "";
     return [...out.matchAll(/^([0-9a-f]{40}) \d+ (\d+)/gm)].map((m) => ({ sha: m[1], line: Number(m[2]) }));
   };
-  /** Where the work at hand started: this branch's own commits count as part of it, unless there are too many to be one piece of work. */
-  base = async (ref = "HEAD"): Promise<string | null> => {
+  /** Where the work at hand started: this branch's own commits count as part of it, unless there are more than `MOST_COMMITS`. */
+  base = async (ref = "HEAD"): Promise<{ sha: string | null; tooMany?: true }> => {
     const head = await this.resolve(ref);
-    const main = (await this.resolve("refs/remotes/origin/HEAD")) ?? (await this.resolve("refs/remotes/origin/main")) ?? (await this.resolve("refs/remotes/origin/master"));
-    const from = main && head ? await this.mergeBase(main, head) : null;
-    if (!from || from === head) return head;
-    return Number(await this.git("rev-list", "--count", `${from}..${head}`)) <= 50 ? from : head;
+    let from: string | null = null;
+    for (const main of ["refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"]) {
+      const at = from ? null : await this.resolve(main);
+      if (at && head) from = await this.mergeBase(at, head);
+    }
+    if (!from || from === head) return { sha: head };
+    return Number(await this.git("rev-list", "--count", `${from}..${head}`)) <= MOST_COMMITS ? { sha: from } : { sha: head, tooMany: true };
   };
   mergeBase = async (a: string, b: string) => ((await this.git("merge-base", a, b)) ?? "").trim() || null;
   /** Everything changed since a commit, committed or not. */
@@ -77,13 +83,16 @@ export class RepoReader {
   diffOf = async (from: string, to: string, paths: string[]) => (paths.length ? ((await this.git("diff", ...PLAIN_DIFF, "--unified=3", from, to, "--", ...paths)) ?? "") : "");
   /** Where git keeps something of ours, outside the files it tracks. */
   gitPath = async (name: string) => ((await this.git("rev-parse", "--git-path", name)) ?? `.git/${name}`).trim();
-  /** The main-line commit that brought `sha` in: itself, or the merge that did. */
-  landed = async (sha: string, upTo: string): Promise<string | null> => {
+  /** The main-line commit that brought `sha` in: itself, or the merge that did. Remembered, because many lines come from one commit. */
+  landed = (sha: string, upTo: string): Promise<string | null> => (this.lands[`${sha} ${upTo}`] ??= this.findLanding(sha, upTo));
+  private lands: Record<string, Promise<string | null>> = {};
+  private async findLanding(sha: string, upTo: string): Promise<string | null> {
     const main = await (this.mains[upTo] ??= this.mainline(upTo, 100_000).then((l) => new Set(l.map((c) => c.sha))));
     if (main.has(sha)) return sha;
-    const path = ((await this.git("rev-list", "--ancestry-path", "--first-parent", "--reverse", `${sha}..${upTo}`)) ?? "").split("\n").filter(Boolean);
+    // Through every parent: a branch's own later commits lie between it and the merge.
+    const path = ((await this.git("rev-list", "--ancestry-path", "--topo-order", "--reverse", `${sha}..${upTo}`)) ?? "").split("\n").filter(Boolean);
     return path.find((p) => main.has(p)) ?? null;
-  };
+  }
   date = async (sha: string) => new Date(((await this.git("log", "-1", "--format=%cI", sha, "--")) ?? "").trim());
   subject = async (sha: string) => ((await this.git("log", "-1", "--format=%s", sha, "--")) ?? "").trim();
   message = async (sha: string) => ((await this.git("log", "-1", "--format=%b", sha, "--")) ?? "").trim();

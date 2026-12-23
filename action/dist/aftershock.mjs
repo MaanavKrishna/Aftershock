@@ -354,11 +354,12 @@ function removeTree(dir) {
     const walk = (d) => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, e.name);
+        if (e.isSymbolicLink()) continue;
         try {
           fs.chmodSync(p, 448);
         } catch {
         }
-        if (e.isDirectory() && !e.isSymbolicLink()) walk(p);
+        if (e.isDirectory()) walk(p);
       }
     };
     fs.chmodSync(dir, 448);
@@ -368,8 +369,9 @@ function removeTree(dir) {
 }
 
 // lib/drill/repo.ts
-var PLAIN = ["core.quotePath=false", "color.ui=false", "log.showSignature=false", "diff.renames=true", "core.fsmonitor=false", "blame.ignoreRevsFile="].flatMap((c) => ["-c", c]);
+var PLAIN = ["core.quotePath=false", "color.ui=false", "log.showSignature=false", "diff.renames=true", "core.fsmonitor=false", "core.hooksPath=/dev/null", "blame.ignoreRevsFile="].flatMap((c) => ["-c", c]);
 var PLAIN_DIFF = ["--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
+var MOST_COMMITS = 50;
 var RepoReader = class {
   constructor(dir) {
     this.dir = dir;
@@ -424,13 +426,16 @@ var RepoReader = class {
     const out2 = await this.git("blame", "-w", "-M", "--porcelain", ...lines.flatMap((n) => ["-L", `${n},${n}`]), sha, "--", path6) ?? "";
     return [...out2.matchAll(/^([0-9a-f]{40}) \d+ (\d+)/gm)].map((m) => ({ sha: m[1], line: Number(m[2]) }));
   };
-  /** Where the work at hand started: this branch's own commits count as part of it, unless there are too many to be one piece of work. */
+  /** Where the work at hand started: this branch's own commits count as part of it, unless there are more than `MOST_COMMITS`. */
   base = async (ref = "HEAD") => {
     const head = await this.resolve(ref);
-    const main2 = await this.resolve("refs/remotes/origin/HEAD") ?? await this.resolve("refs/remotes/origin/main") ?? await this.resolve("refs/remotes/origin/master");
-    const from = main2 && head ? await this.mergeBase(main2, head) : null;
-    if (!from || from === head) return head;
-    return Number(await this.git("rev-list", "--count", `${from}..${head}`)) <= 50 ? from : head;
+    let from = null;
+    for (const main2 of ["refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"]) {
+      const at = from ? null : await this.resolve(main2);
+      if (at && head) from = await this.mergeBase(at, head);
+    }
+    if (!from || from === head) return { sha: head };
+    return Number(await this.git("rev-list", "--count", `${from}..${head}`)) <= MOST_COMMITS ? { sha: from } : { sha: head, tooMany: true };
   };
   mergeBase = async (a, b) => (await this.git("merge-base", a, b) ?? "").trim() || null;
   /** Everything changed since a commit, committed or not. */
@@ -438,13 +443,15 @@ var RepoReader = class {
   diffOf = async (from, to, paths) => paths.length ? await this.git("diff", ...PLAIN_DIFF, "--unified=3", from, to, "--", ...paths) ?? "" : "";
   /** Where git keeps something of ours, outside the files it tracks. */
   gitPath = async (name) => (await this.git("rev-parse", "--git-path", name) ?? `.git/${name}`).trim();
-  /** The main-line commit that brought `sha` in: itself, or the merge that did. */
-  landed = async (sha, upTo) => {
+  /** The main-line commit that brought `sha` in: itself, or the merge that did. Remembered, because many lines come from one commit. */
+  landed = (sha, upTo) => this.lands[`${sha} ${upTo}`] ??= this.findLanding(sha, upTo);
+  lands = {};
+  async findLanding(sha, upTo) {
     const main2 = await (this.mains[upTo] ??= this.mainline(upTo, 1e5).then((l) => new Set(l.map((c) => c.sha))));
     if (main2.has(sha)) return sha;
-    const path6 = (await this.git("rev-list", "--ancestry-path", "--first-parent", "--reverse", `${sha}..${upTo}`) ?? "").split("\n").filter(Boolean);
+    const path6 = (await this.git("rev-list", "--ancestry-path", "--topo-order", "--reverse", `${sha}..${upTo}`) ?? "").split("\n").filter(Boolean);
     return path6.find((p) => main2.has(p)) ?? null;
-  };
+  }
   date = async (sha) => new Date((await this.git("log", "-1", "--format=%cI", sha, "--") ?? "").trim());
   subject = async (sha) => (await this.git("log", "-1", "--format=%s", sha, "--") ?? "").trim();
   message = async (sha) => (await this.git("log", "-1", "--format=%b", sha, "--") ?? "").trim();
@@ -470,6 +477,18 @@ import fs2 from "node:fs";
 import os from "node:os";
 import path2 from "node:path";
 var isLocal = (url) => url.startsWith("/") || url.startsWith("file://");
+async function runsNothing(gitDir) {
+  const listed = await exec("git", ["-C", gitDir, "config", "--null", "--name-only", "--get-regexp", "^filter\\."], { timeoutMs: 3e4, stdoutOnly: true });
+  const filters = new Set((listed.code === 0 ? listed.out : "").split("\0").filter(Boolean).map((k) => k.slice(0, k.lastIndexOf("."))).concat("filter.lfs"));
+  const set = [
+    ["core.hooksPath", "/dev/null"],
+    ["core.fsmonitor", "false"],
+    ["core.sparseCheckout", "false"],
+    ["core.autocrlf", "false"],
+    ...[...filters].flatMap((f) => [[`${f}.smudge`, ""], [`${f}.process`, ""], [`${f}.required`, "false"]])
+  ];
+  return Object.fromEntries([["GIT_CONFIG_COUNT", String(set.length)], ...set.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k], [`GIT_CONFIG_VALUE_${i}`, v]])]);
+}
 async function exportCommit(repoUrl, sha, token, dest) {
   if (!/^[0-9a-f]{7,40}$/i.test(sha) && !/^[A-Za-z0-9._/-]{1,100}$/.test(sha)) throw new Error("Invalid commit reference");
   let gitDir;
@@ -494,8 +513,7 @@ async function exportCommit(repoUrl, sha, token, dest) {
   const at = await exec("git", ["-C", gitDir, "rev-parse", "--absolute-git-dir"], { timeoutMs: 3e4, stdoutOnly: true });
   if (at.code !== 0) throw new Error(`${gitDir} is not a git repository`);
   const index = `${dest}.index`;
-  const plain2 = ["core.sparseCheckout=false", "core.fsmonitor=false", "core.autocrlf=false", "filter.lfs.smudge=", "filter.lfs.process=", "filter.lfs.required=false"].flatMap((c) => ["-c", c]);
-  const x = await exec("git", [...auth, ...plain2, `--git-dir=${at.out.trim()}`, `--work-tree=${dest}`, "read-tree", "--reset", "-u", `${sha}^{tree}`], { cwd: dest, timeoutMs: 3e5, env: { GIT_INDEX_FILE: index } });
+  const x = await exec("git", [...auth, `--git-dir=${at.out.trim()}`, `--work-tree=${dest}`, "read-tree", "--reset", "-u", `${sha}^{tree}`], { cwd: dest, timeoutMs: 3e5, env: { ...await runsNothing(at.out.trim()), GIT_INDEX_FILE: index } });
   fs2.rmSync(index, { force: true });
   if (x.code !== 0) throw new Error(`Commit ${sha} does not exist in the repository or could not be unpacked`);
 }
@@ -535,8 +553,9 @@ function attr(tag, name) {
   const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`));
   return m ? unescape(m[1]) : void 0;
 }
+var LONGEST = 1500;
 function reason(short, body) {
-  if (short && short !== "Failed") return short;
+  if (short && short !== "Failed") return short.length <= LONGEST ? short : `${short.slice(0, LONGEST)}\u2026`;
   const lines = unescape(body ?? "").replace(/\u001b\[[\d;]*m/g, "").split("\n").map((l) => l.trim()).filter((l) => l && !/^(===|---|at\s|FAIL\b|PASS\b|exit status)/.test(l));
   const first = lines.find((l) => /^panic:/.test(l)) ?? lines[0];
   if (!first) return "failed";
@@ -544,8 +563,35 @@ function reason(short, body) {
   return [first, ...compared].join(" \xB7 ").slice(0, 600);
 }
 function testcases(xml) {
-  const plain2 = xml.replace(/<(system-out|system-err|properties)\b(?:\s[^>]*[^/>])?>[\s\S]*?<\/\1>/g, "");
-  return plain2.match(/<testcase\b(?:\s+[\w:.-]+="[^"]*")*\s*(?:\/>|>[\s\S]*?<\/testcase>)/g) ?? [];
+  let plain2 = xml.length > MAX_REPORT ? "" : xml;
+  for (const name of ["system-out", "system-err", "properties"]) {
+    let kept = "";
+    let from = 0;
+    for (const e of elements(plain2, name, /(?:\s[^>]{0,2000}[^/>])?>/y)) {
+      kept += plain2.slice(from, e.at);
+      from = e.at + e.text.length;
+    }
+    plain2 = kept + plain2.slice(from);
+  }
+  return elements(plain2, "testcase", /(?:\s+[\w:.-]+="[^"]*")*\s*\/?>/y).map((e) => e.text);
+}
+var MAX_REPORT = 1e8;
+function elements(xml, name, rest) {
+  const [open, close] = [`<${name}`, `</${name}>`];
+  const out2 = [];
+  let end = xml.indexOf(close);
+  for (let at = xml.indexOf(open); at >= 0; ) {
+    rest.lastIndex = at + open.length;
+    const tag = rest.exec(xml)?.[0];
+    let to = at + open.length;
+    if (tag?.endsWith("/>")) out2.push({ at, text: xml.slice(at, to += tag.length) });
+    else if (tag) {
+      while (end >= 0 && end < at) end = xml.indexOf(close, at);
+      if (end >= 0) out2.push({ at, text: xml.slice(at, to = end + close.length) });
+    }
+    at = xml.indexOf(open, to);
+  }
+  return out2;
 }
 function parseJUnit(xml, durationMs, framework) {
   const cases = testcases(xml);
@@ -724,9 +770,11 @@ async function nodeRecipe(root, within, raw) {
   }
   const framework = deps.vitest && !(runs("jest") && !runs("vitest")) ? "vitest" : "jest";
   const main2 = scripts.find((s) => s.includes(framework)) ?? "";
-  const config = main2.split(/&&|;/).find((s) => s.includes(framework))?.match(/(?:--config|-c)[= ]([\w./-]+)/)?.[1];
+  const part = main2.split(/&&|;/).find((s) => s.includes(framework));
+  const esm = framework === "jest" && main2.includes("--experimental-vm-modules");
+  const config = part?.match(/(?:--config|-c)[= ]([\w./-]+)/)?.[1];
   const other = !deps.vitest && !deps.jest && !runs("jest") ? OTHER_RUNNERS.find(([d]) => deps[d])?.[1] ?? "a tool Aftershock doesn't recognise" : void 0;
-  return { framework, ...base, ...config ? { testArgs: `--config ${config}` } : {}, ...other ? { unsupported: other } : {} };
+  return { framework, ...base, ...config ? { testArgs: `--config ${config}` } : {}, ...esm ? { esm: true } : {}, ...other ? { unsupported: other } : {} };
 }
 var TEST_GROUP = /^(tests?|testing|dev|develop|development|unittest|pytest)$/i;
 var TEST_REQUIREMENTS = [
@@ -1020,6 +1068,7 @@ function linesBeforeFix(diff) {
   const out2 = /* @__PURE__ */ new Map();
   let path6 = "";
   let n = 0;
+  let last = 0;
   let removed = [];
   let beside = [];
   const flush = () => {
@@ -1036,11 +1085,13 @@ function linesBeforeFix(diff) {
     } else if (!inHunk && l.startsWith("--- ")) path6 = l.startsWith("--- a/") ? l.slice(6).trimEnd() : "";
     else if (/^@@ /.test(l)) {
       flush();
-      n = Number(l.match(/^@@ -(\d+)/)?.[1] ?? 0);
+      const [, from, count2 = "1"] = l.match(/^@@ -(\d+)(?:,(\d+))?/) ?? ["", "0", "0"];
+      n = Number(from);
+      last = n + Number(count2) - 1;
       inHunk = true;
     } else if (inHunk && l.startsWith("-")) removed.push(n++);
     else if (inHunk && l.startsWith("+")) {
-      for (const k of [n - 1, n]) if (k > 0 && !beside.includes(k)) beside.push(k);
+      for (const k of [n - 1, n]) if (k > 0 && k <= last && !beside.includes(k)) beside.push(k);
     } else if (inHunk && l.startsWith(" ")) n++;
   }
   flush();
@@ -1116,22 +1167,22 @@ async function findFixes(repo, head, framework, o = {}) {
 }
 
 // lib/history/touched.ts
-var MAX_FILES = 60;
+var MAX_FILES = 300;
 var MAX_LINES = 2e3;
 async function fixesBehind(repo, fixes, o) {
-  const old = [...linesBeforeFix(o.diff)].filter(([f]) => !o.only || o.only(f)).slice(0, MAX_FILES);
+  const old = [...linesBeforeFix(o.diff)].filter(([f]) => !o.only || o.only(f));
   const at = /* @__PURE__ */ new Map();
-  for (const [file, lines] of old) {
+  for (const [file, lines] of old.slice(0, MAX_FILES)) {
     for (const { sha, line } of await repo.blameLines(o.base, file, lines.slice(0, MAX_LINES))) {
       const landed = fixes.has(sha) ? sha : await repo.landed(sha, o.head);
       if (landed && fixes.has(landed)) at.set(landed, (at.get(landed) ?? /* @__PURE__ */ new Set()).add(`${file}:${line}`));
     }
   }
-  return { at, looked: old.length > 0 };
+  return { at, looked: old.length > 0, left: old.filter(([, l], i) => i >= MAX_FILES || l.length > MAX_LINES).length };
 }
 async function startOf(repo, head, o) {
   if (o.prHead && await repo.resolve(`${head}^2`) === o.prHead) return repo.resolve(`${head}^1`);
-  return o.baseRef ? repo.mergeBase(`refs/remotes/origin/${o.baseRef}`, head) : repo.base(head);
+  return o.baseRef ? repo.mergeBase(`refs/remotes/origin/${o.baseRef}`, head) : (await repo.base(head)).sha;
 }
 async function pastFixesUnder(dir, o) {
   const here = new RepoReader(dir);
@@ -1188,6 +1239,7 @@ async function prove(a) {
 ${d.status.toUpperCase()}: ${d.reason}`);
   return exitCodeForProve(d.status);
 }
+var withoutOurs = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("AFTERSHOCK_")));
 function runInPlace(repo, framework, testPath, runs) {
   const results = [];
   for (let i = 0; i < runs; i++) {
@@ -1196,7 +1248,7 @@ function runInPlace(repo, framework, testPath, runs) {
     fs4.rmSync(junit2, { force: true });
     const t0 = Date.now();
     const cmd = frameworkDef(framework).inPlaceCommand(testPath, junit2);
-    const r = spawnSync("sh", ["-c", cmd], { cwd: repo, timeout: 12e4, stdio: "ignore" });
+    const r = spawnSync("sh", ["-c", cmd], { cwd: repo, timeout: 12e4, stdio: "ignore", env: withoutOurs() });
     results.push(r.error ? { outcome: "error", durationMs: Date.now() - t0, message: "Test exceeded the time limit" } : parseJUnit(fs4.existsSync(junit2) ? fs4.readFileSync(junit2, "utf8") : "", Date.now() - t0, framework));
   }
   return results;

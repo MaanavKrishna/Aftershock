@@ -21,8 +21,9 @@ function attr(tag: string, name: string): string | undefined {
  * The line of a failure that says what went wrong. Jest puts everything in the body and Go's reports only
  * say "Failed" up front, so the body is read when the short message is missing or empty of meaning.
  */
+const LONGEST = 1_500; // pytest doesn't shorten a comparison in CI, and one of long texts runs to many thousands of characters
 function reason(short: string | undefined, body: string | undefined): string {
-  if (short && short !== "Failed") return short;
+  if (short && short !== "Failed") return short.length <= LONGEST ? short : `${short.slice(0, LONGEST)}…`;
   const lines = unescape(body ?? "").replace(/\u001b\[[\d;]*m/g, "").split("\n").map((l) => l.trim()).filter((l) => l && !/^(===|---|at\s|FAIL\b|PASS\b|exit status)/.test(l));
   const first = lines.find((l) => /^panic:/.test(l)) ?? lines[0];
   if (!first) return "failed";

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { readBrief } from "@/lib/close/brief";
 import { alreadyCaught, checkTest, readBaseline, readNoise, type Baseline } from "@/lib/close/close";
 import { headline } from "@/lib/drill/render";
-import type { RepoReader } from "@/lib/drill/repo";
+import { MOST_COMMITS, type RepoReader } from "@/lib/drill/repo";
 import { buildsFirst, drill, type OpenWorkspace } from "@/lib/drill/run";
 import type { DrillReport, DrillResult } from "@/lib/drill/types";
 import { undoFix } from "@/lib/drill/undo";
@@ -82,11 +82,39 @@ const line = (f: z.infer<typeof FIX>) => `- ${f.id} ${f.date} ${f.title}${f.held
 /** Past fixes whose lines this branch or the uncommitted changes remove or edit. Reads git only. */
 export async function touchedFixes(ctx: LocalCtx, files?: string[]) {
   const head = await headOf(ctx);
-  const base = (await ctx.repo.base()) ?? head;
+  const start = await ctx.repo.base();
+  const base = start.sha ?? head;
+  const diff = await ctx.repo.since(base);
+  const named = files && (await asInDiff(ctx, diff, files));
   const [fixes, drilled, today] = [new Map((await fixesOf(ctx)).map((c) => [c.sha, c])), await lastDrill(ctx), await ctx.repo.files(head)];
-  const { at, looked } = await fixesBehind(ctx.repo, fixes, { base, head, diff: await ctx.repo.since(base), only: files && ((f) => files.includes(f)) });
+  const { at, looked, left } = await fixesBehind(ctx.repo, fixes, { base, head, diff, only: named && ((f) => named.old.has(f)) });
   const touched = [...at].map(([sha, where]) => ({ ...seen(fixes.get(sha)!, drilled, today), in: [...where].slice(0, 6) })).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12);
-  return { touched, looked };
+  const missed = [
+    start.tooMany ? `This branch has more than ${MOST_COMMITS} commits of its own, so only uncommitted changes were looked at.` : "",
+    left ? `The change is very large, so ${left} ${left === 1 ? "file was" : "files were"} not looked at to the end.` : "",
+    named?.unknown.length ? `Not part of this change: ${named.unknown.slice(0, 5).map((f) => JSON.stringify(f)).join(", ")}${named.unknown.length > 5 ? " and more" : ""}.` : "",
+  ].filter(Boolean);
+  return { touched, looked, missed };
+}
+
+/** The changed files, by their name before the change, that these paths mean: from the repository's top or from anywhere, a folder, or the name a file has now. */
+async function asInDiff(ctx: LocalCtx, diff: string, files: string[]): Promise<{ old: Set<string>; unknown: string[] }> {
+  const real = (p: string) => (fs.existsSync(p) ? fs.realpathSync(p) : fs.existsSync(path.dirname(p)) ? path.join(fs.realpathSync(path.dirname(p)), path.basename(p)) : p);
+  const top = real((await ctx.repo.top()) ?? ctx.dir);
+  const names = [...diff.matchAll(/^diff --git a\/(.+) b\/(.+)\n(?:(?!diff --git )(?!@@ ).*\n)*/gm)].map((m) => ({
+    old: m[0].match(/^(?:--- a\/|rename from )(.+?)\t?$/m)?.[1] ?? m[1],
+    now: m[0].match(/^(?:\+\+\+ b\/|rename to )(.+?)\t?$/m)?.[1] ?? m[2],
+  }));
+  const old = new Set<string>();
+  const unknown: string[] = [];
+  for (const f of files) {
+    const at = path.isAbsolute(f) ? path.relative(top, real(f)) : path.posix.normalize(f).replace(/\/$/, "");
+    const under = (n: string) => at === "" || at === "." || n === at || n.startsWith(`${at}/`);
+    const hit = names.filter((n) => under(n.old) || under(n.now));
+    hit.forEach((n) => old.add(n.old));
+    if (!hit.length) unknown.push(f);
+  }
+  return { old, unknown };
 }
 
 const tool = <I extends z.ZodType>(t: Omit<Tool<LocalCtx>, "run" | "input"> & { input: I; run: (a: z.infer<I>, ctx: LocalCtx) => Promise<ToolResult> }) => t as unknown as Tool<LocalCtx>;
@@ -97,13 +125,14 @@ export const LOCAL_TOOLS: Tool<LocalCtx>[] = [
     name: "check_change",
     title: "Which past bugs does this change touch?",
     description: "Call this before you finish a change. It looks at your uncommitted changes and this branch's own commits, and says which of the lines you removed or edited were put there by past bug fixes, so you can keep what they do. Reads git only and takes seconds.",
-    input: z.object({ files: z.array(z.string().max(500)).max(500).optional().describe("Only these files. Leave out for everything you changed") }),
-    output: z.object({ touched: z.array(FIX.extend({ in: z.array(z.string()).describe("Where, as file:line before your change") })), next_step: NEXT }),
+    input: z.object({ files: z.array(z.string().max(500)).max(500).optional().describe("Only these files or folders. Leave out for everything you changed") }),
+    output: z.object({ touched: z.array(FIX.extend({ in: z.array(z.string()).describe("Where, as file:line before your change") })), not_looked_at: z.array(z.string()).describe("What this check left out, and why"), next_step: NEXT }),
     readOnly: true,
     async run({ files }, ctx) {
-      const { touched, looked } = await touchedFixes(ctx, files);
-      const next = touched.length ? "Read each with get_incident, make sure your change keeps what the fix did, and run the tests it names." : "Nothing to do. This does not mean the change is safe, only that it touches no line of a known fix.";
-      return { text: touched.length ? [`You changed lines that ${touched.length} past bug ${touched.length === 1 ? "fix" : "fixes"} put there. ${NOTE}`, ...touched.map((t) => `${line(t)}\n  at ${t.in.join(", ")}${t.tests.length ? `\n  tests: ${t.tests.join(", ")}` : ""}`), "", next].join("\n") : `${looked ? "None of the lines you changed came from a known bug fix." : "No existing line has changed."} ${next}`, data: { touched, next_step: next } };
+      const { touched, looked, missed } = await touchedFixes(ctx, files);
+      const partly = missed.length ? `\n${missed.join(" ")}` : "";
+      const next = touched.length ? "Read each with get_incident, make sure your change keeps what the fix did, and run the tests it names." : `${missed.length ? "Nothing found in the part that was looked at." : "Nothing to do."} This does not mean the change is safe, only that it touches no line of a known fix.`;
+      return { text: touched.length ? [`You changed lines that ${touched.length} past bug ${touched.length === 1 ? "fix" : "fixes"} put there. ${NOTE}`, ...touched.map((t) => `${line(t)}\n  at ${t.in.join(", ")}${t.tests.length ? `\n  tests: ${t.tests.join(", ")}` : ""}`), "", next].join("\n") + partly : `${looked ? "None of the lines you changed came from a known bug fix." : "No existing line has changed."} ${next}${partly}`, data: { touched, not_looked_at: missed, next_step: next } };
     },
   }),
   tool({

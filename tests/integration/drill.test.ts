@@ -116,6 +116,11 @@ describe("drill", () => {
     expect(Object.fromEntries(linesBeforeFix(diff))).toEqual({ "a.py": [4, 20, 21] });
   });
 
+  test("no line past the end of the file is asked for", () => {
+    const diff = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -28,3 +28,4 @@\n x\n y\n z\n+added\n";
+    expect(Object.fromEntries(linesBeforeFix(diff))).toEqual({ "a.py": [30] });
+  });
+
   test("a failure that also happens without the bug is not a catch", async () => {
     const h = history(["feat: cart", base], ["fix: never go below zero", { "shop/cart.py": CART(true) }]);
     // The replay, then its repeat beside healthy code: first those files alone, then the whole suite.

@@ -50,6 +50,14 @@ test("a change to a watched file runs that incident's test; all failing runs mea
   expect(comments[0]).toContain("would recur");
 });
 
+test("past fixes behind the changed lines are worth a comment, even when no test applies", async () => {
+  const { db, check } = await world();
+  await db.update(s.prChecks).set({ changedFiles: ["README.md"], pastFixes: [{ sha: "a".repeat(40), date: "2026-05-01", title: "Fix negative total", files: ["cart.py"] }] }).where(eq(s.prChecks.id, check.id));
+  await prCheck(check.id);
+  expect(comments).toHaveLength(1);
+  expect(comments[0]).toMatch(/Aftershock · Skipped[\s\S]*Why these lines are here/);
+});
+
 test("all passing is Safe and the check succeeds", async () => {
   const { db, check } = await world();
   setDeps({ runner: () => runnerReturning("passed"), drafter: () => ({ draft: async () => { throw new Error("unused"); } }), openBotPr: async () => null });

@@ -44,6 +44,8 @@ aftershock drill --reviewer claude
 aftershock drill --reviewer 'your-review-command'
 ```
 
+The command is yours, so it runs on your machine and not in Docker, in a folder holding the repository's past files.
+
 The reviewer sees the real past changes that introduced bugs, as they looked on the day: no later history, no fix, no pull request numbers. Changes with no known bug are mixed in, so a reviewer that flags everything doesn't look good.
 
 - `claude` sends each change and its files to Claude Sonnet 5.6 in one request.
@@ -112,7 +114,7 @@ aftershock drill --upload --from report.json
 
 ## On pull requests
 
-When the [GitHub Action](../action/README.md) checks a pull request, it also looks for lines the change removes or edits that a past bug fix put there. Aftershock adds them to its comment, folded away under **Why these lines are here**: which fix, when, and in which file. It is only for information and never changes the result. It needs the whole history (`fetch-depth: 0`), and no drill.
+When the [GitHub Action](../action/README.md) checks a pull request, it also looks for lines the change removes or edits that a past bug fix put there. Aftershock adds them to its comment, folded away under **Why these lines are here**: which fix, when, and in which file. It comments for this even when no memory test applies. It is only for information and never changes the result. It needs the whole history (`fetch-depth: 0`), and no drill.
 
 ## Options
 

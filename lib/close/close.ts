@@ -72,13 +72,20 @@ export type CloseOptions = {
   knownGap?: boolean;
 };
 
+/** A reported file as the repository names it. Runners name it from the folder they start in, or from a root of their own. */
+function inRepository(file: string, files: Set<string>, workdir: string): string {
+  const full = workdir ? `${workdir}/${file}` : file;
+  if (files.has(full) || files.has(file)) return files.has(full) ? full : file;
+  const ending = [...files].filter((f) => f.endsWith(`/${file}`) && (!workdir || f.startsWith(`${workdir}/`)));
+  return ending.length === 1 ? ending[0] : full;
+}
+
 /** Which of the project's own tests pass, twice. Null when the suite can't run here. */
 export async function readBaseline(ws: Workspace, workdir = "", files: Set<string> = new Set()): Promise<Baseline | { error: string }> {
   const [a, b] = await Promise.all([ws.suite(), ws.suite()]);
   if (!a.ok) return { error: a.reason };
   if (!b.ok) return { error: b.reason };
-  const full = (f: string) => (workdir && !files.has(f) ? `${workdir}/${f}` : f);
-  return { steady: steadyTests([a.cases, b.cases]), files: new Set(a.cases.map((c) => full(c.file))) };
+  return { steady: steadyTests([a.cases, b.cases]), files: new Set([...new Set(a.cases.map((c) => c.file))].map((f) => inRepository(f, files, workdir))) };
 }
 
 /** Errors that a healthy test of the project gets here too. */

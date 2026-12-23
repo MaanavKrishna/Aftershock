@@ -27,6 +27,7 @@ export async function runClose(a: Extract<Args, { command: "close" }>, out: (s: 
     out("That drill found no gaps, so there is nothing to close.");
     return 0;
   }
+  if (!a.dir && report?.dir) a = { ...a, dir: report.dir }; // the folder it drilled
   const { dir, repo, head, recipe } = await prepare({ ...a, head: "HEAD" });
   const files = await repo.files(head);
   const known = report?.head === head;
@@ -119,9 +120,9 @@ function told(r: Closed, lost: string | null): string {
 }
 
 /** Fixes a drill could undo without anything failing. */
-function readGaps(file: string): { head: string; gaps: string[] } {
+function readGaps(file: string): { head: string; dir?: string; gaps: string[] } {
   const report = readReport(file);
-  return { head: String(report.head ?? ""), gaps: report.results.filter((r) => r.outcome === "through" || r.outcome === "lead").map((r) => String(r.fix.sha)) };
+  return { head: String(report.head ?? ""), dir: typeof report.dir === "string" ? report.dir : undefined, gaps: report.results.filter((r) => r.outcome === "through" || r.outcome === "lead").map((r) => String(r.fix.sha)) };
 }
 
 /** Never replaces a file, and never goes through a link that leads out of the repository. Returns why it couldn't be saved. */

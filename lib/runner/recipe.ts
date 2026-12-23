@@ -16,6 +16,8 @@ export type Recipe = {
   runtime?: string;
   /** Extra arguments its own test script passes, such as a config file. */
   testArgs?: string;
+  /** Its test script runs Jest with Node's support for ES modules, without which such tests don't load. */
+  esm?: true;
   /** Set when the repository uses a test runner Aftershock can't read yet. */
   unsupported?: string;
   /** The install command was given by the user, so it isn't worked out again for older commits. */
@@ -126,9 +128,11 @@ async function nodeRecipe(root: Read, within: string, raw: string): Promise<Reci
   const framework: Framework = deps.vitest && !(runs("jest") && !runs("vitest")) ? "vitest" : "jest";
   // The main test script decides; others (test:perf, test:build) often test something else. In `a && b`, the part that runs the framework counts.
   const main = scripts.find((s) => s.includes(framework)) ?? "";
-  const config = main.split(/&&|;/).find((s) => s.includes(framework))?.match(/(?:--config|-c)[= ]([\w./-]+)/)?.[1];
+  const part = main.split(/&&|;/).find((s) => s.includes(framework));
+  const esm = framework === "jest" && main.includes("--experimental-vm-modules");
+  const config = part?.match(/(?:--config|-c)[= ]([\w./-]+)/)?.[1];
   const other = !deps.vitest && !deps.jest && !runs("jest") ? (OTHER_RUNNERS.find(([d]) => deps[d])?.[1] ?? "a tool Aftershock doesn't recognise") : undefined;
-  return { framework, ...base, ...(config ? { testArgs: `--config ${config}` } : {}), ...(other ? { unsupported: other } : {}) };
+  return { framework, ...base, ...(config ? { testArgs: `--config ${config}` } : {}), ...(esm ? { esm: true as const } : {}), ...(other ? { unsupported: other } : {}) };
 }
 
 // ---- Python ----

@@ -41,7 +41,7 @@ describe("HTTP API", () => {
     const [inc] = await w.db.insert(s.incidents).values({ workspaceId: w.ws.id, repoId: w.repo.id, number: 1, title: "Retry charged twice", source: "form", status: "proven", watchedFiles: ["ledger.py"] }).returning();
     await w.db.insert(s.memoryTests).values({ workspaceId: w.ws.id, incidentId: inc.id, repoId: w.repo.id, path: "tests/aftershock/test_inc_1.py", fn: "test_retry", code: LEDGER_TEST });
     const [check] = await w.db.insert(s.prChecks).values({ workspaceId: w.ws.id, repoId: w.repo.id, prNumber: 5, title: "refactor", headSha: "abc1234", baseSha: "def5678", changedFiles: ["ledger.py"], status: "running", runner: "actions" }).returning();
-    const body = { repository: w.repo.fullName, pr: 5, head: "abc1234", results: [{ path: "tests/aftershock/test_inc_1.py", runs: [{ outcome: "failed", durationMs: 4, message: "assert 201 == 400" }, { outcome: "failed", durationMs: 4 }, { outcome: "failed", durationMs: 4 }] }] };
+    const body = { repository: w.repo.fullName, pr: 5, head: "abc1234", results: [{ path: "tests/aftershock/test_inc_1.py", runs: [{ outcome: "failed", durationMs: 4, message: `assert 201 == 400 ${"x".repeat(5_000)}` }, { outcome: "failed", durationMs: 4 }, { outcome: "failed", durationMs: 4 }] }] };
     const res = await report(new NextRequest("http://x/api/v1/checks/report", { method: "POST", headers: { ...w.auth, "content-type": "application/json" }, body: JSON.stringify(body) }));
     expect(res.status).toBe(200);
     const [after] = await w.db.select().from(s.prChecks).where(eq(s.prChecks.id, check.id));

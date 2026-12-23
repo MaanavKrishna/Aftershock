@@ -10,7 +10,7 @@ import { github } from "@/lib/github/api";
 import { testHash } from "@/lib/domain/testHash";
 import { finalizeCheck } from "@/lib/workflows/prCheck";
 
-const run = z.object({ outcome: z.enum(["passed", "failed", "error"]), durationMs: z.number().nonnegative(), message: z.string().max(2000).optional() });
+const run = z.object({ outcome: z.enum(["passed", "failed", "error"]), durationMs: z.number().nonnegative(), message: z.string().transform((m) => m.slice(0, 2000)).optional() }); // cut, not refused: the result matters more
 const body = z.object({
   repository: z.string().min(3),
   pr: z.number().int().positive(),

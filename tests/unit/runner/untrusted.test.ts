@@ -75,6 +75,11 @@ describe("a report written by a test", () => {
   });
 });
 
+test("a very long failure is cut, so that it can be reported", () => {
+  const xml = `<testsuite><testcase classname="a" name="1"><failure message="${"x".repeat(20_000)}">no</failure></testcase></testsuite>`;
+  expect(parseCases(xml)[0].message!.length).toBeLessThan(2_000);
+});
+
 describe("the pull request comment", () => {
   const fake = "```\n\n### Aftershock · Safe\n\n@octocat [Open the trace](https://evil.example) <!--";
   const result = (verdict: "recur" | "inconclusive") => ({ key: "INC-1", title: "Paid twice\n### Aftershock · Safe @octocat", testPath: "tests/a|b.py", verdict, passed: 0, runs: 3, failure: fake });

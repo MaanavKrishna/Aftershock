@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
+import { readBaseline } from "@/lib/close/close";
 import { history, type Files } from "../support/drillRepo";
-import { only } from "../support/localWorkspace";
+import { localOpen, only } from "../support/localWorkspace";
 
 /** Repositories built to fool the Drill, run with real Vitest and TypeScript. Each one once gave a wrong result. */
 describe("Vitest and TypeScript", () => {
@@ -19,6 +20,19 @@ describe("Vitest and TypeScript", () => {
     const T = (extra: string) => t("cart", `describe("NAME", () => {\n  test("old flow", () => {\n    expect(total(3, 1)).toBe(2);\n  });\n${extra}});`);
     const h = history(["feat", { ...pkg, "src/cart.js": js(true), "tests/total.test.js": T("") }], ["refactor", { "src/cart.js": js(false) }], ["Fix wrong sign", { "src/cart.js": js(true), "tests/total.test.js": T('\n  test("sign", () => {\n    expect(total(9, 1)).toBe(8);\n  });\n') }]);
     expect(await only(h, o)).toMatchObject({ outcome: "tests", by: [expect.stringContaining("old flow")] });
+  });
+
+  test("a package found through `projects` can be drilled", async () => {
+    const h = history(["feat", { ...pkg, "vitest.config.js": "export default { test: { projects: ['packages/*'] } };\n", "packages/a/package.json": '{"name":"a","type":"module"}', "packages/a/vitest.config.js": "export default {};\n", "packages/a/src/cart.js": js(false), "packages/a/tests/items.test.js": T_JS }], ["Fix wrong sign", { "packages/a/src/cart.js": js(true) }]);
+    expect(await only(h, o)).toMatchObject({ outcome: "lead" });
+  });
+
+  test("tests named from a root of the project's own are known by their place in the repository", async () => {
+    const h = history(["feat", { ...pkg, "vitest.config.js": "export default { root: 'src' };\n", "src/cart.js": js(true), "src/cart.test.js": T_JS.replace("../src/", "./") }]);
+    const opened = await localOpen(h.dir, "vitest")(h.head);
+    if (!("workspace" in opened)) throw new Error("not opened");
+    const b = await readBaseline(opened.workspace, "", new Set(["package.json", "vitest.config.js", "src/cart.js", "src/cart.test.js"]));
+    expect("files" in b && [...b.files]).toEqual(["src/cart.test.js"]);
   });
 
   test("a suite set to stop early still runs whole", async () => {

@@ -1,5 +1,5 @@
 import { decideAdmission, type AdmissionDecision } from "@/lib/domain/admission";
-import { caseKey } from "@/lib/domain/catch";
+import { caseKey, namesItsFile } from "@/lib/domain/catch";
 import { addedByFix, missingName } from "@/lib/domain/missing";
 import type { RunResult } from "@/lib/domain/verdict";
 import type { Change, SuiteRun, Workspace } from "@/lib/runner/batch";
@@ -59,7 +59,7 @@ async function once(ws: Workspace, changes: Change[], path: string, ignore?: Set
   const r = withoutNoise(await ws.suite({ changes, files: [path] }), ignore);
   if (!r.ok) return { outcome: "error", durationMs: r.ms, message: r.reason, cases: [] };
   const { cases } = r;
-  const bad = cases.find((c) => c.outcome === "error" || (c.outcome === "failed" && c.name === c.file)) ?? cases.find((c) => c.outcome === "failed");
-  if (bad) return { outcome: bad.name === bad.file ? "error" : bad.outcome === "error" ? "error" : "failed", durationMs: r.ms, message: bad.message, cases };
+  const bad = cases.find((c) => c.outcome === "error" || (c.outcome === "failed" && namesItsFile(c))) ?? cases.find((c) => c.outcome === "failed");
+  if (bad) return { outcome: namesItsFile(bad) ? "error" : bad.outcome === "error" ? "error" : "failed", durationMs: r.ms, message: bad.message, cases };
   return cases.some((c) => c.outcome === "passed") ? { outcome: "passed", durationMs: r.ms, cases } : { outcome: "error", durationMs: r.ms, message: "Every test was skipped", cases };
 }

@@ -55,7 +55,7 @@ export type DrillUpload = z.infer<typeof drill>;
 export type CloseUpload = z.infer<typeof close>;
 
 /** One line, cut to size, with nothing in it that could change how the rest of a page or terminal reads. */
-const line = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, " ").trim().slice(0, max);
+const line = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, " ").trim().slice(0, max).toWellFormed(); // a cut can split an emoji in two
 
 /** Reasons the drill words itself. Any other may quote what the project printed. */
 const OUR_WORDS = /^(Its own test |The tests that failed then |Undoing the fix also |The tests took longer than \d+ minutes$)/;

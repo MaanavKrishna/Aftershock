@@ -6,26 +6,26 @@ import { findFixes, isSourcePath, otherFiles, type Candidate } from "./find";
 /** A past bug fix whose lines a change removes or edits, and the files where it does. */
 export type PastFix = { sha: string; date: string; title: string; files: string[] };
 
-const MAX_FILES = 60;
+const MAX_FILES = 300;
 const MAX_LINES = 2_000;
 
-/** Which of these fixes last wrote the lines that a diff from `base` removes or edits, and where, as file:line before the change. */
-export async function fixesBehind(repo: RepoReader, fixes: Map<string, Candidate>, o: { base: string; head: string; diff: string; only?: (file: string) => boolean }): Promise<{ at: Map<string, Set<string>>; looked: boolean }> {
-  const old = [...linesBeforeFix(o.diff)].filter(([f]) => !o.only || o.only(f)).slice(0, MAX_FILES);
+/** Which of these fixes last wrote the lines that a diff from `base` removes or edits, and where, as file:line before the change. `left` counts files not looked at to the end. */
+export async function fixesBehind(repo: RepoReader, fixes: Map<string, Candidate>, o: { base: string; head: string; diff: string; only?: (file: string) => boolean }): Promise<{ at: Map<string, Set<string>>; looked: boolean; left: number }> {
+  const old = [...linesBeforeFix(o.diff)].filter(([f]) => !o.only || o.only(f));
   const at = new Map<string, Set<string>>();
-  for (const [file, lines] of old) {
+  for (const [file, lines] of old.slice(0, MAX_FILES)) {
     for (const { sha, line } of await repo.blameLines(o.base, file, lines.slice(0, MAX_LINES))) {
       const landed = fixes.has(sha) ? sha : await repo.landed(sha, o.head);
       if (landed && fixes.has(landed)) at.set(landed, (at.get(landed) ?? new Set()).add(`${file}:${line}`));
     }
   }
-  return { at, looked: old.length > 0 };
+  return { at, looked: old.length > 0, left: old.filter(([, l], i) => i >= MAX_FILES || l.length > MAX_LINES).length };
 }
 
 /** Where the change starts. In GitHub Actions the checkout is a merge commit, and its first parent is the base. */
 async function startOf(repo: RepoReader, head: string, o: { prHead?: string; baseRef?: string }): Promise<string | null> {
   if (o.prHead && (await repo.resolve(`${head}^2`)) === o.prHead) return repo.resolve(`${head}^1`);
-  return o.baseRef ? repo.mergeBase(`refs/remotes/origin/${o.baseRef}`, head) : repo.base(head);
+  return o.baseRef ? repo.mergeBase(`refs/remotes/origin/${o.baseRef}`, head) : (await repo.base(head)).sha;
 }
 
 /**

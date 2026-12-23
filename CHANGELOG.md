@@ -40,7 +40,12 @@ Find the old bugs that could come back without anyone noticing, and get a proven
 - Deleting, renaming or rewriting a memory test in a pull request can't turn an Actions check green. Results count for the commit that produced them, and tests in a monorepo package are matched by their full path.
 - An interrupted backfill picks up where it stopped. When a newly proven test re-checks open pull requests, merge-queue checks are left alone.
 
+- **Long failure messages** no longer stop GitHub Actions from reporting a recurrence. The server also accepts them from older versions of the action.
+- **Which fix wrote a line** is now right when the fix wasn't the last commit on its branch.
+
 ### Security
+- **Test output can't write into our pull request comments.** A failing test could close the code block it was shown in and add its own headings and links.
+- Tests run by the GitHub Action no longer get Aftershock's API token, and a crafted test report can't stall the server.
 - **The hosted MCP server is out of Labs.** It answers for every workspace, still only to an API token you create.
 - The MCP endpoint accepts API tokens only, not a signed-in browser session, and refuses requests from other websites.
 - Requests with unknown API tokens are limited per address, without locking out tokens that work.

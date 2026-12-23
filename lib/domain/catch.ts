@@ -28,6 +28,9 @@ export function repeated(broken: Broken[], again: TestCase[]): Broken[] {
   return broken.filter((t) => !cleared.has(caseKey(t)));
 }
 
+/** A result for a whole file. Vitest names it from its own project's folder, which may be below ours. */
+export const namesItsFile = (t: { file: string; name: string }) => t.file === t.name || t.file.endsWith(`/${t.name}`);
+
 export type Broken = TestCase & { loadError?: boolean };
 
 /**
@@ -38,7 +41,7 @@ export function brokenTests(steady: Set<string>, run: TestCase[]): Broken[] {
   const seen = new Set(run.map(caseKey));
   const failed: Broken[] = run.filter((t) => (t.outcome === "failed" || t.outcome === "error") && steady.has(caseKey(t)));
   // pytest and Jest report a file that doesn't load as an error; Vitest as a failed test named after the file.
-  const loadFailure = (t: TestCase) => t.outcome === "error" || (t.outcome === "failed" && t.name === t.file);
+  const loadFailure = (t: TestCase) => t.outcome === "error" || (t.outcome === "failed" && namesItsFile(t));
   const filesSeen = new Set(run.filter((t) => !loadFailure(t)).map((t) => t.file));
   const missing = [...steady].filter((k) => !seen.has(k)).map((k) => ({ file: k.split("::")[0], name: k.slice(k.indexOf("::") + 2) }));
   const why = (file: string) => {

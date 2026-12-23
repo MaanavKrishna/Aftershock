@@ -58,7 +58,18 @@ What Aftershock protects, from whom, and how. Every release is reviewed against 
    - URLs are resolved before connecting, and private, loopback, link-local and metadata addresses are refused (SSRF guard).
    - Bodies are signed with Standard Webhooks (HMAC-SHA256 over id, timestamp and body).
    - Retries use back-off; a target that keeps failing is disabled automatically.
-8. **Operators**
+8. **The command line, on a developer's own machine** (`drill`, `close`, `prove`, the local MCP server)
+   - Repository code runs only in Docker, with the network off once dependencies are installed. Containers get no variables from the machine, so no keys.
+   - Writing out a commit runs nothing from it: hooks and filters are switched off, because one named by a relative path would be taken from the commit itself (`lib/runner/checkout.ts`).
+   - Links in a repository can't lead a read or a write outside it. `close` never replaces a file.
+   - `close` and `--reviewer` ask before anything is sent to a model.
+   - A reviewer given as a command (`--reviewer '<command>'`) is the developer's own program and runs outside Docker, in a folder with the repository's files.
+   - *Proven* assumes a test that isn't trying to cheat. A test can write a false report about itself, so read what a model wrote before you commit it.
+9. **Coding agents** (local and hosted MCP server)
+   - Text from the repository is returned as data with a note that it isn't an instruction, and never in the field that says what to do next.
+   - The local server never writes to the working copy, proves only new test files inside the repository, takes its settings from the last commit, and runs one thing at a time.
+   - The hosted server takes API tokens only and refuses requests from other websites.
+10. **Operators**
    - Kill switch `AFTERSHOCK_RUNS_DISABLED`.
    - Secrets are redacted from structured logs.
    - Migrations run only on production builds and are backward-compatible, so rollback stays safe.
@@ -87,6 +98,11 @@ What Aftershock protects, from whom, and how. Every release is reviewed against 
 | Runaway cost from runs | Plan quotas, kill switch, per-source rate limits, metering of every run | Kill switch shipped; metering in milestone 6 |
 | Account deletion leaves data behind | Cascading deletes, snapshot removal, 30-day uninstall purge, audit log | Milestone 5 |
 | Supply-chain vulnerability in dependencies | `npm audit` in CI, pinned versions, overrides for patched transitive packages | Shipped |
+
+| A commit supplies a program that git runs on the developer's machine | Hooks and filters off when a commit is written out; tests in `tests/unit/runner/untrusted.test.ts` | Fixed before release (0.3.0) |
+| Test output forges Aftershock's pull request comment | Output shown only as code that it can't close | Fixed (0.3.0) |
+| A test in GitHub Actions reads the API token | Tests started without `AFTERSHOCK_*` variables. Partial: a process of the same user may still read its parent's | Reduced (0.3.0); never use the Action with `pull_request_target` |
+| A crafted test report blocks the server | Read in one pass | Fixed (0.3.0) |
 
 ## Release security checklist
 

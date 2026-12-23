@@ -69,6 +69,7 @@ export function linesBeforeFix(diff: string): Map<string, number[]> {
   const out = new Map<string, number[]>();
   let path = "";
   let n = 0;
+  let last = 0;
   let removed: number[] = [];
   let beside: number[] = [];
   const flush = () => {
@@ -85,11 +86,13 @@ export function linesBeforeFix(diff: string): Map<string, number[]> {
     } else if (!inHunk && l.startsWith("--- ")) path = l.startsWith("--- a/") ? l.slice(6).trimEnd() : "";
     else if (/^@@ /.test(l)) {
       flush();
-      n = Number(l.match(/^@@ -(\d+)/)?.[1] ?? 0);
+      const [, from, count = "1"] = l.match(/^@@ -(\d+)(?:,(\d+))?/) ?? ["", "0", "0"];
+      n = Number(from);
+      last = n + Number(count) - 1; // the file may end here, and asking git for a line it doesn't have fails for all of them
       inHunk = true;
     } else if (inHunk && l.startsWith("-")) removed.push(n++);
     else if (inHunk && l.startsWith("+")) {
-      for (const k of [n - 1, n]) if (k > 0 && !beside.includes(k)) beside.push(k);
+      for (const k of [n - 1, n]) if (k > 0 && k <= last && !beside.includes(k)) beside.push(k);
     } else if (inHunk && l.startsWith(" ")) n++;
   }
   flush();
