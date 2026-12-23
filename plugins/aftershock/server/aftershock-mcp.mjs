@@ -22576,7 +22576,8 @@ async function drill(o) {
     if (!await control(bench, picked)) return done("Breaking your code on purpose made no test fail, so the tests aren't running against this copy of the code. If they need a build first, add it to the install command with --install.");
     o.say(`${steady.size} steady tests. Bringing back ${picked.length} old bugs, one at a time\u2026`);
     const until = o.minutes ? started + o.minutes * 6e4 : Infinity;
-    report.results = await pool(picked, o.parallel, () => Date.now() < until, async ({ fix: c, undone }) => {
+    const parallel = report.suite.seconds > SLOW_SUITE ? 1 : o.parallel;
+    report.results = await pool(picked, parallel, () => Date.now() < until, async ({ fix: c, undone }) => {
       const r = await replay(bench, c, undone).catch((err) => ({ outcome: "unclear", proven: false, by: [], reason: err instanceof Error ? err.message : String(err) }));
       const introduced = o.trace && r.proven ? await withProof(bench, c, (proof) => introducedBy(o.repo, c, proof, open2)).catch(() => null) : null;
       o.say(`  ${r.outcome.padEnd(9)} ${c.sha.slice(0, 7)} ${c.title.slice(0, 80)}`);
@@ -22596,6 +22597,7 @@ async function drill(o) {
   }
 }
 var buildsFirst = (r) => Boolean(r.custom) && /\bbuild\b/.test(r.install);
+var SLOW_SUITE = 120;
 var noRun = (r) => r.timedOut ? `${r.reason}. Every bug needs at least one full run, so try one package of it with --dir.` : r.reason;
 async function reviewLane(b, likely, r) {
   const { o } = b;

@@ -65,6 +65,29 @@ describe("drill", () => {
     expect((await run(h, open)).invalid).toMatch(/10 minutes\. .*--dir/);
   });
 
+  test("a slow suite is brought back one bug at a time", async () => {
+    const h = history(["feat: cart", base], ["Fix wrong tax rate", { "shop/cart.py": CART(false, true) }], ["Fix negative total", { "shop/cart.py": CART(true, true) }]);
+    const most = async (ms: number) => {
+      let [now, max] = [0, 0];
+      const open: OpenWorkspace = async (sha) => {
+        const opened = await fakeOpen(h.dir)(sha);
+        if ("error" in opened) return opened;
+        return { workspace: { ...opened.workspace, suite: async (x) => {
+          if (x?.changes?.some((c) => !String(c.content).includes("aftershock"))) max = Math.max(max, ++now);
+          await new Promise((r) => setTimeout(r, 20));
+          const r = await opened.workspace.suite(x);
+          now = Math.max(0, now - 1);
+          return { ...r, ms };
+        } } };
+      };
+      const r = await run(h, open, { parallel: 2 });
+      expect(r.results).toHaveLength(2);
+      return max;
+    };
+    expect(await most(1_000)).toBe(2);
+    expect(await most(300_000)).toBe(1);
+  });
+
   test("a setup that builds first warns that tests of the built copy can't notice", async () => {
     const h = lead();
     const recipe = { framework: "pytest" as const, language: "", custom: true as const };

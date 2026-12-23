@@ -88,7 +88,9 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
 
     o.say(`${steady.size} steady tests. Bringing back ${picked.length} old bugs, one at a time…`);
     const until = o.minutes ? started + o.minutes * 60_000 : Infinity;
-    report.results = await pool(picked, o.parallel, () => Date.now() < until, async ({ fix: c, undone }) => {
+    // A suite this slow is usually one that fills the machine by itself. Several at once crash or time out instead of going faster.
+    const parallel = report.suite.seconds > SLOW_SUITE ? 1 : o.parallel;
+    report.results = await pool(picked, parallel, () => Date.now() < until, async ({ fix: c, undone }) => {
       const r = await replay(bench, c, undone).catch((err): Judged => ({ outcome: "unclear", proven: false, by: [], reason: err instanceof Error ? err.message : String(err) }));
       const introduced = o.trace && r.proven ? await withProof(bench, c, (proof) => introducedBy(o.repo, c, proof, open)).catch(() => null) : null;
       o.say(`  ${r.outcome.padEnd(9)} ${c.sha.slice(0, 7)} ${c.title.slice(0, 80)}`);
@@ -112,6 +114,7 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
 /** Whether the setup someone gave builds the code. Undoing a fix afterwards doesn't rebuild it. */
 export const buildsFirst = (r: Recipe) => Boolean(r.custom) && /\bbuild\b/.test(r.install);
 
+const SLOW_SUITE = 120;
 const noRun = (r: { reason: string; timedOut?: boolean }) => (r.timedOut ? `${r.reason}. Every bug needs at least one full run, so try one package of it with --dir.` : r.reason);
 
 /** Bugs for a reviewer come from every fix with a test of its own, whether or not it can still be undone today. */
