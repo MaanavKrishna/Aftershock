@@ -34,6 +34,14 @@ So in about 9 of 10 cases, the test that came with a fix is the only thing keepi
 
 **One setting each:** date-fns and actual (`--dir`), slidev (`--install`, to add a build).
 
+## Do fixes lose their tests?
+
+If one test holds back most old bugs, does that test ever go missing? The pass mark was set before looking: at least 5 of the 16 repositories that ran have a fix whose own test was later deleted or weakened, so that the bug could return unnoticed today, and whose original test would still catch it.
+
+**Result: 0 of 16. Fail.** Across each repository's whole history, 322 fixes came with a named test and can still be undone today. 305 of them still have a test with the same checks. The other 17 were run or read one by one: their tests had been moved, reworded or replaced, or were removed because the behaviour changed on purpose. One, in httpx, really was weakened, but its original no longer runs on today's code. Each one is in [`lost-tests.json`](lost-tests.json).
+
+This covers well-kept public projects, mostly written by people. It says nothing about what coding agents do to tests in the middle of a task.
+
 ## Repositories
 
 Chosen for variety (size, package manager, age) among projects that test with pytest, Vitest or Jest and don't need a database. The exact commits are in [`repos.json`](repos.json).

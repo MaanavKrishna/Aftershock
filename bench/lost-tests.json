@@ -1,0 +1,131 @@
+{
+ "totals": {
+  "fixes": 3187,
+  "withNamedTests": 1399,
+  "canComeBack": 322,
+  "kept": 305,
+  "edited": 13,
+  "deleted": 4
+ },
+ "lost": [
+  {
+   "repo": "actual",
+   "fix": "2e034257",
+   "title": "[AI] fix: match no transactions when \"has tags\" input lacks `#` (closes #7797)",
+   "state": "deleted",
+   "result": "by hand: removed on purpose, the behaviour changed"
+  },
+  {
+   "repo": "commitizen",
+   "fix": "327677ab",
+   "title": "fix(test): set terminal width for cli tests",
+   "state": "deleted",
+   "result": "still noticed (in the pilot)"
+  },
+  {
+   "repo": "commitizen",
+   "fix": "9f67a432",
+   "title": "fix(deprecated): mark deprecate in v5",
+   "state": "edited",
+   "result": "by hand: only the wording of a warning"
+  },
+  {
+   "repo": "cookiecutter",
+   "fix": "d7e7b288",
+   "title": "Render path templates in copy_wihtout_render (fix #456)",
+   "state": "edited",
+   "result": "still noticed"
+  },
+  {
+   "repo": "cookiecutter",
+   "fix": "e07a2a81",
+   "title": "fixed the override not working with copy only dir #1650",
+   "state": "edited",
+   "result": "still noticed"
+  },
+  {
+   "repo": "cookiecutter",
+   "fix": "7f6804c4",
+   "title": "Fix default values being loaded with wrong encoding on Windows",
+   "state": "edited",
+   "result": "the original test never failed with the bug here"
+  },
+  {
+   "repo": "httpx",
+   "fix": "1e110964",
+   "title": "Fixed `iter_text` adding an empty string",
+   "state": "edited",
+   "result": "still noticed"
+  },
+  {
+   "repo": "httpx",
+   "fix": "e63b6594",
+   "title": "Fix encode host",
+   "state": "deleted",
+   "result": "still noticed"
+  },
+  {
+   "repo": "httpx",
+   "fix": "c75ddc26",
+   "title": "Fix Content-Length for unicode file contents with multipart",
+   "state": "edited",
+   "result": "by hand: weakened, but the original no longer runs on today's code"
+  },
+  {
+   "repo": "pre-commit",
+   "fix": "e2fe94cb",
+   "title": "fix node hooks when NPM_CONFIG_USERCONFIG is set",
+   "state": "deleted",
+   "result": "by hand: rewritten in another file"
+  },
+  {
+   "repo": "pre-commit",
+   "fix": "f5af0a9f",
+   "title": "fix python 2.7 `repo: local` hooks",
+   "state": "edited",
+   "result": "by hand: removed with support for Python 2"
+  },
+  {
+   "repo": "requests",
+   "fix": "1e198f91",
+   "title": "Fixed issue #3696. Added a test for it as well.",
+   "state": "edited",
+   "result": "by hand: same check, only its text prefix changed"
+  },
+  {
+   "repo": "rich",
+   "fix": "0c8bb032",
+   "title": "Fix the HTML export template",
+   "state": "edited",
+   "result": "still noticed"
+  },
+  {
+   "repo": "rich",
+   "fix": "87528364",
+   "title": "test fixes",
+   "state": "edited",
+   "result": "still noticed"
+  },
+  {
+   "repo": "slidev",
+   "fix": "231b9aa4",
+   "title": "fix: render iframe layouts at their on-screen resolution",
+   "state": "edited",
+   "result": "by hand: moved to another test tool with the same checks"
+  },
+  {
+   "repo": "sqlite-utils",
+   "fix": "7d861181",
+   "title": "Fix failed db.execute() write leaves a phantom transaction open",
+   "state": "edited",
+   "result": "still noticed"
+  },
+  {
+   "repo": "sqlite-utils",
+   "fix": "d2ac3765",
+   "title": "sqlite-utils insert/upsert --type colunm-name type option, closes #131",
+   "state": "edited",
+   "result": "still noticed"
+  }
+ ]
+}
