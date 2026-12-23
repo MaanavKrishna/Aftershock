@@ -36,16 +36,30 @@ So in about 9 of 10 cases, the test that came with a fix is the only thing keepi
 
 ## Can Close fill the gaps?
 
-*Pass marks set on 2026-12-23, before any of these tests was drafted.*
+*Pass marks set on 2026-12-23, before any of these tests was drafted. Results added the same day.*
 
 Nothing noticed 68 of the past fixes when they were undone. 11 have been tried by hand (see Misses). Close now gets the other 57, all of them, with nobody picking or helping: a model reads the fix, decides whether it was a bug a user could notice, and drafts a test. Running it decides whether it is proven. The same two-judge rules apply, with new planted controls.
 
-| Question | Pass mark |
-|---|---|
-| Do most projects have a real gap? | 8 of the 16 that ran have at least one proven miss both judges would fix (4 do so far) |
-| Are the tests worth having? | Both judges want at least two thirds of the tests Close proves |
+| Question | Pass mark | Result | |
+|---|---|---|---|
+| Do most projects have a real gap? | 8 of the 16 that ran have at least one proven miss both judges would fix (4 before this) | **10 of 16** | Pass |
+| Are the tests worth having? | Both judges want at least two thirds of the tests Close proves | **18 of 18** | Pass |
 
-If the first fails, finding gaps isn't what v0.3 leads with either.
+If the first had failed, finding gaps wouldn't have been what v0.3 leads with either.
+
+- **39 of the 57 weren't worth a test**, in the model's view: new wording, types, comments, tidying, or something that only shows on Windows or in Safari. So most of what the Drill calls a lead isn't a gap.
+- **18 were, and all 18 were proven**: rich 5, h3 3, requests 3, slidev 3, marshmallow 2, date-fns 1 and redux 1. Haiku proved 16 of them, 15 on its first try. Sonnet proved the other two, after three tries by Haiku.
+- **The judges agreed on every card** and got all five new controls right.
+- With the 7 found by hand, that makes **25 real gaps in 10 projects**.
+
+Every fix, the reason it was skipped, and every test is in [`close.json`](close.json). The cards and answers are in [`judging/`](judging).
+
+**What to keep in mind**
+
+- The question set before the pilot still fails: 3 of 10 *applications* have a gap both judges would fix. The six new projects are all libraries. Of the ten applications, three never ran, and two more replayed only a few fixes.
+- date-fns was run three times. The first two showed faults in Close, not in the test: it saved the file under a name the project ignores, and it counted a missing browser against the new test. The third used the same draft as the second.
+- The models were reached through agents that answered several question files each, not through the API that the product uses. The engine and the questions were the real ones.
+- The judges are models too. No person has reviewed these tests yet.
 
 ## Do fixes lose their tests?
 
