@@ -8,19 +8,21 @@ export type Args =
   | { command: "prove"; today: boolean; dir?: string; fix: string; test: string; repo: string; framework?: Framework; install?: string; runs: number }
   | { command: "check"; head: string; repo: string; tests: string; framework?: Framework; install?: string; runs: number; inPlace: boolean; pr?: number; report: boolean }
   | { command: "verify"; incident: number }
-  | { command: "drill"; repo: string; head: string; dir?: string; framework?: Framework; install?: string; limit: number; commits?: number; parallel?: number; minutes?: number; trace: boolean; reviewer?: string; reviews: number; yes: boolean; json?: string };
+  | { command: "drill"; repo: string; head: string; dir?: string; framework?: Framework; install?: string; limit: number; commits?: number; parallel?: number; minutes?: number; trace: boolean; reviewer?: string; reviews: number; yes: boolean; json?: string }
+  | { command: "close"; repo: string; head: string; dir?: string; framework?: Framework; install?: string; from?: string; fix?: string; limit: number; runs: number; yes: boolean };
 
 const FLAGS: Record<string, string[]> = {
   prove: ["--today", "--dir", "--fix", "--test", "--repo", "--framework", "--install", "--runs"],
   check: ["--head", "--repo", "--tests", "--framework", "--install", "--runs", "--in-place", "--pr", "--report"],
   verify: [],
   drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--minutes", "--trace", "--reviewer", "--reviews", "--yes", "--json"],
+  close: ["--from", "--fix", "--repo", "--head", "--dir", "--framework", "--install", "--limit", "--runs", "--yes"],
 };
 const BOOL = new Set(["--today", "--in-place", "--report", "--trace", "--yes"]);
 
 export function parseArgs(argv: string[]): Args {
   const [command, ...rest] = argv;
-  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use drill, prove, check or verify.`);
+  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use drill, close, prove, check or verify.`);
   const flags: Record<string, string | true> = {};
   const positional: string[] = [];
   for (let i = 0; i < rest.length; i++) {
@@ -44,15 +46,19 @@ export function parseArgs(argv: string[]): Args {
   if (framework && !isFramework(framework)) throw new Error(`--framework must be one of: ${FRAMEWORK_IDS.join(", ")}`);
 
   const dir = str("--dir")?.replace(/^(\.\/)+|\/+$/g, "").replace(/^\.$/, "") || undefined;
+  const whole = (k: string, max: number) => {
+    const v = str(k);
+    if (v === undefined) return undefined;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`${k} must be a whole number from 1 to ${max}`);
+    return n;
+  };
   if (command === "drill") {
-    const whole = (k: string, max: number) => {
-      const v = str(k);
-      if (v === undefined) return undefined;
-      const n = Number(v);
-      if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`${k} must be a whole number from 1 to ${max}`);
-      return n;
-    };
     return { command, repo: str("--repo") ?? ".", head: str("--head") ?? "HEAD", dir, framework, install: str("--install"), limit: whole("--limit", 200) ?? 30, commits: whole("--commits", 20_000), parallel: whole("--parallel", 16), minutes: whole("--minutes", 1440), trace: flags["--trace"] === true, reviewer: str("--reviewer"), reviews: whole("--reviews", 50) ?? 10, yes: flags["--yes"] === true, json: str("--json") };
+  }
+  if (command === "close") {
+    if (!str("--from") === !str("--fix")) throw new Error("close needs --from <report.json> (from aftershock drill --json) or --fix <commit>");
+    return { command, repo: str("--repo") ?? ".", head: str("--head") ?? "HEAD", dir, framework, install: str("--install"), from: str("--from"), fix: str("--fix"), limit: whole("--limit", 200) ?? 10, runs, yes: flags["--yes"] === true };
   }
   if (command === "verify") {
     const m = positional[0]?.match(/^[A-Za-z]+-(\d+)$|^(\d+)$/);

@@ -17,6 +17,20 @@ import { frameworkDef, type Framework } from "@/lib/runner/frameworks";
 import { detectRecipe, type Recipe } from "@/lib/runner/recipe";
 import { exitCodeForProve, type Args } from "./args";
 
+/** Asks before anything leaves the machine. */
+export async function goAhead(yes: boolean, out: (s: string) => void): Promise<boolean> {
+  if (yes) return true;
+  if (!process.stdin.isTTY) {
+    out("Add --yes to go ahead. Nothing was sent.");
+    return false;
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  // Ctrl+D closes the input without an answer, which is a no.
+  const answer = await Promise.race([rl.question("Go ahead? [y/N] "), new Promise<string>((no) => rl.once("close", () => no("")))]);
+  rl.close();
+  return /^y(es)?$/i.test(answer.trim());
+}
+
 /** `--reviewer claude`, or any command that reviews the branch `change` against `main` in its folder. */
 export function reviewerFor(name: string, a: { reviews: number; yes: boolean }, out: (s: string) => void): DrillOptions["review"] {
   const cfg = resolveModelConfig(null, process.env);
@@ -30,22 +44,13 @@ export function reviewerFor(name: string, a: { reviews: number; yes: boolean }, 
     confirm: async ({ bugs, good, tokens }) => {
       const what = `${bugs} past changes that introduced a bug and ${good} that did not`;
       out(tokens === null ? `Ready to run your reviewer ${bugs + good} times, on ${what}. Its answers, and the fix for each bug, go to ${cfg.hardModel ?? cfg.model} to check whether it found the bug.` : `Ready to send about ${Math.ceil(tokens / 1000)}k tokens of your code to ${cfg.hardModel ?? cfg.model}: ${what}. Its replies, and the fix for each bug, are then sent to it to check whether it found the bug.`);
-      if (a.yes) return true;
-      if (!process.stdin.isTTY) {
-        out("Add --yes to go ahead. Nothing was sent.");
-        return false;
-      }
-      const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-      // Ctrl+D closes the input without an answer, which is a no.
-      const answer = await Promise.race([rl.question("Go ahead? [y/N] "), new Promise<string>((no) => rl.once("close", () => no("")))]);
-      rl.close();
-      return /^y(es)?$/i.test(answer.trim());
+      return goAhead(a.yes, out);
     },
   };
 }
 
 /** What to run and how, from the repository's files, its settings file and the options, in rising order of weight. */
-async function prepare(a: { repo: string; head: string; dir?: string; framework?: Framework; install?: string }) {
+export async function prepare(a: { repo: string; head: string; dir?: string; framework?: Framework; install?: string }) {
   const dir = path.resolve(a.repo);
   const repo = new RepoReader(dir);
   const head = await repo.resolve(a.head);

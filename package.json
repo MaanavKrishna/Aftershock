@@ -29,7 +29,7 @@
     "build:cli": "esbuild cli/aftershock.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/aftershock.mjs --alias:@=. --banner:js='#!/usr/bin/env node'",
     "vercel-build": "node scripts/vercel-build.mjs",
     "verify": "npm run typecheck && npm test && npm run build && npm run build:cli && npm audit --omit=dev --audit-level=high",
-    "build:action": "esbuild cli/aftershock.ts --bundle --platform=node --format=esm --target=node20 --outfile=action/dist/aftershock.mjs --external:./drill --alias:@=. --banner:js='#!/usr/bin/env node' --log-level=warning"
+    "build:action": "esbuild cli/aftershock.ts --bundle --platform=node --format=esm --target=node20 --outfile=action/dist/aftershock.mjs --external:./drill --external:./close --alias:@=. --banner:js='#!/usr/bin/env node' --log-level=warning"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.24.0",

@@ -222,12 +222,13 @@ var FLAGS = {
   prove: ["--today", "--dir", "--fix", "--test", "--repo", "--framework", "--install", "--runs"],
   check: ["--head", "--repo", "--tests", "--framework", "--install", "--runs", "--in-place", "--pr", "--report"],
   verify: [],
-  drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--minutes", "--trace", "--reviewer", "--reviews", "--yes", "--json"]
+  drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--minutes", "--trace", "--reviewer", "--reviews", "--yes", "--json"],
+  close: ["--from", "--fix", "--repo", "--head", "--dir", "--framework", "--install", "--limit", "--runs", "--yes"]
 };
 var BOOL = /* @__PURE__ */ new Set(["--today", "--in-place", "--report", "--trace", "--yes"]);
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use drill, prove, check or verify.`);
+  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use drill, close, prove, check or verify.`);
   const flags = {};
   const positional = [];
   for (let i = 0; i < rest.length; i++) {
@@ -250,15 +251,19 @@ function parseArgs(argv) {
   const framework = str("--framework");
   if (framework && !isFramework(framework)) throw new Error(`--framework must be one of: ${FRAMEWORK_IDS.join(", ")}`);
   const dir = str("--dir")?.replace(/^(\.\/)+|\/+$/g, "").replace(/^\.$/, "") || void 0;
+  const whole = (k, max) => {
+    const v = str(k);
+    if (v === void 0) return void 0;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`${k} must be a whole number from 1 to ${max}`);
+    return n;
+  };
   if (command === "drill") {
-    const whole = (k, max) => {
-      const v = str(k);
-      if (v === void 0) return void 0;
-      const n = Number(v);
-      if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`${k} must be a whole number from 1 to ${max}`);
-      return n;
-    };
     return { command, repo: str("--repo") ?? ".", head: str("--head") ?? "HEAD", dir, framework, install: str("--install"), limit: whole("--limit", 200) ?? 30, commits: whole("--commits", 2e4), parallel: whole("--parallel", 16), minutes: whole("--minutes", 1440), trace: flags["--trace"] === true, reviewer: str("--reviewer"), reviews: whole("--reviews", 50) ?? 10, yes: flags["--yes"] === true, json: str("--json") };
+  }
+  if (command === "close") {
+    if (!str("--from") === !str("--fix")) throw new Error("close needs --from <report.json> (from aftershock drill --json) or --fix <commit>");
+    return { command, repo: str("--repo") ?? ".", head: str("--head") ?? "HEAD", dir, framework, install: str("--install"), from: str("--from"), fix: str("--fix"), limit: whole("--limit", 200) ?? 10, runs, yes: flags["--yes"] === true };
   }
   if (command === "verify") {
     const m = positional[0]?.match(/^[A-Za-z]+-(\d+)$|^(\d+)$/);
@@ -1010,7 +1015,7 @@ async function main() {
   try {
     const a = parseArgs(process.argv.slice(2));
     const drill = () => import("./drill");
-    const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);
+    const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "close" ? await (await import("./close")).runClose(a, out) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);
     process.exit(code);
   } catch (err) {
     process.stderr.write(`aftershock: ${err instanceof Error ? err.message : String(err)}

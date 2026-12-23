@@ -1,4 +1,4 @@
-import { test, expect } from "vitest";
+import { describe, test, expect } from "vitest";
 import { parseArgs, exitCodeForCheck, exitCodeForProve } from "@/cli/args";
 
 test("prove needs a fix commit and a test file", () => {
@@ -36,4 +36,15 @@ test("prove exit codes: proven 0, anything else 2", () => {
   expect(exitCodeForProve("proven")).toBe(0);
   expect(exitCodeForProve("rejected")).toBe(2);
   expect(exitCodeForProve("unproven")).toBe(2);
+});
+
+describe("close", () => {
+  test("takes a drill's report or one fix", () => {
+    expect(parseArgs(["close", "--from", "drill.json"])).toMatchObject({ command: "close", from: "drill.json", limit: 10, runs: 3, yes: false });
+    expect(parseArgs(["close", "--fix", "abc", "--limit", "3", "--yes"])).toMatchObject({ fix: "abc", limit: 3, yes: true });
+  });
+  test("but not neither, or both", () => {
+    expect(() => parseArgs(["close"])).toThrow(/--from .* or --fix/);
+    expect(() => parseArgs(["close", "--from", "a", "--fix", "b"])).toThrow(/--from .* or --fix/);
+  });
 });

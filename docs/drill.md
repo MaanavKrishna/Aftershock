@@ -55,13 +55,26 @@ Two limits: a change with no *known* bug may still have one, and a model may rem
 
 ## Closing a gap
 
-Write a test for the lead, put it in the repository, and prove it:
+```bash
+aftershock drill --json report.json
+aftershock close --from report.json
+```
+
+Close looks at each fix that nothing noticed, and writes a test where one is worth having:
+
+1. **Claude Sonnet 5.6 reads the fix** and decides whether undoing it is a bug someone would notice. Many leads are only new wording, types or tidying, so expect it to skip most of them. It gives its reason each time.
+2. **Claude Haiku 5.5 writes a test**, and repairs it from the real test output if it doesn't work. Sonnet takes over after three tries.
+3. **Running it decides.** The test must fail 3 of 3 times with that fix undone, for the right reason, and pass 3 of 3 times on today's code. A test that only reads your source files as text is turned down.
+
+Proven tests are left in your working copy, beside the nearest existing test. Nothing is committed and no file is replaced. Read them before you keep them: proven means the test catches the bug, not that you want it.
+
+It needs `ANTHROPIC_API_KEY`, and asks before it sends anything. It sends the fix, the files the fix changed and the two nearest tests. Use `--fix <commit>` for a single fix, and `--limit` for how many to try (default 10).
+
+You can also write the test yourself, with no key:
 
 ```bash
 aftershock prove --today --fix <commit> --test tests/test_refund.py
 ```
-
-It must fail 3 of 3 times with that fix undone, for the right reason, and pass 3 of 3 times on today's code. Then the lead was a real gap, and it's closed.
 
 ## Options
 
