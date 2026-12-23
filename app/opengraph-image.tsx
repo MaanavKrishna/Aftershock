@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { CASE, n } from "@/components/site/bench";
 
 export const alt = "Aftershock: if an old bug came back, would your tests notice?";
 export const size = { width: 1200, height: 630 };
@@ -12,18 +13,21 @@ export const contentType = "image/png";
 const T = { canvas: "#08090C", s1: "#0F1115", line: "rgba(255,255,255,0.14)", fg: "#EDEFF3", fg2: "#A9B0BC", fg3: "#828A98", recur: "#FF7A45", proven: "#3DD68C", provenOnLight: "#16794A" };
 
 const W = 1040;
+const H = 132;
+const MID = H / 2;
+const FIELD = { x: 170, rows: 14, gap: 9 };
+const GATE = 940;
 const bump = (x: number, c: number, w: number) => Math.exp(-(((x - c) / w) ** 2));
-function seg(from: number, to: number, amp: (x: number) => number) {
-  const pts: string[] = [];
-  for (let x = from, i = 0; x <= to; x += 6, i++) pts.push(`${x === from ? "M" : "L"}${x} ${(60 + (i % 2 ? 1 : -1) * amp(x)).toFixed(1)}`);
-  return pts.join(" ");
-}
 
-/** Social card: the seismic trace spiking at the incident, then settling proven-green. */
+/** Social card: one real bug passes every one of a project's tests (one dot each) and is stopped by the new one. */
 export default function OpenGraph() {
-  const calm = seg(0, 360, () => 2);
-  const quake = seg(360, 660, (x) => 3 + 50 * bump(x, 440, 38) + 26 * bump(x, 550, 30));
-  const settle = seg(660, W, (x) => 3 * bump(x, 660, 30));
+  const wave: string[] = [];
+  for (let x = 0, i = 0; x < GATE; x += 7, i++) {
+    const amp = 7 + 40 * bump(x, 90, 45) + 44 * bump(x, 350, 80) + 26 * bump(x, 520, 50) + 48 * bump(x, 680, 80) + 40 * bump(x, 860, 45);
+    wave.push(`${i ? "L" : "M"}${x} ${(MID + (i % 2 ? 1 : -1) * amp).toFixed(1)}`);
+  }
+  const top = MID - (FIELD.rows * FIELD.gap) / 2 + FIELD.gap / 2;
+  const dots = Array.from({ length: CASE.tests }, (_, i) => `M${FIELD.x + Math.floor(i / FIELD.rows) * FIELD.gap * 0.86} ${(top + (i % FIELD.rows) * FIELD.gap).toFixed(1)}h.01`).join("");
   return new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: 80, background: T.canvas, backgroundImage: `radial-gradient(circle at 50% 0%, ${T.s1}, ${T.canvas} 70%)`, color: T.fg, fontFamily: "sans-serif" }}>
@@ -41,16 +45,16 @@ export default function OpenGraph() {
           <span style={{ color: T.fg2 }}>would your tests notice?</span>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <svg width={W} height="120" viewBox={`0 0 ${W} 120`}>
-            <line x1="0" x2={W} y1="60" y2="60" stroke={T.line} strokeWidth="1" />
-            <path d={calm} fill="none" stroke={T.fg3} strokeWidth="2" />
-            <path d={quake} fill="none" stroke={T.recur} strokeWidth="2.5" />
-            <path d={settle} fill="none" stroke={T.proven} strokeWidth="3" />
-            <circle cx={W - 6} cy="60" r="6" fill={T.proven} />
+          <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
+            <path d={dots} fill="none" stroke={T.fg3} strokeWidth="3" strokeLinecap="round" />
+            <path d={`${wave.join(" ")} L${GATE} ${MID}`} fill="none" stroke={T.recur} strokeWidth="2.5" />
+            <rect x={GATE - 4} y="3" width="8" height={H - 6} rx="4" fill={T.proven} />
+            <path d={`M${GATE} ${MID}H${W}`} fill="none" stroke={T.proven} strokeWidth="3" />
           </svg>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: T.fg3 }}>
-            <span style={{ color: T.recur }}>INC-12 hits</span>
-            <span style={{ color: T.proven }}>test proven, guarding</span>
+          <div style={{ display: "flex", position: "relative", height: 26, fontSize: 21, color: T.fg3 }}>
+            <span style={{ position: "absolute", left: 0, color: T.recur }}>an old bug</span>
+            <span style={{ position: "absolute", left: FIELD.x }}>{`${n(CASE.tests)} tests, none notice`}</span>
+            <span style={{ position: "absolute", right: 0, color: T.proven }}>the new test stops it</span>
           </div>
         </div>
       </div>

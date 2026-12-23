@@ -2,13 +2,27 @@
 
 All notable changes to Aftershock are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] — Unreleased
+
+Find the old bugs that could come back without anyone noticing, and get a proven test for each. The Drill and Close run on your own machine, coding agents get a plugin and a local server, and the website shows the evidence, with what failed.
 
 ### Added: the Drill
 - **`aftershock drill`** brings your repository's own past bugs back into today's code, one at a time, and shows what notices: other tests, the type checker, only the test written for that bug, or nothing. It runs locally in Docker with no network, and needs no account or AI key. pytest, Vitest and Jest for now.
 - **`--trace`** also proves which past change introduced each bug, by running its test on older code.
 - **`aftershock prove --today`** proves a test for a gap: it must fail with that fix undone and pass on today's code, three times each.
 - **`--reviewer`** shows an AI reviewer the real changes that introduced past bugs, mixed with changes that have no known bug, and reports what it noticed and its false alarms. Works with Claude or any reviewer that has a command. Nothing is sent before you confirm. See [the Drill](docs/drill.md).
+
+### Added: Close
+- **`aftershock close`** writes the missing test for each gap a drill found. Claude Sonnet 5.6 decides which gaps are worth a test, Claude Haiku 5.5 writes, and a test is kept only if it fails 3 of 3 times with the fix undone and passes 3 of 3 on today's code. It must also survive an edit that only adds comments, not lean on code the fix added, and do its job inside the whole test run.
+- It asks before it sends anything, leaves the tests in your working copy, and never commits or replaces a file.
+
+### Added: for coding agents
+- **A Claude Code plugin** with `/aftershock:drill` and `/aftershock:close`. Your agent writes the test and Aftershock proves it, so there is no account and no model key.
+- **A local MCP server** (`aftershock mcp`) for any other client. `check_change` says when an edit touches lines that a past bug fix put there.
+- **The hosted MCP server** now has the same five tool names. The older names still answer in this version. See [Coding agents](docs/agents.md).
+
+### Added: the evidence
+- **[bench/](bench/README.md)** has every past fix we undid in 20 public projects, what noticed, every test Close wrote and every reason it skipped one, with the pass marks we set first and the ones we missed.
 
 ### Fixed: results that could be wrong
 - **False "Proven":** a test that failed before the fix only because it called something the fix added (a function, module, export or new argument) is no longer admitted, in the app and in `aftershock prove`. The next draft is told why. Existing tests proven that way are marked **Needs re-proof** in the weekly check.
@@ -30,6 +44,8 @@ All notable changes to Aftershock are recorded here. Versions follow [Semantic V
 ### Changed
 - **Claude is the default model** when `ANTHROPIC_API_KEY` is set: Haiku 5.5 for everyday work, Sonnet 5.6 when a first draft fails and for suggested fixes. Replies that are refused or cut off count as no draft. AI Gateway, custom endpoints and servers with only `MODEL_API_KEY` keep working.
 - **More repositories install by themselves:** pnpm, Yarn, Bun, uv and Poetry lockfiles, test extras and dependency groups, and projects that take their version from git.
+- **Website and README** rebuilt around Drill, Close and Guard, with a new results page that counts from the files in `bench/`. The page about other tools no longer makes claims about them that we couldn't back up.
+- **Pricing:** the hosted app is free during the beta. The planned price is gone.
 
 ## [0.2.2] — 2026-11-17
 
