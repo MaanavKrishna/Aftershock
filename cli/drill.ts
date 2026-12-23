@@ -3,10 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { renderDrill } from "@/lib/drill/render";
+import { quoted } from "@/lib/domain/drill";
 import { proveToday } from "@/lib/drill/prove";
 import { RepoReader } from "@/lib/drill/repo";
 import { CONFIG_PATH, parseRepoConfig } from "@/lib/config/repoConfig";
 import { drill, type DrillOptions } from "@/lib/drill/run";
+import type { DrillReport } from "@/lib/drill/types";
+import { drillUpload } from "@/lib/drill/upload";
 import { resolveModelConfig } from "@/lib/model/provider";
 import { askModel, commandReviewer, modelReviewer } from "@/lib/reviewers/reviewers";
 import type { RunResult } from "@/lib/domain/verdict";
@@ -16,6 +19,7 @@ import { exec } from "@/lib/runner/exec";
 import { frameworkDef, type Framework } from "@/lib/runner/frameworks";
 import { detectRecipe, type Recipe } from "@/lib/runner/recipe";
 import { exitCodeForProve, type Args } from "./args";
+import { destination, send, type Destination } from "./upload";
 
 /** Asks before anything leaves the machine. */
 export async function goAhead(yes: boolean, out: (s: string) => void): Promise<boolean> {
@@ -79,13 +83,44 @@ export async function prepare(a: { repo: string; head: string; dir?: string; fra
 /** `aftershock drill`: brings back the repository's own past bugs, locally, and shows what catches them. */
 export async function runDrill(a: Extract<Args, { command: "drill" }>, out: (s: string) => void): Promise<number> {
   if (a.json) fs.accessSync(path.dirname(path.resolve(a.json)), fs.constants.W_OK); // fail now, not after the drill
+  const to = a.upload ? await destination(path.resolve(a.repo)) : null;
+  if (to) out(`The result will be sent to ${to.url}: commit ids, titles, dates, pull request numbers, file paths, what noticed each bug, test names and counts. No code and no test output.`);
+  if (to && a.from) {
+    await upload(readReport(a.from), to, out);
+    return 0;
+  }
   const { dir, repo, head, recipe } = await prepare(a);
   const review = a.reviewer ? reviewerFor(a.reviewer, a, out) : undefined;
   out(`${path.basename(dir)} at ${head.slice(0, 7)} · ${recipe.framework}${recipe.runtime ? ` ${recipe.runtime}` : ""} · ${recipe.install}`);
   const report = await drill({ dir, name: path.basename(dir), repo, head, recipe, workdir: a.dir, limit: a.limit, commits: a.commits, trace: a.trace, minutes: a.minutes, review, parallel: a.parallel ?? Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2))), say: out });
   out(renderDrill(report));
   if (a.json) fs.writeFileSync(path.resolve(a.json), `${JSON.stringify(report, null, 2)}\n`);
+  if (to && report.invalid) out("Nothing was uploaded.");
+  else if (to) {
+    await upload(report, to, out).catch(async (err: Error) => {
+      // The drill took minutes, so it is never lost to a wrong token or a dropped connection.
+      const file = path.resolve(a.json ?? path.join(dir, await repo.gitPath("aftershock"), "drill.json"));
+      if (!a.json) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
+      }
+      throw new Error(`The drill is done, but it wasn't uploaded: ${err.message}\nTo try again without running it: aftershock drill --upload --from ${quoted(file)}${a.repo === "." ? "" : ` --repo ${quoted(a.repo)}`}`);
+    });
+  }
   return report.invalid ? 2 : 0;
+}
+
+async function upload(report: DrillReport, to: Destination, out: (s: string) => void): Promise<void> {
+  const r = await send<{ url: string; duplicate: boolean }>(to, drillUpload(report, to.repository));
+  out(`\n${r.duplicate ? "This drill was already there" : "Uploaded"}: ${r.url}`);
+}
+
+/** A report saved by `aftershock drill --json`. */
+export function readReport(file: string): DrillReport {
+  const report = JSON.parse(fs.readFileSync(path.resolve(file), "utf8")) as Partial<DrillReport>;
+  if (!Array.isArray(report.results)) throw new Error(`${file} is not a drill report. Make one with: aftershock drill --json report.json`);
+  if (report.invalid) throw new Error(`The drill in ${file} could not run, so there is nothing in it: ${report.invalid}`);
+  return report as DrillReport;
 }
 
 /** `aftershock prove --today`: proves a test on today's code, with one past fix undone and in place. */

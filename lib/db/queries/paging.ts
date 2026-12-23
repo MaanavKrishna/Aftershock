@@ -6,7 +6,7 @@
  */
 export type Page<T> = { rows: T[]; nextCursor: string | null };
 
-export type CursorKind = "incident" | "check" | "memory" | "audit";
+export type CursorKind = "incident" | "check" | "memory" | "audit" | "drill";
 
 export const MAX_PAGE = 200;
 

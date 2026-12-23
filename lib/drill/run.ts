@@ -56,7 +56,7 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
   const { found: likely, searched, shallow } = await findFixes(o.dir, o.head, o.recipe.framework, { commits: o.commits, within: o.workdir });
   const { picked, movedOn } = await replayable(o, likely);
   const report: DrillReport = {
-    schema: 1, repository: o.name, head: o.head, framework: o.recipe.framework, startedAt: new Date(started).toISOString(), minutes: 0,
+    schema: 1, repository: o.name, ...(o.workdir ? { dir: o.workdir } : {}), head: o.head, framework: o.recipe.framework, startedAt: new Date(started).toISOString(), minutes: 0,
     searched: { commits: searched, fixes: likely.length, movedOn, shallow }, suite: { tests: 0, steady: 0, seconds: 0, types: null, ...(buildsFirst(o.recipe) ? { built: true as const } : {}) }, results: [], rate: { caught: 0, total: 0 },
   };
   const done = (invalid?: string): DrillReport => ({ ...report, ...(invalid ? { invalid, results: [] } : {}), rate: testRate(invalid ? [] : report.results), minutes: Math.round((Date.now() - started) / 6000) / 10 });
