@@ -85,6 +85,17 @@ const steps = (state: "proven" | "rejected"): s.RunStep[] =>
         { key: "pr", label: "Open bot pull request", detail: "Skipped", state: "skip" },
       ];
 
+/** A finished run without the details that only INC-12 has. */
+const shortSteps = (pr: number): s.RunStep[] => [
+  { key: "load", label: "Load incident and fix", detail: "The linked fix and the commit before it", state: "ok", ms: 400 },
+  { key: "context", label: "Read context", detail: "Fix diff and nearby test files", state: "ok", ms: 1000 },
+  { key: "draft", label: "Draft test", detail: "Claude Haiku 5.5", state: "ok", ms: 8900 },
+  { key: "before", label: "Run before the fix ×3", detail: "Failed 3/3 — the incident reproduces", state: "ok", ms: 13100 },
+  { key: "fix", label: "Run on the fix ×3", detail: "Passed 3/3", state: "ok", ms: 12800 },
+  { key: "admit", label: "Admit to memory", detail: "Stored with evidence and both commit SHAs", state: "ok", ms: 200 },
+  { key: "pr", label: "Open bot pull request", detail: `PR #${pr} adds the test file`, state: "ok", ms: 1800 },
+];
+
 const INPUTS = [
   { name: "incident INC-12", note: "title + 3 fields" },
   { name: "fix diff aa86f56", note: "+9 −0" },
@@ -131,7 +142,7 @@ export async function seedDemo(): Promise<{ workspaceId: string; userId: string 
       .returning();
 
     type Inc = typeof s.incidents.$inferInsert;
-    const base = (n: number, repo: string, extra: Partial<Inc>): Inc => ({ workspaceId: ws.id, number: n, repoId: repo, title: "", source: "form", status: "proven", ...extra });
+    const base = (n: number, repo: string, extra: Partial<Inc>): Inc => ({ workspaceId: ws.id, number: n, repoId: repo, title: "", source: "form", status: "proven", updatedAt: extra.createdAt, ...extra });
     const incRows = await tx
       .insert(s.incidents)
       .values([
@@ -170,6 +181,11 @@ export async function seedDemo(): Promise<{ workspaceId: string; userId: string 
       ])
       .returning();
     void r12a;
+    const PROVEN: [incident: number, pr: number, path: string, minutes: number][] = [
+      [9, 88, "tests/aftershock/inc-09-refund-webhook.test.ts", 13_800], [7, 39, "tests/aftershock/test_inc_07_capture.py", 23_700], [6, 190, "tests/aftershock/inc-06-coupon.test.ts", 27_600],
+      [4, 25, "tests/aftershock/test_inc_04_stock.py", 39_500], [3, 171, "tests/aftershock/inc-03-quantity.test.ts", 51_800], [2, 14, "tests/aftershock/test_inc_02_invoice.py", 55_400],
+    ];
+    await tx.insert(s.timeTravelRuns).values(PROVEN.map(([n, pr, testPath, minutes]) => ({ incidentId: inc[n].id, attempt: 1, status: "proven" as const, reason: "Failed 3/3 before the fix and passed 3/3 on it.", testPath, testCode: "", beforeResults: runs("failed"), fixResults: runs("passed"), steps: shortSteps(pr), log: "", inputs: [], runner: "sandbox", model: "claude-haiku-5-5", createdAt: ago(minutes), finishedAt: ago(minutes) })));
 
     const night = (fails: number[]) => Array.from({ length: 14 }, (_, i) => !fails.includes(i));
     const mem = await tx
@@ -188,7 +204,7 @@ export async function seedDemo(): Promise<{ workspaceId: string; userId: string 
 
     type Chk = typeof s.prChecks.$inferInsert;
     const chk = (pr: number, repo: string, title: string, verdict: Chk["verdict"], runner: string | null, files: string[], minutes: number, extra: Partial<Chk> = {}): Chk => ({
-      workspaceId: ws.id, repoId: repo, prNumber: pr, title, headSha: Math.random().toString(16).slice(2, 9), baseSha: "aa86f56", filesChanged: files.length, changedFiles: files, status: verdict ? "done" : "running", verdict, runner, durationMs: verdict && verdict !== "skipped" ? 30_000 + pr * 100 : null, createdAt: ago(minutes), ...extra,
+      workspaceId: ws.id, repoId: repo, prNumber: pr, title, headSha: Math.random().toString(16).slice(2, 9), baseSha: "aa86f56", filesChanged: files.length, changedFiles: files, status: verdict ? "done" : "running", verdict, runner, durationMs: verdict && verdict !== "skipped" ? 30_000 + pr * 100 : null, createdAt: ago(minutes), blocked: verdict ? verdict === "recur" && repo !== bill.id : null, ...extra,
     });
     const checks = await tx
       .insert(s.prChecks)

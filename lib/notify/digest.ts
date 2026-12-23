@@ -22,7 +22,7 @@ export async function weeklyDigests(day: string): Promise<number> {
     const win = <T extends { createdAt: unknown }>(col: T["createdAt"]) => and(gte(col as never, start), lt(col as never, new Date(end.getTime() + DAY)));
     const [{ opened }] = await db.select({ opened: count() }).from(s.incidents).where(and(eq(s.incidents.workspaceId, id), win(s.incidents.createdAt)));
     const [{ proven }] = await db.select({ proven: count() }).from(s.timeTravelRuns).innerJoin(s.incidents, eq(s.incidents.id, s.timeTravelRuns.incidentId)).where(and(eq(s.incidents.workspaceId, id), eq(s.timeTravelRuns.status, "proven"), win(s.timeTravelRuns.createdAt)));
-    const [{ blocked }] = await db.select({ blocked: count() }).from(s.prChecks).where(and(eq(s.prChecks.workspaceId, id), eq(s.prChecks.verdict, "recur"), eq(s.prChecks.overridden, false), win(s.prChecks.createdAt)));
+    const [{ blocked }] = await db.select({ blocked: count() }).from(s.prChecks).where(and(eq(s.prChecks.workspaceId, id), eq(s.prChecks.blocked, true), eq(s.prChecks.overridden, false), win(s.prChecks.createdAt)));
     const [{ checks }] = await db.select({ checks: count() }).from(s.prChecks).where(and(eq(s.prChecks.workspaceId, id), win(s.prChecks.createdAt)));
     const [{ failing }] = await db.select({ failing: count() }).from(s.memoryTests).where(and(eq(s.memoryTests.workspaceId, id), eq(s.memoryTests.health, "failing")));
     await recordActivity({

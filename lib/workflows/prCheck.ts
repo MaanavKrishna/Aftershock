@@ -145,7 +145,9 @@ export async function finalizeCheck(checkId: string, results: { selected: Select
   // GitHub stops listing files on very large changes, so a relevant test may not have been selected: never green.
   const verdict = check.filesTruncated && (ran === "safe" || ran === "skipped") ? "inconclusive" : ran;
   const durationMs = Date.now() - new Date(check.createdAt).getTime();
-  await db.update(s.prChecks).set({ status: "done", verdict, runner, durationMs }).where(eq(s.prChecks.id, checkId));
+  const conclusion = verdict === "recur" ? ((mode ?? repo.checkMode) === "blocking" ? "failure" : "neutral") : verdict === "inconclusive" ? "neutral" : "success";
+  const blocked = conclusion === "failure";
+  await db.update(s.prChecks).set({ status: "done", verdict, runner, durationMs, blocked }).where(eq(s.prChecks.id, checkId));
   (await import("@/lib/obs/log")).log.info("pull request check finished", { checkId, verdict, runner, durationMs, tests: rows.length });
   if (runner === "sandbox" && cpuMs > 0) {
     const month = new Date().toISOString().slice(0, 7);
@@ -156,7 +158,6 @@ export async function finalizeCheck(checkId: string, results: { selected: Select
     verdict, skipped: skips.length, url, runner, risk: check.risk, truncated: check.filesTruncated, repository: repo.fullName, pastFixes: check.pastFixes,
     results: results.map(({ selected, runs }, i) => ({ key: selected.key, title: selected.title, testPath: selected.path, verdict: rows[i].verdict, passed: runs.filter((r) => r.outcome === "passed").length, runs: runs.length, failure: rows[i].failureExcerpt ?? undefined })),
   });
-  const conclusion = verdict === "recur" ? ((mode ?? repo.checkMode) === "blocking" ? "failure" : "neutral") : verdict === "inconclusive" ? "neutral" : "success";
   await github.completeCheckRun(check.workspaceId, repo.fullName, check.checkRunId, conclusion, body, url);
   if (!check.mergeGroupRef && (verdict !== "skipped" || check.commentId || check.risk?.level === "high" || check.pastFixes?.length)) {
     const commentId = await github.upsertComment(check.workspaceId, repo.fullName, check.prNumber, body, check.commentId);
@@ -164,7 +165,7 @@ export async function finalizeCheck(checkId: string, results: { selected: Select
   }
   if (verdict === "recur") {
     const first = results.find((_, i) => rows[i].verdict === "recur")!;
-    await (await import("@/lib/notify/outbox")).recordActivity({ workspaceId: check.workspaceId, incidentId: first.selected.incidentId, title: `${check.mergeGroupRef ? "Merge queue blocked" : "PR"} #${check.prNumber}${check.mergeGroupRef ? "" : " blocked"}: ${first.selected.key} would recur`, detail: check.title, tone: "fail", event: "pr.blocked" as const });
+    await (await import("@/lib/notify/outbox")).recordActivity({ workspaceId: check.workspaceId, incidentId: first.selected.incidentId, title: `${check.mergeGroupRef ? `Merge queue ${blocked ? "blocked" : "warning on"}` : "PR"} #${check.prNumber}${check.mergeGroupRef ? "" : blocked ? " blocked" : " warning"}: ${first.selected.key} would recur`, detail: check.title, tone: "fail", event: "pr.blocked" as const });
   }
 }
 
@@ -178,7 +179,7 @@ async function abandonCheck(checkId: string, reason: string): Promise<void> {
   const db = await getDb();
   const [check] = await db.select().from(s.prChecks).where(eq(s.prChecks.id, checkId));
   if (!check || check.status === "done") return;
-  await db.update(s.prChecks).set({ status: "done", verdict: "inconclusive" }).where(eq(s.prChecks.id, checkId));
+  await db.update(s.prChecks).set({ status: "done", verdict: "inconclusive", blocked: false }).where(eq(s.prChecks.id, checkId));
   const [repo] = await db.select().from(s.repositories).where(eq(s.repositories.id, check.repoId));
   await github
     .completeCheckRun(check.workspaceId, repo.fullName, check.checkRunId, "neutral", `Aftershock could not finish this check: ${reason.slice(0, 300)}`, `${process.env.APP_URL ?? ""}/pulls/${check.prNumber}?repo=${repo.name}`)

@@ -2,7 +2,7 @@ import { day } from "@/lib/format";
 import type { DrillResultRow } from "@/lib/db/schema";
 import { Breakable } from "./Breakable";
 
-const link = "font-mono text-fg-2 underline decoration-border-strong underline-offset-2 hover:text-fg";
+const link = "inline-flex min-h-6 min-w-6 items-center font-mono text-fg-2 underline decoration-border-strong underline-offset-2 hover:text-fg";
 
 /** Which commit fixed it, when, and which files it changed. */
 export function FixMeta({ r, repo, files = true }: { r: DrillResultRow; repo: string; files?: boolean }) {

@@ -56,7 +56,7 @@ function detail(r: Row): ReactNode {
 export function DrillTable({ rows, repo }: { rows: Row[]; repo: string }) {
   return (
     <section aria-labelledby="all-h" id="all" className="flex scroll-mt-20 flex-col gap-3">
-      <h2 id="all-h" className="m-0 text-title-3 font-semibold text-fg">
+      <h2 id="all-h" tabIndex={-1} className="m-0 text-title-3 font-semibold text-fg">
         Every old bug in this drill
       </h2>
       <Table label="Old bugs and what noticed them">
@@ -74,7 +74,7 @@ export function DrillTable({ rows, repo }: { rows: Row[]; repo: string }) {
               <Tr key={r.id} id={`fix-${r.fixSha}`} className="scroll-mt-20 target:bg-signal-soft">
                 <Td className="min-w-40 py-3 align-top md:w-2/5">
                   <span className="flex flex-col gap-0.5">
-                    <span className="break-words font-medium text-fg">{r.title}</span>
+                    <span tabIndex={-1} data-title className="break-words font-medium text-fg">{r.title}</span>
                     <FixMeta r={r} repo={repo} files={false} />
                     <span className="mt-1 text-callout text-fg-2 md:hidden">{detail(r)}</span>
                   </span>

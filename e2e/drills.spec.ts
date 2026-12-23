@@ -69,13 +69,72 @@ test("⌘K opens Drills", async ({ page }) => {
   await page.waitForURL("**/drills");
 });
 
-test("setup ends with an optional first drill", async ({ page }) => {
+test("dismissing moves the focus on and says what happened", async ({ page }) => {
+  await signInDemo(page);
+  await page.goto("/drills");
+  const said = page.getByRole("main").getByRole("status").first();
+  const dismiss = async () => {
+    const first = gaps(page).first();
+    const left = await gaps(page).count();
+    await first.getByLabel(/^Dismiss:/).click();
+    await first.getByLabel("Why it needs no test").selectOption("It was never a bug");
+    await first.getByRole("button", { name: "Dismiss gap" }).press("Enter");
+    await expect(gaps(page)).toHaveCount(left - 1);
+  };
+  const nav = page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("link", { name: /Drills/ });
+  await expect(nav).toContainText("3 open gaps");
+  await dismiss();
+  await expect(said).toHaveText("Dismissed: fix: two coupons made the cart total negative. 2 gaps left.");
+  await expect(gaps(page).first().getByRole("heading")).toBeFocused();
+  await expect(nav).toContainText("2 open gaps");
+  await dismiss();
+  await dismiss();
+  await expect(said).toContainText("No gaps left.");
+  await expect(page.getByRole("heading", { name: "Every old bug in this drill" })).toBeFocused();
+  // Back again, for the tests after this one.
+  for (let left = 0; left < 3; left++) {
+    await page.getByRole("table").getByRole("button", { name: /Open again/ }).filter({ hasText: /two coupons|old delivery address|trailing space/ }).first().press("Enter");
+    await expect(gaps(page)).toHaveCount(left + 1);
+  }
+  await expect(said).toContainText("Opened again:");
+});
+
+test("every link on the page is at least 24px high", async ({ page }) => {
+  await signInDemo(page);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/drills");
+    const small = await page.getByRole("main").getByRole("link").evaluateAll((l) => l.filter((a) => a.getBoundingClientRect().height > 0 && a.getBoundingClientRect().height < 24).map((a) => a.textContent));
+    expect(small).toEqual([]);
+  }
+});
+
+for (const how of ["the mouse", "Enter"] as const) {
+  test(`setup goes through every step with ${how}, the first drill included, and only then finishes`, async ({ page }) => {
+    await signInDemo(page);
+    await page.goto("/onboarding");
+    for (const title of ["Choose repositories", "Run your first drill", "Where should checks run?", "Pick the model that drafts tests"]) {
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+      const next = page.getByRole("button", { name: "Continue" });
+      if (how === "Enter") await next.press("Enter");
+      else await next.click();
+    }
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Import your first incident");
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+    await expect(page).toHaveURL(/\/onboarding$/);
+    await page.getByRole("button", { name: "Finish and import" }).click();
+    await page.waitForURL("**/incidents/new**");
+  });
+}
+
+test("Enter in a field of the setup goes to the next step instead of finishing", async ({ page }) => {
   await signInDemo(page);
   await page.goto("/onboarding");
-  await page.getByRole("button", { name: /First drill/ }).click();
-  await expect(page.getByRole("heading", { name: "Run your first drill" })).toBeVisible();
-  await expect(page.getByText("aftershock drill --upload")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Finish and import" })).toBeVisible();
+  await page.getByRole("button", { name: /Model/ }).first().click();
+  await page.getByRole("radio", { name: /Claude/ }).click();
+  await page.getByLabel("API key").press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Import your first incident");
+  await expect(page).toHaveURL(/\/onboarding$/);
 });
 
 test("nothing moves for people who ask for less motion, and tremors rise once for everyone else", async ({ browser, baseURL }) => {

@@ -52,6 +52,7 @@ async function CountedNav({ scope, rail }: { scope: Scoped; rail: boolean }) {
     incidents: { n: counts.open, label: "open" },
     memory: { n: counts.memory, label: "tests" },
     pulls: { n: counts.recur, hot: true, label: "recurring" },
+    drills: { n: counts.gaps, label: counts.gaps === 1 ? "open gap" : "open gaps" },
   };
   return <NavList rail={rail} items={NAV.map((n) => (badge[n.id] ? { ...n, badge: badge[n.id].n, hot: badge[n.id].hot, badgeLabel: badge[n.id].label } : n))} />;
 }
@@ -115,7 +116,7 @@ async function Footer({ scope, userId, rail }: { scope: Scoped; userId: string; 
         <div role="meter" aria-label="Sandbox time used this month" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} className="h-1 overflow-hidden rounded-full bg-s3">
           <div className={`h-full rounded-full ${pct >= 100 ? "bg-recur" : "bg-fg-2"}`} style={{ width: `${pct}%` }} />
         </div>
-        <span className="text-caption text-fg-3">At the limit, checks pause until a repo switches to Actions.</span>
+        <span className="text-caption text-fg-3">At the limit, checks move to Actions in repositories that use it. Others end as Inconclusive.</span>
       </div>
       <div className={`flex items-center gap-2.5 px-1 ${rail ? "max-lg:flex-col max-lg:px-0" : ""}`}>
         <span title={name} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-s3 text-caption font-semibold text-fg">{name[0].toUpperCase()}</span>

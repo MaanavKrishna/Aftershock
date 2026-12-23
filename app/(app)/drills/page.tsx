@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { DrillList } from "@/components/app/drills/DrillList";
 import { DrillView } from "@/components/app/drills/DrillView";
-import { FirstDrill } from "@/components/app/drills/FirstDrill";
+import { DRILL_TIME, FirstDrill } from "@/components/app/drills/FirstDrill";
 import { FilterChips } from "@/components/app/bits";
 import { Pager, testLimit } from "@/components/app/Pager";
 import { Main, PageTitle, TopBar } from "@/components/app/TopBar";
@@ -38,7 +38,7 @@ export default async function Drills({ searchParams }: { searchParams: Promise<{
           </>
         ) : (
           <Card className="w-full max-w-3xl">
-            <CardHead sub="It runs on your machine, in Docker, and takes minutes. It needs a full clone and no AI key.">Run your first drill</CardHead>
+            <CardHead sub={`It runs on your machine, in Docker, and needs a full clone but no AI key. ${DRILL_TIME}`}>Run your first drill</CardHead>
             <CardBody className="flex flex-col gap-5">
               <FirstDrill url={(process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/$/, "")} />
               <p className="m-0 text-callout text-fg-3">Uploading sends commit ids, titles, dates, pull request numbers, file paths, test names and counts. Your code and what your tests print stay on your machine.</p>
