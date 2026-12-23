@@ -17,7 +17,7 @@ export function DismissForm({ resultId, title }: { resultId: string; title: stri
       <form action={action} aria-busy={pending} className="mt-3 flex flex-wrap items-end gap-3 rounded-control bg-s2 p-4">
         <input type="hidden" name="resultId" value={resultId} />
         <SelectField label="Why it needs no test" name="reason" defaultValue="" className="min-w-0 flex-1 basis-52">
-          <option value="">Another reason (say which)</option>
+          <option value="">Pick a reason</option>
           {DISMISS_REASONS.map((r) => (
             <option key={r}>{r}</option>
           ))}

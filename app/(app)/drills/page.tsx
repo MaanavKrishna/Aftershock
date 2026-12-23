@@ -41,7 +41,7 @@ export default async function Drills({ searchParams }: { searchParams: Promise<{
             <CardHead sub="It runs on your machine, in Docker, and takes minutes. It needs a full clone and no AI key.">Run your first drill</CardHead>
             <CardBody className="flex flex-col gap-5">
               <FirstDrill url={(process.env.APP_URL || "http://127.0.0.1:3000").replace(/\/$/, "")} />
-              <p className="m-0 text-callout text-fg-3">Uploading sends commit ids, titles, dates, file paths, test names and counts. Your code and what your tests print stay on your machine.</p>
+              <p className="m-0 text-callout text-fg-3">Uploading sends commit ids, titles, dates, pull request numbers, file paths, test names and counts. Your code and what your tests print stay on your machine.</p>
             </CardBody>
           </Card>
         )}

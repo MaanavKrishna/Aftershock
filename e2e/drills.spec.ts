@@ -36,7 +36,7 @@ test("a gap can be dismissed with a reason, in every drill, and opened again", a
   const gap = gaps(page).filter({ hasText: title });
   await gap.getByLabel(/^Dismiss:/).click();
   await gap.getByRole("button", { name: "Dismiss gap" }).click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("Say why");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Pick a reason or write one");
   await gap.getByLabel("Why it needs no test").selectOption("It can't happen any more");
   await gap.getByLabel("Anything to add").fill("The form trims it now");
   await gap.getByRole("button", { name: "Dismiss gap" }).click();
