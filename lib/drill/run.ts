@@ -56,7 +56,7 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
   const { picked, movedOn } = await replayable(o, likely);
   const report: DrillReport = {
     schema: 1, repository: o.name, head: o.head, framework: o.recipe.framework, startedAt: new Date(started).toISOString(), minutes: 0,
-    searched: { commits: searched, fixes: likely.length, movedOn, shallow }, suite: { tests: 0, steady: 0, seconds: 0, types: null }, results: [], rate: { caught: 0, total: 0 },
+    searched: { commits: searched, fixes: likely.length, movedOn, shallow }, suite: { tests: 0, steady: 0, seconds: 0, types: null, ...(o.recipe.custom && /\bbuild\b/.test(o.recipe.install) ? { built: true as const } : {}) }, results: [], rate: { caught: 0, total: 0 },
   };
   const done = (invalid?: string): DrillReport => ({ ...report, ...(invalid ? { invalid, results: [] } : {}), rate: testRate(invalid ? [] : report.results), minutes: Math.round((Date.now() - started) / 6000) / 10 });
   if (!likely.length) return done(shallow ? "This is a shallow clone, so there is little history to search. Run `git fetch --unshallow` first." : `No bug fixes found in the last ${searched} commits.`);
@@ -69,10 +69,10 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
   try {
     o.say("Running your tests twice, to know which ones are steady…");
     const [first, second] = await Promise.all([ws.suite(), ws.suite()]);
-    if (!first.ok) return done(first.reason);
-    if (!second.ok) return done(second.reason);
+    if (!first.ok) return done(noRun(first));
+    if (!second.ok) return done(noRun(second));
     const steady = steadyTests([first.cases, second.cases]);
-    report.suite = { tests: first.cases.length, steady: steady.size, seconds: Math.round(second.ms / 1000), types: null };
+    report.suite = { ...report.suite, tests: first.cases.length, steady: steady.size, seconds: Math.round(second.ms / 1000) };
     if (!steady.size) return done("None of your tests pass in a clean copy with no network, so they can't catch anything here.");
 
     const checker = await findTypeChecker(o.repo.reader(o.head, o.workdir));
@@ -107,6 +107,8 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
     await ws.close();
   }
 }
+
+const noRun = (r: { reason: string; timedOut?: boolean }) => (r.timedOut ? `${r.reason}. Every bug needs at least one full run, so try one package of it with --dir.` : r.reason);
 
 /** Bugs for a reviewer come from every fix with a test of its own, whether or not it can still be undone today. */
 async function reviewLane(b: Bench, likely: Candidate[], r: NonNullable<DrillOptions["review"]>): Promise<ReviewerReport | null> {

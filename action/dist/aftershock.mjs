@@ -33,15 +33,16 @@ var pytest = {
   label: "pytest",
   language: "Python",
   dockerImage: "python:3.12-slim",
+  fullImage: "python:3.12",
   sandboxImage: "vercel/sandbox/python:3.14",
   setup: (install) => `${pythonVenv} && . .venv/bin/activate && ${install} && (python -c 'import pytest' 2>/dev/null || pip install -q pytest)`,
   command: (t, j) => `. .venv/bin/activate && python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   inPlaceCommand: (t, j) => `python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   suite: (j, { files = [], args = "" }) => {
     const run = (extra) => `python -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} --continue-on-collection-errors ${extra} ${args} --maxfail=0 ${files.map(q).join(" ")}`;
-    return `. .venv/bin/activate && (${run("")}; s=$?; [ $s -ne 4 ] || ${run("-o addopts=")})`;
+    return `. .venv/bin/activate && (${run("")}; s=$?; case $s in 4) ${run("-o addopts=")};; 5) ${run("-o 'python_files=test_*.py *_test.py *_tests.py'")};; *) exit $s;; esac)`;
   },
-  isTestFile: (p) => /(^|\/)(test_[^/]+|[^/]+_test)\.py$/.test(p),
+  isTestFile: (p) => /(^|\/)(test_[^/]+|[^/]+_tests?)\.py$/.test(p),
   isSetupFile: (p) => /(^|\/)conftest\.py$/.test(p),
   definesTest: (code) => /^\s*(async\s+)?def test_\w+\s*\(/m.test(code),
   testName: (code) => code.match(/def (test_\w+)/)?.[1],
@@ -51,21 +52,26 @@ var pytest = {
   lockfiles: ["requirements.txt", "requirements-dev.txt", "pyproject.toml", "poetry.lock", "uv.lock", "Pipfile.lock", "setup.py", "setup.cfg"]
 };
 var BIN = `export PATH="${["", "/..", "/../..", "/../../.."].map((up) => `$PWD${up}/node_modules/.bin`).join(":")}:$PATH"`;
+var vitest = (args, j) => {
+  const [log, status] = [q(`${j}.log`), q(`${j}.status`)];
+  return `${BIN} && mkdir -p "$(dirname ${q(j)})" && { { vitest ${args} --reporter=junit --outputFile=${q(j)} 2>&1; echo $? > ${status}; } | tee ${log}; [ -s ${q(j)} ] || cp "$(sed -n 's/^.*JUNIT report written to //p' ${log} | tail -n 1)" ${q(j)} 2>/dev/null; exit "$(cat ${status})"; }`;
+};
 var js = (id) => ({
   id,
   label: id,
   language: "TypeScript",
   dockerImage: "node:22-slim",
+  fullImage: "node:22",
   sandboxImage: "vercel/sandbox/node:22",
   setup: (install) => id === "jest" ? `${install} && npm install --no-save --no-audit --no-fund jest-junit` : install,
-  command: (t, j) => id === "vitest" ? `${BIN} && vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}` : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
-  inPlaceCommand: (t, j) => id === "vitest" ? `${BIN} && vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}` : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+  command: (t, j) => id === "vitest" ? vitest(`run ${q(t)}`, j) : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+  inPlaceCommand: (t, j) => id === "vitest" ? vitest(`run ${q(t)}`, j) : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
   findsRelated: true,
   suite: (j, { files = [], related = [], args = "" }) => {
     const paths = (related.length ? related : files).map(q).join(" ");
-    return id === "vitest" ? `${BIN} && vitest ${related.length ? "related --run" : "run"} --reporter=junit --outputFile=${q(j)} --coverage.enabled=false --bail=0 ${args} ${paths}` : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
+    return id === "vitest" ? vitest(`${related.length ? "related --run" : "run"} --coverage.enabled=false --bail=0 ${args} ${paths}`, j) : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
   },
-  isTestFile: (p) => /(^|[./])(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
+  isTestFile: (p) => /(^|[./])(test|spec)(-d)?\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),
   definesTest: (code) => /\b(test|it)(\.each\([^)]*\))?\s*\(/.test(code),
   testName: (code) => code.match(/\b(?:test|it)\(\s*["'`]([^"'`]+)/)?.[1],
@@ -540,12 +546,13 @@ ${r.out.slice(-3e3)}`);
 };
 
 // lib/runner/recipe.ts
+var inside3 = (read, within) => within ? (f) => read(`${within}/${f}`) : read;
 var has = async (read, f) => await read(f) !== null;
 async function firstOf(read, files) {
   for (const f of files) if (await has(read, f)) return f;
   return null;
 }
-var corepack = (cmd) => `export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH="$HOME/.aftershock-bin:$PATH" && mkdir -p "$HOME/.aftershock-bin" && corepack enable --install-directory "$HOME/.aftershock-bin" && ${cmd}`;
+var corepack = (cmd) => `export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH="$HOME/.aftershock-bin:$HOME/.aftershock-npm/bin:$PATH" && mkdir -p "$HOME/.aftershock-bin" && (command -v corepack >/dev/null || (cd "$HOME" && npm install -g --prefix "$HOME/.aftershock-npm" corepack)) && corepack enable --install-directory "$HOME/.aftershock-bin" && ${cmd}`;
 var wanted = (pkg, pm) => {
   const range = pkg.packageManager ? void 0 : pkg.engines?.[pm]?.trim();
   return range && /^[~^]?\d+(\.(\d+|x|\*)){0,2}$/.test(range) ? `corepack prepare '${pm}@${range}' --activate && ` : "";
@@ -553,13 +560,18 @@ var wanted = (pkg, pm) => {
 async function nodeInstall(read, pkg) {
   const named = pkg.packageManager?.split("@")[0] ?? "";
   const pm = ["pnpm", "yarn", "bun", "npm"].includes(named) ? named : void 0;
-  if (pm === "pnpm" || !pm && await has(read, "pnpm-lock.yaml")) return corepack(`${wanted(pkg, "pnpm")}pnpm install --frozen-lockfile`);
+  const allow = named && !pm ? "export COREPACK_ENABLE_PROJECT_SPEC=0 pnpm_config_pm_on_fail=ignore && " : "";
+  if (pm === "pnpm" || !pm && await has(read, "pnpm-lock.yaml")) return allow + corepack(`${wanted(pkg, "pnpm")}pnpm install --frozen-lockfile`);
   if (pm === "yarn" || !pm && await has(read, "yarn.lock")) {
     const berry = /^yarn@[2-9]/.test(pkg.packageManager ?? "") || await has(read, ".yarnrc.yml");
-    return corepack(`${wanted(pkg, "yarn")}yarn install ${berry ? "--immutable" : "--frozen-lockfile"}`);
+    return allow + corepack(`${wanted(pkg, "yarn")}yarn install ${berry ? "--immutable" : "--frozen-lockfile"}`);
   }
   if (pm === "bun" || await firstOf(read, ["bun.lock", "bun.lockb"])) return "npx --yes bun install --frozen-lockfile";
   return await firstOf(read, ["package-lock.json", "npm-shrinkwrap.json"]) ? "npm ci" : "npm install";
+}
+function withoutScripts(install) {
+  const flag = install.endsWith("yarn install --immutable") ? "--mode=skip-build" : /(npm ci|npm install|--frozen-lockfile)$/.test(install) ? "--ignore-scripts" : void 0;
+  return flag && `${install} ${flag}`;
 }
 var NODE_DEFAULT = 22;
 async function nodeRuntime(read, pkg) {
@@ -578,16 +590,33 @@ async function nodeRuntime(read, pkg) {
 }
 var MAIN_SCRIPTS = ["unit", "test:src", "test:unit", "test"];
 var OTHER_RUNNERS = [["mocha", "Mocha"], ["ava", "AVA"], ["tap", "tap"], ["jasmine", "Jasmine"], ["uvu", "uvu"]];
-async function nodeRecipe(read, raw) {
-  let pkg = {};
+var LOCKFILES = ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "package-lock.json", "npm-shrinkwrap.json"];
+function parsePackage(raw) {
   try {
-    pkg = JSON.parse(raw);
+    return JSON.parse(raw ?? "{}");
   } catch {
+    return {};
   }
+}
+async function workspaceRoot(root, within) {
+  const parts = within.split("/").filter((p) => p && p !== ".");
+  if (await firstOf(inside3(root, within), LOCKFILES)) return null;
+  for (let up = 1; up <= parts.length; up++) {
+    const read = inside3(root, parts.slice(0, -up).join("/"));
+    if (await firstOf(read, LOCKFILES)) return { read, pkg: parsePackage(await read("package.json")), up: Array(up).fill("..").join("/") };
+  }
+  return null;
+}
+async function nodeRecipe(root, within, raw) {
+  const read = inside3(root, within);
+  const pkg = parsePackage(raw);
+  const above = pkg.packageManager ? null : await workspaceRoot(root, within);
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const scripts = Object.entries(pkg.scripts ?? {}).filter(([k]) => /^(test|unit)/.test(k)).sort(([a], [b]) => MAIN_SCRIPTS.indexOf(b) - MAIN_SCRIPTS.indexOf(a)).map(([, v]) => v);
   const runs = (tool) => scripts.some((s) => new RegExp(`\\b${tool}\\b`).test(s));
-  const base = { install: await nodeInstall(read, pkg), language: "TypeScript", runtime: await nodeRuntime(read, pkg) };
+  const install = await nodeInstall(above?.read ?? read, above?.pkg ?? pkg);
+  const from = (cmd) => above && cmd ? `(cd ${above.up} && ${cmd})` : cmd;
+  const base = { install: from(install), installPlain: from(withoutScripts(install)), language: "TypeScript", runtime: above && await nodeRuntime(above.read, above.pkg) || await nodeRuntime(read, pkg) };
   if (deps["@playwright/test"] && !deps.vitest && !deps.jest) {
     const cfg = await read("playwright.config.ts") ?? await read("playwright.config.js") ?? "";
     const dir = cfg.match(/testDir\s*:\s*["'`]\.?\/?([^"'`]*?)\/?["'`]/)?.[1];
@@ -643,9 +672,14 @@ function setupExtras(cfg, py) {
   }
   return [...fromCfg, ...keys];
 }
-function pythonRuntime(constraint, pin) {
+var PYTHON_DEFAULT = 12;
+var PYTHON_RELEASED = [[12, "2023-10-02"], [11, "2022-10-24"], [10, "2021-10-04"], [9, "2020-10-05"], [8, "2019-10-14"], [7, "2018-06-27"]];
+function pythonThen(date) {
+  return PYTHON_RELEASED.find(([, out2]) => date.getTime() - Date.parse(out2) > 182 * 864e5)?.[0] ?? 6;
+}
+function pythonRuntime(constraint, pin, asOf) {
   const pinned = pin?.trim().match(/^3\.(\d+)/)?.[1];
-  const DEFAULT = 12;
+  const DEFAULT = asOf ? pythonThen(asOf) : PYTHON_DEFAULT;
   let minor = pinned ? Number(pinned) : DEFAULT;
   if (!pinned && constraint) {
     const low = Number(constraint.match(/>=?\s*3\.(\d+)/)?.[1] ?? 0);
@@ -653,14 +687,15 @@ function pythonRuntime(constraint, pin) {
     const top = high ? Number(high[2]) - (high[1] ? 0 : 1) : Infinity;
     minor = Math.max(Math.min(DEFAULT, top), low);
   }
-  return minor === DEFAULT || minor < 8 ? void 0 : `3.${minor}`;
+  return minor === PYTHON_DEFAULT || minor < (asOf ? 6 : 8) ? void 0 : `3.${minor}`;
 }
 var pretendVersion = (name) => `export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_${name.replace(/[-_.]+/g, "_").toUpperCase()}=99.0.0 PDM_BUILD_SCM_VERSION=99.0.0`;
-async function pythonRecipe(read) {
+var EDITABLE_SINCE = Date.parse("2022-10-01");
+async function pythonRecipe(read, asOf) {
   const toml = await read("pyproject.toml");
   const base = { framework: "pytest", language: "Python" };
   const constraint = toml?.match(/^\s*requires-python\s*=\s*["']([^"']+)["']/m)?.[1] ?? toml?.match(/^\s*python\s*=\s*["']([^"']+)["']/m)?.[1]?.replace(/^\^/, ">=");
-  const runtime = pythonRuntime(constraint, await read(".python-version"));
+  const runtime = pythonRuntime(constraint, await read(".python-version"), asOf);
   const packaged = Boolean(toml && /^\s*\[(project|build-system|tool\.poetry)\]/m.test(toml)) || await firstOf(read, ["setup.py", "setup.cfg"]) !== null;
   if (!packaged && !await firstOf(read, ["requirements.txt", ...TEST_REQUIREMENTS])) return null;
   const steps = [];
@@ -675,6 +710,7 @@ async function pythonRecipe(read) {
     steps.push("python -m venv .aftershock-tools && .aftershock-tools/bin/pip install -q poetry", "(.aftershock-tools/bin/poetry install -q --no-interaction --all-extras --all-groups || .aftershock-tools/bin/poetry install -q --no-interaction)");
     return { ...base, runtime, install: steps.join(" && ") };
   }
+  if (asOf) steps.push(`pip install -q -U pip && export PIP_UPLOADED_PRIOR_TO=${new Date(Math.max(asOf.getTime() + 864e5, EDITABLE_SINCE)).toISOString().slice(0, 10)}`);
   const declared = [...toml ? tomlKeys(toml, "project.optional-dependencies") : [], ...setupExtras(await read("setup.cfg") ?? "", await read("setup.py") ?? "")];
   const extras = [...new Set(declared)].filter((k) => TEST_GROUP.test(k));
   const groups = toml ? tomlKeys(toml, "dependency-groups").filter((k) => TEST_GROUP.test(k)) : [];
@@ -687,11 +723,12 @@ async function pythonRecipe(read) {
   }
   return { ...base, runtime, install: steps.join(" && ") };
 }
-async function detectRecipe(read) {
+async function detectRecipe(root, { within = "", asOf } = {}) {
+  const read = inside3(root, within);
   const pkg = await read("package.json");
-  const python = async () => pythonRecipe(read);
+  const python = async () => pythonRecipe(read, asOf);
   if (pkg) {
-    const node = await nodeRecipe(read, pkg);
+    const node = await nodeRecipe(root, within, pkg);
     if (!/\b(vitest|jest|@playwright\/test)\b/.test(pkg) && await has(read, "pyproject.toml")) return await python() ?? node;
     return node;
   }

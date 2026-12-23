@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { RepoReader } from "@/lib/drill/repo";
-import { drill, type OpenWorkspace } from "@/lib/drill/run";
+import { drill, type DrillOptions, type OpenWorkspace } from "@/lib/drill/run";
 
 export type Files = Record<string, string | null | Buffer | { link: string } | { run: string }>;
 /** A repository with these commits, in order. Null removes a file or folder; `run` is a file that can be executed. */
@@ -31,5 +31,5 @@ export const CART = (clamp: boolean, tax = false) => `def total(subtotal, coupon
 export const T_CLAMP = "from shop.cart import total\n\n\ndef test_never_negative():\n    assert total(1, 5) == 0\n";
 const T_ITEMS = "from shop.cart import items\n\n\ndef test_items():\n    assert len(items(2)) == 2\n";
 
-export const run = (h: { dir: string; head: string }, open?: OpenWorkspace) => drill({ dir: h.dir, name: "shop", repo: new RepoReader(h.dir), head: h.head, recipe: { framework: "pytest", install: "true", language: "Python" }, limit: 20, parallel: 1, say: () => undefined, open });
+export const run = (h: { dir: string; head: string }, open?: OpenWorkspace, more: Partial<DrillOptions> = {}) => drill({ dir: h.dir, name: "shop", repo: new RepoReader(h.dir), head: h.head, recipe: { framework: "pytest", install: "true", language: "Python" }, limit: 20, parallel: 1, say: () => undefined, open, ...more });
 export const base: Files = { "requirements.txt": "", "shop/__init__.py": "", "shop/cart.py": CART(false), "tests/test_items.py": T_ITEMS };

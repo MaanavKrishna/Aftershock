@@ -39,7 +39,7 @@ export function localOpen(dir: string, framework: Framework, workdir = ""): Open
     // Set by the Vitest running this, and would confuse the one it starts.
     for (const k of Object.keys(env)) if (/^(VITEST|TEST$|NODE_ENV$)/.test(k)) delete env[k];
     const sh = (cmd: string, cwd: string) => {
-      const r = spawnSync("sh", ["-c", cmd.replace(". .venv/bin/activate && ", "").replace(/\bpython -m\b/, "python3 -m")], { cwd, encoding: "utf8", env });
+      const r = spawnSync("sh", ["-c", cmd.replace(". .venv/bin/activate && ", "").replace(/\bpython -m\b/g, "python3 -m")], { cwd, encoding: "utf8", env });
       return { code: r.status, out: r.stdout + r.stderr, timedOut: false, ms: 1 };
     };
     const workspace: Workspace = {

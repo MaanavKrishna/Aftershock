@@ -68,9 +68,10 @@ const pytest: FrameworkDef = {
   suite: (j, { files = [], args = "" }) => {
     const run = (extra: string) => `python -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} --continue-on-collection-errors ${extra} ${args} --maxfail=0 ${files.map(q).join(" ")}`;
     // Exit 4 is a usage error: usually addopts for a plugin that isn't installed (coverage), so try without them.
-    return `. .venv/bin/activate && (${run("")}; s=$?; [ $s -ne 4 ] || ${run("-o addopts=")})`;
+    // Exit 5 means it found no tests: some projects name them *_tests.py and run them with unittest.
+    return `. .venv/bin/activate && (${run("")}; s=$?; case $s in 4) ${run("-o addopts=")};; 5) ${run("-o 'python_files=test_*.py *_test.py *_tests.py'")};; *) exit $s;; esac)`;
   },
-  isTestFile: (p) => /(^|\/)(test_[^/]+|[^/]+_test)\.py$/.test(p),
+  isTestFile: (p) => /(^|\/)(test_[^/]+|[^/]+_tests?)\.py$/.test(p),
   isSetupFile: (p) => /(^|\/)conftest\.py$/.test(p),
   definesTest: (code) => /^\s*(async\s+)?def test_\w+\s*\(/m.test(code),
   testName: (code) => code.match(/def (test_\w+)/)?.[1],
@@ -83,6 +84,12 @@ const pytest: FrameworkDef = {
 /** The project's own tools, here or higher up in a monorepo. Not npx: npm refuses to run in projects that ask for another package manager. */
 export const BIN = `export PATH="${["", "/..", "/../..", "/../../.."].map((up) => `$PWD${up}/node_modules/.bin`).join(":")}:$PATH"`;
 
+/** Runs Vitest and makes sure its report ends up at `j`. A project's own settings can send it elsewhere, and then Vitest only names the place. */
+const vitest = (args: string, j: string) => {
+  const [log, status] = [q(`${j}.log`), q(`${j}.status`)];
+  return `${BIN} && mkdir -p "$(dirname ${q(j)})" && { { vitest ${args} --reporter=junit --outputFile=${q(j)} 2>&1; echo $? > ${status}; } | tee ${log}; [ -s ${q(j)} ] || cp "$(sed -n 's/^.*JUNIT report written to //p' ${log} | tail -n 1)" ${q(j)} 2>/dev/null; exit "$(cat ${status})"; }`;
+};
+
 const js = (id: "vitest" | "jest"): FrameworkDef => ({
   id,
   label: id,
@@ -93,17 +100,17 @@ const js = (id: "vitest" | "jest"): FrameworkDef => ({
   setup: (install) => (id === "jest" ? `${install} && npm install --no-save --no-audit --no-fund jest-junit` : install),
   command: (t, j) =>
     id === "vitest"
-      ? `${BIN} && vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}`
+      ? vitest(`run ${q(t)}`, j)
       : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
   inPlaceCommand: (t, j) =>
     id === "vitest"
-      ? `${BIN} && vitest run ${q(t)} --reporter=junit --outputFile=${q(j)}`
+      ? vitest(`run ${q(t)}`, j)
       : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
   findsRelated: true,
   suite: (j, { files = [], related = [], args = "" }) => {
     const paths = (related.length ? related : files).map(q).join(" ");
     return id === "vitest"
-      ? `${BIN} && vitest ${related.length ? "related --run" : "run"} --reporter=junit --outputFile=${q(j)} --coverage.enabled=false --bail=0 ${args} ${paths}`
+      ? vitest(`${related.length ? "related --run" : "run"} --coverage.enabled=false --bail=0 ${args} ${paths}`, j)
       : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
   },
   isTestFile: (p) => /(^|[./])(test|spec)(-d)?\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),

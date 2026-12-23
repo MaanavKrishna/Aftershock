@@ -135,13 +135,7 @@ export class DockerWorkspace implements Workspace {
       const run = await exec("docker", ["start", "-a", name], { timeoutMs: this.timeoutMs, tail: 60_000, onTimeout: () => void exec("docker", ["kill", name], { timeoutMs: 30_000 }) });
       let output: string | null = null;
       if (collect) {
-        // Vitest writes the report where the project's own settings say, if they do, and names the place.
-        const said = run.out.match(/JUNIT report written to (\/w\/\S+)/)?.[1];
-        for (const from of new Set([collect, ...(said ? [said] : [])])) {
-          if ((await exec("docker", ["cp", `${name}:${from}`, path.join(base, "out")], { timeoutMs: 60_000 })).code !== 0) continue;
-          output = readPlaced(base, "out")?.toString("utf8") ?? null;
-          break;
-        }
+        if ((await exec("docker", ["cp", `${name}:${collect}`, path.join(base, "out")], { timeoutMs: 60_000 })).code === 0) output = readPlaced(base, "out")?.toString("utf8") ?? null;
       }
       return { run, output };
     } finally {

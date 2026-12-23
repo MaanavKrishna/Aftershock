@@ -68,6 +68,7 @@ export function renderDrill(r: DrillReport): string {
   if (r.reviewer) out.push(...renderReviewer(r.reviewer));
   out.push("", `${plural(r.suite.steady, "steady test")} of ${r.suite.tests}${r.suite.types ? `, plus ${r.suite.types}` : ""} · ${r.searched.commits} commits searched · ${r.minutes} minutes`);
   if (r.suite.steady < r.suite.tests * 0.9) out.push(`${plural(r.suite.tests - r.suite.steady, "test")} didn't pass here even on healthy code, so ${r.suite.tests - r.suite.steady === 1 ? "it" : "they"} couldn't notice anything. Some of the gaps above may not be real.`);
+  if (r.suite.built) out.push("Your setup builds the code once, and undoing a fix doesn't rebuild it. Tests that load the built copy couldn't notice anything, so some leads above may not be real.");
   if (r.searched.movedOn) out.push(`${plural(r.searched.movedOn, "better-ranked fix", "better-ranked fixes")} had been rewritten since and couldn't be brought back.`);
   if (r.searched.shallow) out.push("This is a shallow clone, so older fixes were not searched.");
   return out.join("\n");

@@ -59,6 +59,20 @@ describe("drill", () => {
     expect(r.results[0]).toMatchObject(expected);
   });
 
+  test("a suite that never finishes says what to do", async () => {
+    const h = ownOnly();
+    const open: OpenWorkspace = async () => ({ workspace: { suite: async () => ({ ok: false, reason: "The tests took longer than 10 minutes", timedOut: true, ms: 1, log: "" }), command: async () => ({ code: 0, out: "", timedOut: false, ms: 1 }), close: async () => undefined } });
+    expect((await run(h, open)).invalid).toMatch(/10 minutes\. .*--dir/);
+  });
+
+  test("a setup that builds first warns that tests of the built copy can't notice", async () => {
+    const h = lead();
+    const recipe = { framework: "pytest" as const, language: "", custom: true as const };
+    const text = async (install: string) => renderDrill(await run(h, fakeOpen(h.dir), { recipe: { ...recipe, install } }));
+    expect(await text("npm ci && npm run build")).toContain("doesn't rebuild it");
+    expect(await text("npm ci")).not.toContain("rebuild");
+  });
+
   test("a fix whose lines were rewritten is counted, not replayed", async () => {
     const h = movedOn();
     const r = await run(h, fakeOpen(h.dir));
