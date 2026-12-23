@@ -40,7 +40,7 @@ test("a change to a watched file runs that incident's test; all failing runs mea
   setDeps({ runner: () => runnerReturning("failed"), drafter: () => ({ draft: async () => { throw new Error("unused"); } }), openBotPr: async () => null });
   await prCheck(check.id);
   const [after] = await db.select().from(s.prChecks).where(eq(s.prChecks.id, check.id));
-  expect(after).toMatchObject({ status: "done", verdict: "recur" });
+  expect(after).toMatchObject({ status: "done", verdict: "recur", blocked: true });
   const results = await db.select().from(s.prCheckResults).where(eq(s.prCheckResults.checkId, check.id));
   expect(results).toHaveLength(1);
   expect(results[0]).toMatchObject({ selectedBy: "files", verdict: "recur", failureExcerpt: "assert 201 == 400" });
@@ -72,6 +72,9 @@ test("advisory repositories report a recurrence as neutral, not failure", async 
   setDeps({ runner: () => runnerReturning("failed"), drafter: () => ({ draft: async () => { throw new Error("unused"); } }), openBotPr: async () => null });
   await prCheck(check.id);
   expect(completed).toEqual([{ conclusion: "neutral" }]);
+  expect((await db.select().from(s.prChecks).where(eq(s.prChecks.id, check.id)))[0]).toMatchObject({ verdict: "recur", blocked: false });
+  const said = (await db.select().from(s.activity).where(eq(s.activity.workspaceId, w.ws.id))).map((a) => a.title);
+  expect(said).toEqual([expect.stringMatching(/^PR #214 warning: .* would recur$/)]);
 });
 
 test("repositories on Actions wait for the runner's report instead of running here", async () => {

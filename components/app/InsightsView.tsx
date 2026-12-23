@@ -30,7 +30,7 @@ export function InsightsView({ i, showFiles = true }: { i: Insights; showFiles?:
       <dl className="m-0 grid grid-cols-2 gap-px overflow-hidden rounded-card border border-border bg-border shadow-e1 lg:grid-cols-3">
         <Tile label="Incidents proven" value={`${i.incidents.proven}`} sub={`of ${i.incidents.total} · ${i.proofRate}% of attempts proven`} tone={i.incidents.proven > 0 ? "proven" : undefined} />
         <Tile label="Median time to proof" value={i.medianHoursToProof === null ? "—" : `${i.medianHoursToProof} h`} sub="From incident opened to test proven" />
-        <Tile label="Recurrences blocked" value={`${i.recurrencesBlocked}`} sub={`${i.overridden} overridden by a person`} />
+        <Tile label="Recurrences blocked" value={`${i.recurrencesBlocked}`} sub={`Pull requests stopped · ${i.overridden} ${i.overridden === 1 ? "check" : "checks"} overridden`} />
         <Tile label="Memory tests" value={`${t.total}`} sub={`${t.healthy} healthy · ${t.flaky} flaky · ${t.failing} failing`} />
         <Tile label="Still guarding" value={`${t.guarding}`} sub={`${t.weak} weak · ${t.drifted} drifted`} />
         <Tile label="Average test strength" value={t.avgStrength === null ? "—" : `${t.avgStrength}%`} sub="Small changes to fixes that tests catch" />
@@ -110,7 +110,8 @@ export function InsightsView({ i, showFiles = true }: { i: Insights; showFiles?:
             })}
           </ul>
           <p className="m-0 mt-5 border-t border-border-soft pt-4 text-caption text-fg-3">
-            {i.recurrencesBlocked} merge{i.recurrencesBlocked === 1 ? "" : "s"} stopped by a Recur verdict; {i.overridden} overridden by a person.
+            {i.recurrencesBlocked} pull request{i.recurrencesBlocked === 1 ? "" : "s"} stopped by a Recur verdict; {i.overridden} check{i.overridden === 1 ? "" : "s"} overridden by a person. Repositories set to Warn aren’t counted as stopped.
+            {i.blockingUnknown > 0 && ` ${i.blockingUnknown} older Recur result${i.blockingUnknown === 1 ? " isn’t" : "s aren’t"} counted either, because whether ${i.blockingUnknown === 1 ? "it" : "they"} stopped the merge wasn’t recorded then.`}
           </p>
         </ChartFrame>
       </div>

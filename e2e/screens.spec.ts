@@ -18,7 +18,7 @@ const site: [string, RegExp][] = [
   ["/docs/integrations", /Alerts and tickets/],
   ["/privacy", /Privacy/],
   ["/terms", /Terms/],
-  ["/signin", /Your last incident is waiting/],
+  ["/signin", /See which old bugs could come back/],
 ];
 
 for (const [path, heading] of site) {

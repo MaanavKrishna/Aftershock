@@ -2,6 +2,9 @@ import { Command } from "./Command";
 
 const REPO = "https://github.com/MaanavKrishna/Aftershock";
 
+/** Measured on 20 public projects (bench/). */
+export const DRILL_TIME = "It takes 1 to 30 minutes, depending on your project. Add --minutes 10 to start no new bug after ten.";
+
 /** The two commands for a first drill. `url`: this server, so that the second one can be pasted as it is. */
 export function FirstDrill({ url }: { url: string }) {
   return (

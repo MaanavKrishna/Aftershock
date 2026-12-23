@@ -63,7 +63,7 @@ beforeAll(async () => {
   const base = { workspaceId: A.ws.id, repoId: A.live.id, title: "t", headSha: "h", baseSha: "b", status: "done" as const };
   for (let pr = 1; pr <= 4; pr++) {
     await db.insert(s.prChecks).values({ ...base, prNumber: pr, verdict: "safe", createdAt: new Date(Date.now() - 3_600_000 * (10 - pr)) });
-    await db.insert(s.prChecks).values({ ...base, prNumber: pr, verdict: pr === 2 ? "recur" : "safe", createdAt: new Date(Date.now() - 60_000 * (10 - pr)) });
+    await db.insert(s.prChecks).values({ ...base, prNumber: pr, verdict: pr === 2 ? "recur" : "safe", blocked: pr === 2, createdAt: new Date(Date.now() - 60_000 * (10 - pr)) });
   }
   for (let pr = 5; pr <= 9; pr++) await db.insert(s.prChecks).values({ ...base, prNumber: pr, verdict: "inconclusive", createdAt: SAME });
   await db.insert(s.prChecks).values({ workspaceId: B.ws.id, repoId: B.live.id, prNumber: 1, title: "secret", headSha: "h", baseSha: "b", status: "done", verdict: "recur" });
@@ -198,7 +198,7 @@ describe("overviewSummary", () => {
     const sum = await A.sc.overviewSummary();
     const [rows, memory, checks, history] = await Promise.all([A.sc.incidentRows({}), A.sc.memory(), A.sc.checks(), A.sc.checks({ history: true })]);
     const week = Date.now() - 7 * 86_400_000;
-    const recur = history.filter((c, i, all) => c.check.verdict === "recur" && all.findIndex((x) => x.check.verdict === "recur" && x.check.repoId === c.check.repoId && x.check.prNumber === c.check.prNumber) === i);
+    const recur = history.filter((c, i, all) => c.check.blocked && !c.check.overridden && all.findIndex((x) => x.check.verdict === "recur" && x.check.repoId === c.check.repoId && x.check.prNumber === c.check.prNumber) === i);
     expect(sum.counts).toEqual({
       repositories: 1,
       incidents: rows.length,
@@ -208,7 +208,9 @@ describe("overviewSummary", () => {
       memoryRepositories: new Set(memory.map((m) => m.repo.id)).size,
       checksEver: history.length,
       pullsChecked7d: checks.filter((c) => c.check.createdAt.getTime() > week).length,
-      recurrencesBlocked: recur.length,
+      recurrencesBlocked: 1,
+      drills: 0,
+      openGaps: 0,
     });
     expect(sum.latestRecurrence).toEqual({ prNumber: recur[0].check.prNumber, repoName: recur[0].repo.name });
     const expected = [
@@ -217,7 +219,8 @@ describe("overviewSummary", () => {
       ...rows.filter((r) => r.incident.status === "awaiting_fix").map((r) => `awaiting_fix:${r.incident.number}`),
     ];
     expect(sum.decisionCount).toBe(expected.length);
-    expect(sum.decisions.map((d) => (d.kind === "merge_test" ? `merge:${d.incidentNumber}` : `${d.kind}:${d.incident.number}`))).toEqual(expected.slice(0, 3));
+    expect(sum.decisions.map((d) => (d.kind === "merge_test" ? `merge:${d.incidentNumber}` : d.kind === "gaps" ? "gaps" : `${d.kind}:${d.incident.number}`))).toEqual(expected.slice(0, 6));
+    expect(sum.moreDecisions.reduce((n, m) => n + m.count, 0)).toBe(Math.max(0, expected.length - 6));
     expect(sum.decisions[0]).toMatchObject({ kind: "merge_test", botPr: 50, path: "t_5_a.py" });
     expect(sum.recentChecks.map((c) => c.check.id)).toEqual(checks.slice(0, 5).map((c) => c.check.id));
     expect(sum.traveling?.incident.number).toBe(7);

@@ -13,7 +13,10 @@ const stem = (w: string) => (w.length > 4 && w.endsWith("s") ? w.slice(0, -1) : 
 const words = (t: string) => new Set(t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w)).map(stem));
 
 export type Citation = { key: string; title: string; url: string };
-export type Answer = { answered: boolean; answer: string; citations: Citation[] };
+/** `drills`: the question is about old bugs in the code's history, which the Drills page answers and incidents can't. */
+export type Answer = { answered: boolean; answer: string; citations: Citation[]; drills?: true };
+
+const ABOUT_DRILLS = /\bdrills?\b|\b(?:open|test(?:ing)?) gaps?\b|\bunnotic|\bwithout (?:any(?:one|body|thing)|a test|any test)\b[^.?]*\bnotic|\b(?:nothing|nobody|no ?one|no tests?)\b[^.?]*\b(?:notic|catch)|\b(?:old|past|fixed) bugs?\b[^.?]*\b(?:come|comes|coming|came|return|returns|back|again)\b/i;
 
 const SYSTEM = [
   "You answer questions about a software team's production incidents, using only the incidents provided.",
@@ -34,6 +37,7 @@ export async function askAftershock(workspaceId: string, question: string): Prom
   const q = question.trim().slice(0, 500);
   const limit = perHour(`ask:${workspaceId}`);
   if (!limit.ok) return { answered: false, answer: `This workspace reached its limit of 60 questions an hour. Try again in ${Math.ceil(limit.retryAfterSeconds / 60)} minutes.`, citations: [] };
+  if (ABOUT_DRILLS.test(q)) return { answered: false, drills: true, citations: [], answer: "Ask only knows your incidents. Which old bugs could come back without anything noticing is on the Drills page." };
   const db = await getDb();
   const [ws] = await db.select().from(s.workspaces).where(eq(s.workspaces.id, workspaceId));
   const rows = await db.select().from(s.incidents).where(eq(s.incidents.workspaceId, workspaceId)).limit(2000);

@@ -52,6 +52,16 @@ export default async function Overview() {
           cta: "Review the incident",
           href: `/incidents/${d.incidentNumber}`,
         }
+      : d.kind === "gaps"
+        ? {
+            kind: "inconclusive" as const,
+            tag: "Open gaps",
+            ref: d.repoName,
+            title: d.gaps === 1 ? "An old bug could come back unnoticed." : `${word(d.gaps)} old bugs could come back unnoticed.`,
+            sub: `${d.proven ? `${d.proven === d.gaps ? (d.gaps === 1 ? "It is a proven bug" : "All are proven bugs") : `${d.proven} ${d.proven === 1 ? "is a proven bug" : "are proven bugs"}, the rest may never have been bugs`}.` : "They may never have been bugs."} Close each with a proven test, or dismiss it.`,
+            cta: "See the gaps",
+            href: `/drills/${d.drillId}`,
+          }
       : d.kind === "unproven"
         ? {
             kind: "unproven" as const,
@@ -74,6 +84,7 @@ export default async function Overview() {
   );
   const steps = [
     { label: "Install the GitHub App on a repository", done: counts.repositories > 0, href: "/repositories" },
+    { label: "Run a drill on your old bugs", done: counts.drills > 0, href: "/drills" },
     { label: "Bring in your first incident", done: counts.incidents > 0, href: "/incidents/new" },
     { label: "Prove a test with time travel", done: counts.memory > 0, href: "/incidents" },
     { label: "See a pull request checked", done: counts.checksEver > 0, href: "/pulls" },
@@ -84,9 +95,13 @@ export default async function Overview() {
   const maxFault = Math.max(1, ...faults.map((f) => f.count));
   const n = summary.decisionCount;
   const repoCount = counts.repositories;
+  // A team starts with a drill, and brings in incidents as they happen.
+  const start = counts.drills === 0 ? { href: "/drills", label: "Run a drill" } : counts.incidents === 0 ? { href: "/drills", label: "Open drills" } : null;
+  const REST = { merge_test: ["proven test to merge", "proven tests to merge", "/memory"], gaps: ["repository with open gaps", "repositories with open gaps", "/drills"], unproven: ["unproven incident", "unproven incidents", "/incidents?status=unproven"], awaiting_fix: ["incident awaiting a fix", "incidents awaiting a fix", "/incidents?status=awaiting_fix"] } as const;
 
   const stats = [
-    { k: "Proven tests in memory", v: counts.memory, sub: `across ${counts.memoryRepositories} repositories`, href: "/memory", recur: false },
+    { k: "Open gaps", v: counts.openGaps, sub: counts.drills === 0 ? "no drill yet" : counts.openGaps ? "nothing would notice" : "in the newest drills", href: "/drills", recur: false },
+    { k: "Proven tests in memory", v: counts.memory, sub: `across ${counts.memoryRepositories} ${counts.memoryRepositories === 1 ? "repository" : "repositories"}`, href: "/memory", recur: false },
     { k: "Pull requests checked", v: counts.pullsChecked7d, sub: "last 7 days", href: "/pulls", recur: false },
     {
       k: "Recurrences blocked",
@@ -95,7 +110,6 @@ export default async function Overview() {
       href: latestRecurrence ? `/pulls/${latestRecurrence.prNumber}?repo=${latestRecurrence.repoName}` : "/pulls",
       recur: counts.recurrencesBlocked > 0,
     },
-    { k: "Awaiting fix", v: counts.awaitingFix, sub: "from alerts and reports", href: "/incidents?status=awaiting_fix", recur: false },
   ];
 
   return (
@@ -106,17 +120,24 @@ export default async function Overview() {
           eyebrow={`${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} · ${repoCount} ${repoCount === 1 ? "repository" : "repositories"}`}
           title={n === 0 ? "Nothing is waiting on you." : `${word(n)} ${n === 1 ? "decision is" : "decisions are"} waiting on you.`}
           actions={
-            <ButtonLink href="/incidents/new" size="sm">
-              <Plus size={15} />
-              New incident
-            </ButtonLink>
+            <>
+              <ButtonLink href="/incidents/new" size="sm" variant={start ? "secondary" : "primary"}>
+                <Plus size={15} />
+                New incident
+              </ButtonLink>
+              {start && (
+                <ButtonLink href={start.href} size="sm">
+                  {start.label}
+                </ButtonLink>
+              )}
+            </>
           }
         />
 
         {steps.some((s) => !s.done) && (
           <Card>
-            <CardHead sub="Four steps to your first guarded pull request">Getting started</CardHead>
-            <ol className="m-0 grid list-none gap-1 p-2 sm:grid-cols-2 lg:grid-cols-4">
+            <CardHead sub="From your old bugs to guarded pull requests">Getting started</CardHead>
+            <ol className="m-0 grid list-none gap-1 p-2 sm:grid-cols-2 xl:grid-cols-5">
               {steps.map((s, i) => (
                 <li key={s.label}>
                   <Link href={s.href} className="flex min-h-11 items-center gap-2.5 rounded-control px-3 text-callout text-fg no-underline hover:bg-s2">
@@ -148,20 +169,30 @@ export default async function Overview() {
               Waiting on you
             </h2>
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {decisions.slice(0, 3).map((d, i) => (
-                <article key={i} className="flex flex-col gap-2.5 rounded-card border border-border bg-s1 px-5 py-4 shadow-e1">
-                  <div className="flex items-center justify-between gap-2">
+              {decisions.map((d, i) => (
+                <article key={i} className="flex min-w-0 flex-col gap-2.5 rounded-card border border-border bg-s1 px-5 py-4 shadow-e1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <Verdict kind={d.kind} label={d.tag} size="sm" />
-                    <span className="font-mono text-caption text-fg-3">{d.ref}</span>
+                    <span className="min-w-0 truncate font-mono text-caption text-fg-3">{d.ref}</span>
                   </div>
                   <h3 className="m-0 text-ui font-semibold text-fg">{d.title}</h3>
-                  <p className="m-0 flex-1 text-callout text-fg-2">{d.sub}</p>
+                  <p className="m-0 flex-1 wrap-anywhere text-callout text-fg-2">{d.sub}</p>
                   <ButtonLink href={d.href} variant={i === 0 ? "primary" : "secondary"} size="sm" className="self-start">
                     {d.cta}
                   </ButtonLink>
                 </article>
               ))}
             </div>
+            {summary.moreDecisions.length > 0 && (
+              <p className="m-0 flex flex-wrap items-center gap-x-1 text-callout text-fg-2">
+                Also waiting:
+                {summary.moreDecisions.map(({ kind, count }) => (
+                  <More key={kind} href={REST[kind][2]}>
+                    {count} {REST[kind][count === 1 ? 0 : 1]}
+                  </More>
+                ))}
+              </p>
+            )}
           </section>
         )}
 
@@ -230,7 +261,9 @@ export default async function Overview() {
               <CardHead sub="Memory tests that need a look" aside={unwell.length > 0 ? <Badge>{unwellCount}</Badge> : undefined}>
                 Failing and flaky
               </CardHead>
-              {unwell.length === 0 ? (
+              {counts.memory === 0 ? (
+                <p className="m-0 px-5 py-4 text-callout text-fg-3">No memory tests yet. An incident’s proven test becomes the first.</p>
+              ) : unwell.length === 0 ? (
                 <div className="flex items-center gap-2.5 px-5 py-4 text-callout text-fg-2">
                   <Verdict kind="healthy" size="sm" />
                   Every memory test passed on main last night.
@@ -252,7 +285,7 @@ export default async function Overview() {
               )}
             </Card>
             <Card>
-              <CardHead sub="Files where incidents keep starting">Fault lines</CardHead>
+              <CardHead sub="Files behind more than one incident">Fault lines</CardHead>
               <ul className="m-0 list-none p-0">
                 {faults.slice(0, 5).map((f) => (
                   <li key={f.file} className="flex flex-col gap-1.5 border-b border-border-soft px-5 py-2.5">
@@ -268,8 +301,8 @@ export default async function Overview() {
                   </li>
                 ))}
               </ul>
-              {faults.length === 0 && <p className="m-0 px-5 py-4 text-callout text-fg-3">No fault lines yet.</p>}
-              <p className="m-0 px-5 py-3 text-caption text-fg-3">A pull request touching these files always runs their memory tests.</p>
+              {faults.length === 0 && <p className="m-0 px-5 py-4 text-callout text-fg-3">No file is behind more than one incident yet.</p>}
+              {faults.length > 0 && <p className="m-0 px-5 py-3 text-caption text-fg-3">A pull request touching these files always runs their memory tests.</p>}
             </Card>
             <Card>
               <CardHead>Activity</CardHead>

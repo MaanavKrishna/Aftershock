@@ -48,7 +48,7 @@ test("paging keeps the status filter, and changing the filter starts over", asyn
   await page.getByRole("navigation", { name: "Incident pages" }).getByRole("link", { name: "Next page" }).click();
   await expect(page).toHaveURL(/status=proven/);
   await expect(page).toHaveURL(/cursor=/);
-  await expect(page.getByRole("region", { name: "Incidents" }).getByText("Proven").first()).toBeVisible();
+  await expect(page.getByTestId("incident-status").getByText("Proven").first()).toBeVisible();
   await page.getByRole("navigation", { name: "Filter by status" }).getByRole("link", { name: /^All/ }).click();
   await expect(page).not.toHaveURL(/cursor=/);
 });
