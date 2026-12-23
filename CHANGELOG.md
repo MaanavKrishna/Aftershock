@@ -21,6 +21,10 @@ Find the old bugs that could come back without anyone noticing, and get a proven
 - **A local MCP server** (`aftershock mcp`) for any other client. `check_change` says when an edit touches lines that a past bug fix put there.
 - **The hosted MCP server** now has the same five tool names. The older names still answer in this version. See [Coding agents](docs/agents.md).
 
+### Added: drills in the app and on pull requests
+- **A Drills page** shows each old bug rising through your checks, and where it stopped. Bugs that nothing noticed come first, each with the command that closes it. Dismiss the ones that never were bugs, with a reason. Send a drill with `aftershock drill --upload`: names and counts are sent, never code or test output.
+- **Why these lines are here:** when a pull request edits lines that a past bug fix put there, Aftershock's comment says which fix and when. It informs and never changes the result. Needs the GitHub Action and a full clone.
+
 ### Added: the evidence
 - **[bench/](bench/README.md)** has every past fix we undid in 20 public projects, what noticed, every test Close wrote and every reason it skipped one, with the pass marks we set first and the ones we missed.
 
@@ -37,6 +41,7 @@ Find the old bugs that could come back without anyone noticing, and get a proven
 - An interrupted backfill picks up where it stopped. When a newly proven test re-checks open pull requests, merge-queue checks are left alone.
 
 ### Security
+- **The hosted MCP server is out of Labs.** It answers for every workspace, still only to an API token you create.
 - The MCP endpoint accepts API tokens only, not a signed-in browser session, and refuses requests from other websites.
 - Requests with unknown API tokens are limited per address, without locking out tokens that work.
 - Changing the model provider, or a custom model address, removes the saved key, so it is never sent to a different service.
