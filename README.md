@@ -30,16 +30,12 @@ You need Docker and a full clone of a project that tests with pytest, Vitest or
 Jest. No account and no key.
 
 ```bash
-npx aftershock drill
+git clone https://github.com/MaanavKrishna/Aftershock.git
+cd Aftershock && npm install && npm run build:cli
+node dist/aftershock.mjs drill --repo ../your-project
 ```
 
-> `aftershock` is not on npm yet. Until then, run it from a clone:
->
-> ```bash
-> git clone https://github.com/MaanavKrishna/Aftershock.git
-> cd Aftershock && npm install && npm run build:cli
-> node dist/aftershock.mjs drill --repo ../your-project
-> ```
+It isn't on npm yet. Below, `aftershock` stands for `node dist/aftershock.mjs`.
 
 This is what it printed for marshmallow:
 

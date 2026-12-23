@@ -33,8 +33,7 @@ test("the home page tells one real bug, with a command that works today", async 
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("If an old bug came back, would your tests notice?");
   await expect(page.getByRole("figure", { name: /An old bug in marshmallow comes back/ })).toContainText(`${marshmallow.tests.toLocaleString("en-US")} tests run. None of them notice.`);
-  await expect(page.getByText("npx aftershock drill").first()).toBeVisible();
-  await expect(page.getByText("Not on npm yet").first()).toBeVisible();
+  expect(await page.content()).not.toContain("npx aftershock"); // the name isn't ours on npm yet
   await expect(page.getByLabel("Commands to run the Drill from a clone").first()).toContainText("node dist/aftershock.mjs drill");
 });
 
