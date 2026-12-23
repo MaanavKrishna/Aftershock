@@ -9,6 +9,7 @@ import { CLOSE_DRAFT_SCHEMA, CLOSE_PLAN_SCHEMA } from "@/lib/model/schemas";
 import { checkTestCode, InvalidModelOutput, parseModelJson } from "@/lib/model/validate";
 import type { Ask } from "@/lib/reviewers/reviewers";
 import type { Change, SuiteRun, Workspace } from "@/lib/runner/batch";
+import type { Framework } from "@/lib/runner/frameworks";
 import type { Brief } from "./brief";
 import { readsSource } from "./readsSource";
 
@@ -77,14 +78,40 @@ export async function readBaseline(ws: Workspace, workdir = "", files: Set<strin
   return { steady: steadyTests([a.cases, b.cases]), files: new Set(a.cases.map((c) => full(c.file))) };
 }
 
-/** Writes a test for one gap. Only running it decides: see `proveToday`, and it must do its job inside the project's own test run. */
+/** Errors that a healthy test of the project gets here too. */
+export async function readNoise(ws: Workspace, example?: string): Promise<Set<string>> {
+  const r = example ? await ws.suite({ files: [example] }) : null;
+  return new Set(r?.ok && r.cases.some((c) => c.outcome === "passed") ? r.cases.filter((c) => c.outcome === "error").map(errorKey) : []);
+}
+
+type Written = { framework: Framework; path: string; code: string; diff: string; sources: string[] };
+type Checked = Pick<CloseOptions, "ws" | "repo" | "head" | "fix" | "undone" | "runs" | "baseline">;
+
+/**
+ * Whether a test closes a gap. Only running it decides: it must fail with the fix undone and pass today (`proveToday`),
+ * and do so inside the project's own test run. Otherwise `why` says what happened, for whoever writes the next try.
+ */
+export async function checkTest(t: Written, o: Checked, ignore: Set<string>): Promise<{ proven: true; reason: string } | { proven: false; why: string }> {
+  const added = mentionsNew(t.code, t.diff, t.sources);
+  if (added) return { proven: false, why: `Not run: the test uses “${added}”, which the fix added. That only shows the code is new. Show the bug through code that existed before the fix.` };
+  if (readsSource(t.code, t.sources)) return { proven: false, why: "Not run: the test reads the source file's text. Call the code and check what it does instead." };
+  const test: Change = { path: t.path, content: t.code };
+  const [bug, today] = (await Promise.all([o.ws.suite({ changes: [...o.undone, test], files: [t.path] }), o.ws.suite({ changes: [test], files: [t.path] })])).map((r) => withoutNoise(r, ignore));
+  const result = `Without the fix (must FAIL):\n${told(bug)}\n\nOn today's code (must PASS):\n${told(today)}`;
+  if (!failed(bug) || !passed(today)) return { proven: false, why: `${failed(bug) ? "It didn't pass on today's code." : "It didn't fail without the fix."}\n${result}` };
+  const proof = await proveToday(o.ws, { repo: o.repo, head: o.head, framework: t.framework, fix: o.fix, test: { path: t.path, content: t.code }, runs: o.runs, ignore });
+  if (proof.status !== "proven") return { proven: false, why: `${proof.reason}\n${proof.feedback ?? ""}\n\n${result}` };
+  const problem = await inProjectsRun(o, test, proof.catches);
+  return problem ? { proven: false, why: problem } : { proven: true, reason: proof.reason };
+}
+
+/** Has models write a test for one gap, until one is proven or the tries run out. */
 export async function closeGap(b: Brief, plan: Plan, o: CloseOptions): Promise<Closed> {
   if (!plan.worth) return { status: "skipped", reason: plan.reason };
   const noticed = o.knownGap ? null : await alreadyCaught(o);
   if (noticed) return { status: "caught", reason: `Already caught by ${noticed}` };
   const tries: Try[] = [];
-  const example = b.examples[0] && (await o.ws.suite({ files: [b.examples[0].path] }));
-  const ignore = new Set(example?.ok && example.cases.some((c) => c.outcome === "passed") ? example.cases.filter((c) => c.outcome === "error").map(errorKey) : []);
+  const ignore = await readNoise(o.ws, b.examples[0]?.path);
   for (const role of ROLES) {
     let code = "";
     try {
@@ -96,32 +123,15 @@ export async function closeGap(b: Brief, plan: Plan, o: CloseOptions): Promise<C
       tries.push({ role, code, result: err.message });
       continue;
     }
-    const added = mentionsNew(code, b.diff, b.sources.map((s) => s.path));
-    if (added || readsSource(code, b.sources.map((s) => s.path))) {
-      tries.push({ role, code, result: added ? `Not run: the test uses “${added}”, which the fix added. That only shows the code is new. Show the bug through code that existed before the fix.` : "Not run: the test reads the source file's text. Call the code and check what it does instead." });
-      continue;
-    }
-    const test: Change = { path: b.path, content: code };
-    const [bug, today] = (await Promise.all([o.ws.suite({ changes: [...o.undone, test], files: [b.path] }), o.ws.suite({ changes: [test], files: [b.path] })])).map((r) => withoutNoise(r, ignore));
-    const result = `Without the fix (must FAIL):\n${told(bug)}\n\nOn today's code (must PASS):\n${told(today)}`;
-    if (!failed(bug) || !passed(today)) {
-      tries.push({ role, code, result: `${failed(bug) ? "It didn't pass on today's code." : "It didn't fail without the fix."}\n${result}` });
-      continue;
-    }
-    const proof = await proveToday(o.ws, { repo: o.repo, head: o.head, framework: b.framework, fix: o.fix, test: { path: b.path, content: code }, runs: o.runs, ignore });
-    if (proof.status !== "proven") {
-      tries.push({ role, code, result: `${proof.reason}\n${proof.feedback ?? ""}\n\n${result}` });
-      continue;
-    }
-    const problem = await inProjectsRun(o, test, proof.catches);
-    tries.push({ role, code, result: problem ?? proof.reason });
-    if (!problem) return { status: "closed", path: b.path, code, symptom: plan.symptom, reason: proof.reason, tries };
+    const r = await checkTest({ framework: b.framework, path: b.path, code, diff: b.diff, sources: b.sources.map((s) => s.path) }, o, ignore);
+    tries.push({ role, code, result: r.proven ? r.reason : r.why });
+    if (r.proven) return { status: "closed", path: b.path, code, symptom: plan.symptom, reason: r.reason, tries };
   }
   return { status: "open", symptom: plan.symptom, reason: tries.at(-1)!.result.split("\n").find((l) => l.trim())!.slice(0, 300), tries };
 }
 
 /** A test of the project that already notices the bug, if one does: it fails twice with the bug, and not after a harmless edit. */
-async function alreadyCaught(o: CloseOptions): Promise<string | null> {
+export async function alreadyCaught(o: Checked): Promise<string | null> {
   const first = await o.ws.suite({ changes: o.undone });
   if (!first.ok) return null;
   const broken = brokenTests(o.baseline.steady, first.cases);
@@ -134,7 +144,7 @@ async function alreadyCaught(o: CloseOptions): Promise<string | null> {
 }
 
 /** The project must pick the new test up by itself, it must notice the bug there too, and no other test may suffer. */
-async function inProjectsRun(o: CloseOptions, test: Change, catches: string[]): Promise<string | null> {
+async function inProjectsRun(o: Checked, test: Change, catches: string[]): Promise<string | null> {
   const [bug, today] = await Promise.all([o.ws.suite({ changes: [...o.undone, test] }), o.ws.suite({ changes: [test] })]);
   if (!bug.ok || !today.ok) return `The project's whole test run stopped working with this file in it: ${[bug, today].map((r) => (r.ok ? "" : r.reason)).find(Boolean)}`;
   const seen = new Set(today.cases.map(caseKey));

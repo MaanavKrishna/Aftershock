@@ -57,6 +57,17 @@ export class RepoReader {
     for (const m of out.matchAll(/^([0-9a-f]{40}) \d+ \d+/gm)) count.set(m[1], (count.get(m[1]) ?? 0) + 1);
     return [...count].sort((a, b) => b[1] - a[1]).map(([s]) => s);
   };
+  /** The commit that last wrote each of the given lines. */
+  blameLines = async (sha: string, path: string, lines: number[]): Promise<{ sha: string; line: number }[]> => {
+    if (!lines.length) return [];
+    const out = (await this.git("blame", "-w", "-M", "--porcelain", ...lines.flatMap((n) => ["-L", `${n},${n}`]), sha, "--", path)) ?? "";
+    return [...out.matchAll(/^([0-9a-f]{40}) \d+ (\d+)/gm)].map((m) => ({ sha: m[1], line: Number(m[2]) }));
+  };
+  /** Everything changed since the last commit, staged or not. */
+  uncommitted = async () => (await this.git("diff", ...PLAIN_DIFF, "--unified=3", "HEAD", "--")) ?? "";
+  diffOf = async (from: string, to: string, paths: string[]) => (paths.length ? ((await this.git("diff", ...PLAIN_DIFF, "--unified=3", from, to, "--", ...paths)) ?? "") : "");
+  /** Where git keeps something of ours, outside the files it tracks. */
+  gitPath = async (name: string) => ((await this.git("rev-parse", "--git-path", name)) ?? `.git/${name}`).trim();
   /** The main-line commit that brought `sha` in: itself, or the merge that did. */
   landed = async (sha: string, upTo: string): Promise<string | null> => {
     const main = await (this.mains[upTo] ??= this.mainline(upTo, 100_000).then((l) => new Set(l.map((c) => c.sha))));

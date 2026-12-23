@@ -39,7 +39,7 @@ var pytest = {
   command: (t, j) => `. .venv/bin/activate && python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   inPlaceCommand: (t, j) => `python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   suite: (j, { files = [], args = "" }) => {
-    const run = (extra) => `python -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} --continue-on-collection-errors ${extra} ${args} --maxfail=0 ${files.map(q).join(" ")}`;
+    const run = (extra) => `python -m pytest -q --rootdir=. -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} --continue-on-collection-errors ${extra} ${args} --maxfail=0 ${files.map(q).join(" ")}`;
     return `. .venv/bin/activate && (${run("")}; s=$?; case $s in 4) ${run("-o addopts=")};; 5) ${run("-o 'python_files=test_*.py *_test.py *_tests.py'")};; *) exit $s;; esac)`;
   },
   isTestFile: (p) => /(^|\/)(test_[^/]+|[^/]+_tests?)\.py$/.test(p),
@@ -224,12 +224,13 @@ var FLAGS = {
   check: ["--head", "--repo", "--tests", "--framework", "--install", "--runs", "--in-place", "--pr", "--report"],
   verify: [],
   drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--minutes", "--trace", "--reviewer", "--reviews", "--yes", "--json"],
+  mcp: ["--repo", "--dir", "--framework", "--install"],
   close: ["--from", "--fix", "--repo", "--dir", "--framework", "--install", "--limit", "--runs", "--yes"]
 };
 var BOOL = /* @__PURE__ */ new Set(["--today", "--in-place", "--report", "--trace", "--yes"]);
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use drill, close, prove, check or verify.`);
+  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use drill, close, prove, check, verify or mcp.`);
   const flags = {};
   const positional = [];
   for (let i = 0; i < rest.length; i++) {
@@ -266,6 +267,7 @@ function parseArgs(argv) {
     if (!str("--from") === !str("--fix")) throw new Error("close needs --from <report.json> (from aftershock drill --json) or --fix <commit>");
     return { command, repo: str("--repo") ?? ".", dir, framework, install: str("--install"), from: str("--from"), fix: str("--fix"), limit: whole("--limit", 200) ?? 10, runs, yes: flags["--yes"] === true };
   }
+  if (command === "mcp") return { command, repo: str("--repo") ?? ".", dir, framework, install: str("--install") };
   if (command === "verify") {
     const m = positional[0]?.match(/^[A-Za-z]+-(\d+)$|^(\d+)$/);
     if (!m) throw new Error("verify needs an incident like INC-12");
@@ -1017,7 +1019,7 @@ async function main() {
   try {
     const a = parseArgs(process.argv.slice(2));
     const drill = () => import("./drill");
-    const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "close" ? await (await import("./close")).runClose(a, out) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);
+    const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "close" ? await (await import("./close")).runClose(a, out) : a.command === "mcp" ? await (await import("./mcp")).runMcp(a) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);
     process.exit(code);
   } catch (err) {
     process.stderr.write(`aftershock: ${plain(err instanceof Error ? err.message : String(err))}

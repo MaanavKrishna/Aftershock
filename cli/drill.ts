@@ -50,6 +50,17 @@ export function reviewerFor(name: string, a: { reviews: number; yes: boolean }, 
 }
 
 /** What to run and how, from the repository's files, its settings file and the options, in rising order of weight. */
+export async function recipeFor(dir: string, repo: RepoReader, head: string, a: { dir?: string; framework?: Framework; install?: string }): Promise<Recipe> {
+  const found = await detectRecipe(repo.reader(head), { within: a.dir });
+  // The same settings file the app reads, from the working copy so a change can be tried before it is committed.
+  const file = path.join(dir, CONFIG_PATH);
+  const config = fs.existsSync(file) ? parseRepoConfig(fs.readFileSync(file, "utf8")) : {};
+  const mine = (a.dir && config.packages?.find((p) => p.path === a.dir)) || config;
+  const framework = a.framework ?? mine.framework;
+  const install = a.install ?? mine.installCmd;
+  return { ...found, ...(framework ? { framework, unsupported: undefined } : {}), ...(install ? { install, custom: true as const } : {}) };
+}
+
 export async function prepare(a: { repo: string; head: string; dir?: string; framework?: Framework; install?: string }) {
   const dir = path.resolve(a.repo);
   const repo = new RepoReader(dir);
@@ -58,14 +69,7 @@ export async function prepare(a: { repo: string; head: string; dir?: string; fra
   const head = await repo.resolve(a.head);
   if (!head) throw new Error(`${a.head} is not a commit in ${dir}`);
   if ((await exec("docker", ["info"], { timeoutMs: 20_000 })).code !== 0) throw new Error("This runs code in Docker, with no network, so it can't touch your machine. Start Docker and try again.");
-  const found = await detectRecipe(repo.reader(head), { within: a.dir });
-  // The same settings file the app reads, from the working copy so a change can be tried before it is committed.
-  const file = path.join(dir, CONFIG_PATH);
-  const config = fs.existsSync(file) ? parseRepoConfig(fs.readFileSync(file, "utf8")) : {};
-  const mine = (a.dir && config.packages?.find((p) => p.path === a.dir)) || config;
-  const framework = a.framework ?? mine.framework;
-  const install = a.install ?? mine.installCmd;
-  const recipe: Recipe = { ...found, ...(framework ? { framework, unsupported: undefined } : {}), ...(install ? { install, custom: true as const } : {}) };
+  const recipe = await recipeFor(dir, repo, head, a);
   const supported = "The drill reads pytest, Vitest and Jest so far";
   if (recipe.unsupported) throw new Error(`This repository tests with ${recipe.unsupported}. ${supported}.`);
   if (!frameworkDef(recipe.framework).suite) throw new Error(`${supported}, not ${frameworkDef(recipe.framework).label}.`);

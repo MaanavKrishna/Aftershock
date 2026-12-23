@@ -9,20 +9,22 @@ export type Args =
   | { command: "check"; head: string; repo: string; tests: string; framework?: Framework; install?: string; runs: number; inPlace: boolean; pr?: number; report: boolean }
   | { command: "verify"; incident: number }
   | { command: "drill"; repo: string; head: string; dir?: string; framework?: Framework; install?: string; limit: number; commits?: number; parallel?: number; minutes?: number; trace: boolean; reviewer?: string; reviews: number; yes: boolean; json?: string }
-  | { command: "close"; repo: string; dir?: string; framework?: Framework; install?: string; from?: string; fix?: string; limit: number; runs: number; yes: boolean };
+  | { command: "close"; repo: string; dir?: string; framework?: Framework; install?: string; from?: string; fix?: string; limit: number; runs: number; yes: boolean }
+  | { command: "mcp"; repo: string; dir?: string; framework?: Framework; install?: string };
 
 const FLAGS: Record<string, string[]> = {
   prove: ["--today", "--dir", "--fix", "--test", "--repo", "--framework", "--install", "--runs"],
   check: ["--head", "--repo", "--tests", "--framework", "--install", "--runs", "--in-place", "--pr", "--report"],
   verify: [],
   drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--minutes", "--trace", "--reviewer", "--reviews", "--yes", "--json"],
+  mcp: ["--repo", "--dir", "--framework", "--install"],
   close: ["--from", "--fix", "--repo", "--dir", "--framework", "--install", "--limit", "--runs", "--yes"],
 };
 const BOOL = new Set(["--today", "--in-place", "--report", "--trace", "--yes"]);
 
 export function parseArgs(argv: string[]): Args {
   const [command, ...rest] = argv;
-  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use drill, close, prove, check or verify.`);
+  if (!command || !(command in FLAGS)) throw new Error(`Unknown command: ${command ?? "(none)"}. Use drill, close, prove, check, verify or mcp.`);
   const flags: Record<string, string | true> = {};
   const positional: string[] = [];
   for (let i = 0; i < rest.length; i++) {
@@ -60,6 +62,7 @@ export function parseArgs(argv: string[]): Args {
     if (!str("--from") === !str("--fix")) throw new Error("close needs --from <report.json> (from aftershock drill --json) or --fix <commit>");
     return { command, repo: str("--repo") ?? ".", dir, framework, install: str("--install"), from: str("--from"), fix: str("--fix"), limit: whole("--limit", 200) ?? 10, runs, yes: flags["--yes"] === true };
   }
+  if (command === "mcp") return { command, repo: str("--repo") ?? ".", dir, framework, install: str("--install") };
   if (command === "verify") {
     const m = positional[0]?.match(/^[A-Za-z]+-(\d+)$|^(\d+)$/);
     if (!m) throw new Error("verify needs an incident like INC-12");

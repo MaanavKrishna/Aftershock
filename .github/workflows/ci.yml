@@ -28,6 +28,8 @@ jobs:
       - run: npm run build:cli
       - name: Action bundle matches the CLI source
         run: npm run build:action && git diff --exit-code -- action/dist
+      - name: Plugin bundle matches its source
+        run: npm run build:plugin && git diff --exit-code -- plugins/aftershock/server
       - name: Playwright version
         id: playwright
         run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"

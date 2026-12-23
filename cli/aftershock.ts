@@ -118,7 +118,7 @@ async function main() {
     const a = parseArgs(process.argv.slice(2));
     // Loaded only when needed. The GitHub Action never runs these, so its bundle leaves them out (see build:action).
     const drill = () => import("./drill");
-    const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "close" ? await (await import("./close")).runClose(a, out) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);
+    const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "close" ? await (await import("./close")).runClose(a, out) : a.command === "mcp" ? await (await import("./mcp")).runMcp(a) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);
     process.exit(code);
   } catch (err) {
     process.stderr.write(`aftershock: ${plain(err instanceof Error ? err.message : String(err))}\n`);

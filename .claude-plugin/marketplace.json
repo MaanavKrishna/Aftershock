@@ -1,0 +1,12 @@
+{
+  "name": "aftershock",
+  "owner": { "name": "Maanav Krishna" },
+  "description": "Aftershock for Claude Code",
+  "plugins": [
+    {
+      "name": "aftershock",
+      "source": "./plugins/aftershock",
+      "description": "Find the bugs you already fixed that could come back without any test noticing, and get a proven test for each."
+    }
+  ]
+}

@@ -66,7 +66,8 @@ const pytest: FrameworkDef = {
   command: (t, j) => `. .venv/bin/activate && python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   inPlaceCommand: (t, j) => `python -m pytest -q -p no:cacheprovider ${q(t)} --junitxml=${q(j)}`,
   suite: (j, { files = [], args = "" }) => {
-    const run = (extra: string) => `python -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} --continue-on-collection-errors ${extra} ${args} --maxfail=0 ${files.map(q).join(" ")}`;
+    // Without a root of its own pytest picks one from the files it is given, and then names the same test differently in each run.
+    const run = (extra: string) => `python -m pytest -q --rootdir=. -p no:cacheprovider -o junit_family=xunit1 --junitxml=${q(j)} --continue-on-collection-errors ${extra} ${args} --maxfail=0 ${files.map(q).join(" ")}`;
     // Exit 4 is a usage error: usually addopts for a plugin that isn't installed (coverage), so try without them.
     // Exit 5 means it found no tests: some projects name them *_tests.py and run them with unittest.
     return `. .venv/bin/activate && (${run("")}; s=$?; case $s in 4) ${run("-o addopts=")};; 5) ${run("-o 'python_files=test_*.py *_test.py *_tests.py'")};; *) exit $s;; esac)`;

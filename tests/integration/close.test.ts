@@ -137,6 +137,11 @@ describe.runIf(pytestAvailable())("a new test must do its job in the project (py
     expect((await closeWith({ start }, WORTH, { code: GOOD })).r).toMatchObject({ status: "closed", path: "tests/test_fix_negative_total.py" });
   });
 
+  test("it is found there when the tests have pytest settings of their own", async () => {
+    // Given one file, pytest then takes that folder as its root and names the same test differently.
+    expect(await verdict(GOOD, { start: { ...base, "tests/pytest.ini": "[pytest]\n" } })).toMatchObject({ status: "closed" });
+  });
+
   test("it may not upset the others", async () => {
     const dirty = `import shop.cart\n${GOOD}\n\nshop.cart.items = lambda n: []\n`;
     expect(await verdict(dirty)).toMatchObject({ status: "open", why: expect.stringContaining("another test fails") });
