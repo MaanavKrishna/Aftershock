@@ -53,6 +53,8 @@ export function reviewerFor(name: string, a: { reviews: number; yes: boolean }, 
 export async function prepare(a: { repo: string; head: string; dir?: string; framework?: Framework; install?: string }) {
   const dir = path.resolve(a.repo);
   const repo = new RepoReader(dir);
+  const below = await repo.prefix();
+  if (below) throw new Error(`This is a folder inside a repository. Run it from the top, with --dir ${below.replace(/\/$/, "")} to test only this folder`);
   const head = await repo.resolve(a.head);
   if (!head) throw new Error(`${a.head} is not a commit in ${dir}`);
   if ((await exec("docker", ["info"], { timeoutMs: 20_000 })).code !== 0) throw new Error("This runs code in Docker, with no network, so it can't touch your machine. Start Docker and try again.");

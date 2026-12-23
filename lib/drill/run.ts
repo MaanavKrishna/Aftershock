@@ -8,6 +8,7 @@ import { frameworkDef } from "@/lib/runner/frameworks";
 import { detectRecipe, type Recipe } from "@/lib/runner/recipe";
 import { estimateTokens, pickPrs, runReviewer, type ReviewerReport } from "@/lib/reviewers/lane";
 import type { Ask, Reviewer } from "@/lib/reviewers/reviewers";
+import { harmlessEdit } from "./controls";
 import type { RepoReader } from "./repo";
 import { introducedBy, proveInHistory, type Proof } from "./introduced";
 import { changesBehaviour, undoFix, type Undone } from "./undo";
@@ -216,7 +217,7 @@ async function replay(b: Bench, c: Candidate, undone: Picked["undone"]): Promise
  */
 async function confirmed(b: Bench, changes: Change[], broken: Broken[]): Promise<{ broken: Broken[] } | { unclear: string }> {
   const files = [...new Set(broken.map((t) => inRepo(b, t).file))].slice(0, 40);
-  const harmless = await harmlessEdit(b.o, changes);
+  const harmless = await harmlessEdit(b.o.repo, b.o.head, changes.map((c) => c.path));
   let open = broken.filter((t) => files.includes(inRepo(b, t).file));
   const sure: Broken[] = [];
   let without = false;
@@ -237,16 +238,6 @@ async function confirmed(b: Bench, changes: Change[], broken: Broken[]): Promise
     if (!open.length) break;
   }
   return !sure.length && without ? { unclear: "The tests that failed then failed without the bug too" } : { broken: sure };
-}
-
-/** Today's version of the changed files with a comment, or at least an empty line, added at the end. */
-async function harmlessEdit(o: DrillOptions, changes: Change[]): Promise<Change[]> {
-  const edited = await Promise.all(changes.map(async ({ path }) => {
-    const today = await o.repo.file(o.head, path);
-    const note = path.endsWith(".py") ? "# aftershock\n" : /\.[cm]?[jt]sx?$/.test(path) ? "// aftershock\n" : "";
-    return today === null ? [] : [{ path, content: `${today}\n${note}` }];
-  }));
-  return edited.flat();
 }
 
 /**

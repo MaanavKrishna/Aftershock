@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readBrief } from "@/lib/close/brief";
-import { closeGap, planTest, type Closed, type Plan } from "@/lib/close/close";
+import { closeGap, planTest, readBaseline, type Closed, type Plan } from "@/lib/close/close";
 import { RepoReader } from "@/lib/drill/repo";
 import { buildsFirst, installer } from "@/lib/drill/run";
 import { undoFix } from "@/lib/drill/undo";
@@ -61,7 +61,7 @@ await Promise.all((JSON.parse(fs.readFileSync("/home/user/Aftershock/bench/repos
     const c = found.find((x) => x.sha === fix.sha)!;
     const undone = await undoFix(repo, commit, files, c);
     if (!undone.ok) return save(fix.sha, fix.title, null, { status: "error", reason: undone.reason });
-    const brief = { ...(await readBrief(repo, commit, recipe.framework, fix, undone.changes, within)), built: buildsFirst(recipe) };
+    const brief = { ...(await readBrief(repo, commit, recipe.framework, fix, undone.changes, { within })), built: buildsFirst(recipe) };
     const ask = asking(`${name}-${fix.sha.slice(0, 8)}`);
     const plan = await planTest(brief, ask);
     if (!plan.worth) return save(fix.sha, fix.title, plan, { status: "skipped", reason: plan.reason });
@@ -72,7 +72,9 @@ await Promise.all((JSON.parse(fs.readFileSync("/home/user/Aftershock/bench/repos
   const opened = await turn(() => installer({ dir, repo, head: commit, recipe, workdir: within })(commit));
   if ("error" in opened) return worth.forEach((w) => save(w.c.sha, w.c.title, w.plan, { status: "error", reason: opened.error }));
   try {
-    await Promise.all(worth.map(async (w) => save(w.c.sha, w.c.title, w.plan, await closeGap(w.brief, w.plan, { ws: opened.workspace, repo, head: commit, fix: w.c, undone: w.undone, runs: 3, ask: w.ask }).catch((err) => ({ status: "error" as const, reason: String(err) })))));
+    const baseline = await readBaseline(opened.workspace, within, files);
+    if ("error" in baseline) return worth.forEach((w) => save(w.c.sha, w.c.title, w.plan, { status: "error", reason: baseline.error }));
+    await Promise.all(worth.map(async (w) => save(w.c.sha, w.c.title, w.plan, await closeGap(w.brief, w.plan, { baseline, knownGap: true, ws: opened.workspace, repo, head: commit, fix: w.c, undone: w.undone, runs: 3, ask: w.ask }).catch((err) => ({ status: "error" as const, reason: String(err) })))));
   } finally {
     await opened.workspace.close();
   }

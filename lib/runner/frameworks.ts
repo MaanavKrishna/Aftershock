@@ -101,17 +101,18 @@ const js = (id: "vitest" | "jest"): FrameworkDef => ({
   command: (t, j) =>
     id === "vitest"
       ? vitest(`run ${q(t)}`, j)
-      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest --runTestsByPath ${q(t)} --ci --reporters=default --reporters=jest-junit`,
   inPlaceCommand: (t, j) =>
     id === "vitest"
       ? vitest(`run ${q(t)}`, j)
-      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest --runTestsByPath ${q(t)} --ci --reporters=default --reporters=jest-junit`,
   findsRelated: true,
+  // Jest's --reporters takes every word after it, so files come first. They are given as paths, because Jest reads a bare name as a pattern.
   suite: (j, { files = [], related = [], args = "" }) => {
     const paths = (related.length ? related : files).map(q).join(" ");
     return id === "vitest"
       ? vitest(`${related.length ? "related --run" : "run"} --coverage.enabled=false --bail=0 ${args} ${paths}`, j)
-      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
+      : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest ${paths && (related.length ? "--findRelatedTests " : "--runTestsByPath ")}${paths} --ci --bail=0 --coverage=false ${args} --reporters=default --reporters=jest-junit`;
   },
   isTestFile: (p) => /(^|[./])(test|spec)(-d)?\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),

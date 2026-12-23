@@ -14,7 +14,7 @@ The Drill finds bugs your repository has already fixed, brings each one back int
 2. **Installs today's code once** in Docker. After that, every run gets a fresh copy with no network.
 3. **Runs your tests twice.** Only tests that pass both times can count as noticing anything.
 4. **Breaks a file on purpose.** If no test notices, your tests aren't running against this copy, and the drill stops instead of giving you a wrong answer. Projects that build before testing need the build in `--install`.
-5. **Undoes one fix at a time**, with the data, templates and scripts it changed, keeping every later change. Then it runs your tests and type checker. A failure must repeat to count, and the same tests must pass at that moment with a harmless edit in place of the bug. That leaves out noise, and tests that fail on any edit, such as a snapshot of a build. One that only says new code is missing doesn't count.
+5. **Undoes one fix at a time**, with the data, templates and scripts it changed, keeping every later change. Then it runs your tests and type checker. A failure must repeat to count, and the same tests must pass at that moment with only a comment added in place of the bug. That leaves out noise, and tests that fail on any edit, such as a snapshot of a build. One that only says new code is missing doesn't count.
 
 ## What the results mean
 
@@ -64,11 +64,14 @@ Close looks at each fix that nothing noticed, and writes a test where one is wor
 
 1. **Claude Sonnet 5.6 reads the fix** and decides whether undoing it is a bug someone would notice. Many leads are only new wording, types or tidying, so expect it to skip most of them. It gives its reason each time.
 2. **Claude Haiku 5.5 writes a test**, and repairs it from the real test output if it doesn't work. Sonnet takes over after three tries.
-3. **Running it decides.** The test must fail 3 of 3 times with that fix undone, for the right reason, and pass 3 of 3 times on today's code. A test that only reads your source files as text is turned down.
+3. **Running it decides.** The test must fail 3 of 3 times with that fix undone, for the right reason, and pass 3 of 3 times on today's code. It must also:
+   - give the same results after an edit that only adds comments, so it isn't counting lines or reading your source as text
+   - not depend on something the fix added, which would only show that the code is new
+   - do the same job inside your whole test run, without upsetting any other test
 
-Proven tests are left in your working copy, beside the nearest existing test. Nothing is committed and no file is replaced. Read them before you keep them: proven means the test catches the bug, not that you want it.
+Proven tests are left in your working copy, beside the nearest test your project really runs. Nothing is committed and no file is replaced. Read them before you keep them: proven means the test catches the bug, not that you want it.
 
-It needs `ANTHROPIC_API_KEY`, and asks before it sends anything. It sends the fix, the files the fix changed and the two nearest tests. Use `--fix <commit>` for a single fix, and `--limit` for how many to try (default 10).
+It needs `ANTHROPIC_API_KEY`, and asks before it sends anything. It sends the fix, the files the fix changed, the two nearest tests and their setup file, and what the new tests print when they run. Use `--fix <commit>` for a single fix, and `--limit` for how many to try (default 10). If a model call fails, the other gaps go on. With a report from an older commit, gaps that your tests catch by now are left out.
 
 You can also write the test yourself, with no key:
 

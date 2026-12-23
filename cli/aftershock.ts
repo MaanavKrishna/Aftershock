@@ -12,7 +12,9 @@ import { testHash } from "@/lib/domain/testHash";
 import { decideAdmission } from "@/lib/domain/admission";
 import { prVerdict, type RunResult } from "@/lib/domain/verdict";
 
-const out = (s: string) => process.stdout.write(s + "\n");
+/** Commit titles, test names and model replies are printed as they come, so nothing in them may control the terminal. */
+const plain = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "");
+const out = (s: string) => process.stdout.write(plain(s) + "\n");
 const git = (repo: string, ...a: string[]) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: cleanEnv() }).trim();
 
 async function detect(repo: string, framework?: Framework, install?: string): Promise<{ framework: Framework; install: string }> {
@@ -119,7 +121,7 @@ async function main() {
     const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "close" ? await (await import("./close")).runClose(a, out) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);
     process.exit(code);
   } catch (err) {
-    process.stderr.write(`aftershock: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.stderr.write(`aftershock: ${plain(err instanceof Error ? err.message : String(err))}\n`);
     process.exit(2);
   }
 }

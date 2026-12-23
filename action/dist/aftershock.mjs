@@ -64,12 +64,13 @@ var js = (id) => ({
   fullImage: "node:22",
   sandboxImage: "vercel/sandbox/node:22",
   setup: (install) => id === "jest" ? `${install} && npm install --no-save --no-audit --no-fund jest-junit` : install,
-  command: (t, j) => id === "vitest" ? vitest(`run ${q(t)}`, j) : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
-  inPlaceCommand: (t, j) => id === "vitest" ? vitest(`run ${q(t)}`, j) : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+  command: (t, j) => id === "vitest" ? vitest(`run ${q(t)}`, j) : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest --runTestsByPath ${q(t)} --ci --reporters=default --reporters=jest-junit`,
+  inPlaceCommand: (t, j) => id === "vitest" ? vitest(`run ${q(t)}`, j) : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} jest --runTestsByPath ${q(t)} --ci --reporters=default --reporters=jest-junit`,
   findsRelated: true,
+  // Jest's --reporters takes every word after it, so files come first. They are given as paths, because Jest reads a bare name as a pattern.
   suite: (j, { files = [], related = [], args = "" }) => {
     const paths = (related.length ? related : files).map(q).join(" ");
-    return id === "vitest" ? vitest(`${related.length ? "related --run" : "run"} --coverage.enabled=false --bail=0 ${args} ${paths}`, j) : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest --ci --bail=0 --coverage=false --reporters=default --reporters=jest-junit ${args} ${related.length ? "--findRelatedTests " : ""}${paths}`;
+    return id === "vitest" ? vitest(`${related.length ? "related --run" : "run"} --coverage.enabled=false --bail=0 ${args} ${paths}`, j) : `${BIN} && JEST_JUNIT_OUTPUT_FILE=${q(j)} JEST_JUNIT_ADD_FILE_ATTRIBUTE=true JEST_JUNIT_REPORT_TEST_SUITE_ERRORS=true jest ${paths && (related.length ? "--findRelatedTests " : "--runTestsByPath ")}${paths} --ci --bail=0 --coverage=false ${args} --reporters=default --reporters=jest-junit`;
   },
   isTestFile: (p) => /(^|[./])(test|spec)(-d)?\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),
@@ -223,7 +224,7 @@ var FLAGS = {
   check: ["--head", "--repo", "--tests", "--framework", "--install", "--runs", "--in-place", "--pr", "--report"],
   verify: [],
   drill: ["--repo", "--head", "--dir", "--framework", "--install", "--limit", "--commits", "--parallel", "--minutes", "--trace", "--reviewer", "--reviews", "--yes", "--json"],
-  close: ["--from", "--fix", "--repo", "--head", "--dir", "--framework", "--install", "--limit", "--runs", "--yes"]
+  close: ["--from", "--fix", "--repo", "--dir", "--framework", "--install", "--limit", "--runs", "--yes"]
 };
 var BOOL = /* @__PURE__ */ new Set(["--today", "--in-place", "--report", "--trace", "--yes"]);
 function parseArgs(argv) {
@@ -263,7 +264,7 @@ function parseArgs(argv) {
   }
   if (command === "close") {
     if (!str("--from") === !str("--fix")) throw new Error("close needs --from <report.json> (from aftershock drill --json) or --fix <commit>");
-    return { command, repo: str("--repo") ?? ".", head: str("--head") ?? "HEAD", dir, framework, install: str("--install"), from: str("--from"), fix: str("--fix"), limit: whole("--limit", 200) ?? 10, runs, yes: flags["--yes"] === true };
+    return { command, repo: str("--repo") ?? ".", dir, framework, install: str("--install"), from: str("--from"), fix: str("--fix"), limit: whole("--limit", 200) ?? 10, runs, yes: flags["--yes"] === true };
   }
   if (command === "verify") {
     const m = positional[0]?.match(/^[A-Za-z]+-(\d+)$|^(\d+)$/);
@@ -399,8 +400,8 @@ async function exportCommit(repoUrl, sha, token, dest) {
   const at = await exec("git", ["-C", gitDir, "rev-parse", "--absolute-git-dir"], { timeoutMs: 3e4, stdoutOnly: true });
   if (at.code !== 0) throw new Error(`${gitDir} is not a git repository`);
   const index = `${dest}.index`;
-  const plain = ["core.sparseCheckout=false", "core.fsmonitor=false", "core.autocrlf=false", "filter.lfs.smudge=", "filter.lfs.process=", "filter.lfs.required=false"].flatMap((c) => ["-c", c]);
-  const x = await exec("git", [...auth, ...plain, `--git-dir=${at.out.trim()}`, `--work-tree=${dest}`, "read-tree", "--reset", "-u", `${sha}^{tree}`], { cwd: dest, timeoutMs: 3e5, env: { GIT_INDEX_FILE: index } });
+  const plain2 = ["core.sparseCheckout=false", "core.fsmonitor=false", "core.autocrlf=false", "filter.lfs.smudge=", "filter.lfs.process=", "filter.lfs.required=false"].flatMap((c) => ["-c", c]);
+  const x = await exec("git", [...auth, ...plain2, `--git-dir=${at.out.trim()}`, `--work-tree=${dest}`, "read-tree", "--reset", "-u", `${sha}^{tree}`], { cwd: dest, timeoutMs: 3e5, env: { GIT_INDEX_FILE: index } });
   fs2.rmSync(index, { force: true });
   if (x.code !== 0) throw new Error(`Commit ${sha} does not exist in the repository or could not be unpacked`);
 }
@@ -449,8 +450,8 @@ function reason(short, body) {
   return [first, ...compared].join(" \xB7 ").slice(0, 600);
 }
 function testcases(xml) {
-  const plain = xml.replace(/<(system-out|system-err|properties)\b(?:\s[^>]*[^/>])?>[\s\S]*?<\/\1>/g, "");
-  return plain.match(/<testcase\b(?:\s+[\w:.-]+="[^"]*")*\s*(?:\/>|>[\s\S]*?<\/testcase>)/g) ?? [];
+  const plain2 = xml.replace(/<(system-out|system-err|properties)\b(?:\s[^>]*[^/>])?>[\s\S]*?<\/\1>/g, "");
+  return plain2.match(/<testcase\b(?:\s+[\w:.-]+="[^"]*")*\s*(?:\/>|>[\s\S]*?<\/testcase>)/g) ?? [];
 }
 function parseJUnit(xml, durationMs, framework) {
   const cases = testcases(xml);
@@ -921,7 +922,8 @@ function decideAdmission(before, fix, runsRequired = 3, ctx) {
 }
 
 // cli/aftershock.ts
-var out = (s) => process.stdout.write(s + "\n");
+var plain = (s) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "");
+var out = (s) => process.stdout.write(plain(s) + "\n");
 var git = (repo, ...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: cleanEnv() }).trim();
 async function detect(repo, framework, install) {
   const read = async (f) => fs4.existsSync(path5.join(repo, f)) ? fs4.readFileSync(path5.join(repo, f), "utf8") : null;
@@ -1018,7 +1020,7 @@ async function main() {
     const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "close" ? await (await import("./close")).runClose(a, out) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);
     process.exit(code);
   } catch (err) {
-    process.stderr.write(`aftershock: ${err instanceof Error ? err.message : String(err)}
+    process.stderr.write(`aftershock: ${plain(err instanceof Error ? err.message : String(err))}
 `);
     process.exit(2);
   }

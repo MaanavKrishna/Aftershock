@@ -23,7 +23,7 @@ function fakeOpen(dir: string, o: { flaky?: string; /** Runs in which it fails. 
         const at = (f: string) => changes.find((x) => x.path === f)?.content?.toString() ?? show(tree, f);
         const names = [...new Set([...execFileSync("git", ["-C", dir, "ls-tree", "-r", "--name-only", tree], { encoding: "utf8" }).split("\n"), ...changes.map((x) => x.path)])].filter((f) => /test_\w+\.py$/.test(f));
         const read = (f: string) => { const c = (o.isolated ? [] : changes).find((x: Change) => x.path === f); return c ? c.content?.toString() : show(tree, f); };
-        const cart = read("shop/cart.py");
+        const cart = read("shop/cart.py")?.replace(/^# (?!aftershock control).*$/gm, ""); // comments don't run
         const cases = names.filter((f) => !files.length || files.includes(f)).flatMap((f): TestCase[] => [...at(f)!.matchAll(/def (test_\w+)\(\):\n\s+assert (.*)/g)].map(([, name, expr]) => {
           const broken = !cart || cart.includes("aftershock control");
           const ok = /total\(/.test(expr) ? cart?.includes("return 0") : /tax\(/.test(expr) ? cart?.includes("0.2") : true;

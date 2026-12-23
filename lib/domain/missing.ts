@@ -169,6 +169,14 @@ export function addedByFix(name: string, diff: string, changedFiles: string[]): 
   return added;
 }
 
+const DECLARES = [/^(?:async\s+)?(?:def|class)\s+(\w+)/, /^([A-Za-z_]\w*)\s*(?::[^=]+)?=(?!=)/, /^export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|enum)\s+([\w$]+)/, /^exports\.([\w$]+)\s*=/];
+
+/** A name the fix brought into the world, at the top level of a file, that a test mentions. Such a test shows that code is new, not that a bug came back. */
+export function mentionsNew(testCode: string, diff: string, changedFiles: string[]): string | null {
+  const names = diff.split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).flatMap((l) => DECLARES.flatMap((re) => l.slice(1).match(re)?.[1] ?? []));
+  return names.find((n) => word(n).test(testCode) && addedByFix(n, diff, changedFiles)) ?? null;
+}
+
 const normalise = (m: string) =>
   m
     .split("\n")[0]

@@ -67,6 +67,8 @@ export class RepoReader {
   date = async (sha: string) => new Date(((await this.git("log", "-1", "--format=%cI", sha, "--")) ?? "").trim());
   subject = async (sha: string) => ((await this.git("log", "-1", "--format=%s", sha, "--")) ?? "").trim();
   message = async (sha: string) => ((await this.git("log", "-1", "--format=%b", sha, "--")) ?? "").trim();
+  /** Where this folder is inside its repository; empty at the top. */
+  prefix = async () => ((await this.git("rev-parse", "--show-prefix")) ?? "").trim();
   parentOf = async (sha: string) => this.resolve(`${sha}^1`);
   reader = (sha: string, within = "") => (f: string) => this.file(sha, within ? `${within}/${f}` : f);
 }

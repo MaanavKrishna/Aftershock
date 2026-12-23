@@ -23,8 +23,16 @@ export type Brief = {
 const SOURCE_LIMIT = 24_000;
 const EXAMPLE_LIMIT = 12_000;
 
-export async function readBrief(repo: RepoReader, head: string, framework: Framework, fix: { sha: string; title: string }, undone: Change[], within = ""): Promise<Brief> {
+/**
+ * `ran`: the test files the project's own test run includes, once known. A new test beside any other would never run.
+ * `taken`: whether a file is already there, in the working copy or from an earlier gap.
+ */
+type Place = { within?: string; ran?: Set<string>; taken?: (path: string) => boolean };
+
+export async function readBrief(repo: RepoReader, head: string, framework: Framework, fix: { sha: string; title: string }, undone: Change[], { within = "", ran, taken = () => false }: Place = {}): Promise<Brief> {
   const files = await repo.files(head);
+  // Python test files in folders that aren't packages must not share a name, wherever they are.
+  const names = new Set([...files].map((f) => path.posix.basename(f)));
   const inside = [...files].filter((f) => !within || f.startsWith(`${within}/`));
   const diffs: string[] = [];
   const sources: Brief["sources"] = [];
@@ -33,11 +41,11 @@ export async function readBrief(repo: RepoReader, head: string, framework: Frame
     diffs.push(createTwoFilesPatch(`a/${c.path}`, `b/${c.path}`, c.content?.toString() ?? "", now, undefined, undefined, { context: 8 }));
     if (now) sources.push({ path: c.path, content: around(now, diffs.at(-1)!) });
   }
-  const tests = await nearestTests(repo, head, framework, undone.map((c) => c.path), inside);
+  const tests = await nearestTests(repo, head, framework, undone.map((c) => c.path), ran?.size ? inside.filter((f) => ran.has(f)) : inside);
   const def = frameworkDef(framework);
   const setup = inside.filter((f) => def.isSetupFile(f) && tests[0] && `${path.posix.dirname(tests[0])}/`.startsWith(path.posix.dirname(f) === "." ? "" : `${path.posix.dirname(f)}/`)).sort((a, b) => b.length - a.length).slice(0, 1);
   const examples = await Promise.all([...tests, ...setup].map(async (p) => ({ path: p, content: shorten((await repo.file(head, p)) ?? "", EXAMPLE_LIMIT) })));
-  return { framework, fix: { ...fix, message: await repo.message(fix.sha) }, diff: diffs.join("\n").slice(0, 40_000), sources, examples, path: newTestPath(framework, fix, tests[0] ?? null, files, within) };
+  return { framework, fix: { ...fix, message: await repo.message(fix.sha) }, diff: diffs.join("\n").slice(0, 40_000), sources, examples, path: newTestPath(framework, fix, tests[0] ?? null, (p) => files.has(p) || taken(p) || (framework === "pytest" && names.has(path.posix.basename(p))), within) };
 }
 
 /** The test files most likely to show how this code is tested: named like it, or mentioning it. */
@@ -64,18 +72,20 @@ function sharedFolders(a: string, b: string): number {
 }
 
 /** Beside the nearest test and named the way it is, so the project's own settings pick it up. */
-export function newTestPath(framework: Framework, fix: { sha: string; title: string }, example: string | null, files: Set<string>, within = ""): string {
-  const slug = fix.title.toLowerCase().replace(/^\w+(\([^)]*\))?!?:\s*/, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ").slice(0, 6).join("-") || "past-bug";
+export function newTestPath(framework: Framework, fix: { sha: string; title: string }, example: string | null, taken: (path: string) => boolean, within = ""): string {
+  const id = fix.sha.slice(0, 7);
+  const slug = fix.title.toLowerCase().replace(/^\w+(\([^)]*\))?!?:\s*/, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ").slice(0, 6).join("-") || `past-bug-${id}`;
   const folder = example ? path.posix.dirname(example) : [within, "tests"].filter(Boolean).join("/");
   const at = (name: string) => (folder === "." ? name : `${folder}/${name}`);
   // Some projects give each test a folder and call every file test.ts, which their settings then look for.
   const plain = example && /^(tests?|spec)\.[cm]?[jt]sx?$/.test(path.posix.basename(example)) ? path.posix.basename(example) : null;
   const ending = example?.match(/([._-](?:test|spec))?\.[cm]?[jt]sx?$/)?.[0] ?? ".test.ts";
   const named = (s: string) => at(plain ? `${s}/${plain}` : framework === "pytest" ? (/_tests?\.py$/.test(example ?? "") ? `${s.replaceAll("-", "_")}${example!.match(/_tests?\.py$/)![0]}` : `test_${s.replaceAll("-", "_")}.py`) : `${s}${ending}`);
-  return files.has(named(slug)) ? named(`${slug}-${fix.sha.slice(0, 7)}`) : named(slug);
+  return taken(named(slug)) ? named(`${slug}-${id}`) : named(slug);
 }
 
-const shorten = (code: string, limit: number) => (code.length <= limit ? code : `${code.slice(0, code.lastIndexOf("\n", limit))}\n… (${code.split("\n").length} lines in all)`);
+/** Cut at the end of a line, or anywhere when one line is longer than the limit. */
+const shorten = (code: string, limit: number) => (code.length <= limit ? code : `${code.slice(0, Math.max(code.lastIndexOf("\n", limit), code.lastIndexOf("\n", limit) < limit / 2 ? limit : 0))}\n… (${code.split("\n").length} lines in all)`);
 
 /** A long file is cut to the parts near the change, and its first lines, where the imports are. */
 function around(code: string, patch: string): string {
