@@ -2,7 +2,7 @@
 
 All notable changes to Aftershock are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.3.0] — Unreleased
+## [0.3.0] — 2026-12-23
 
 Find the old bugs that could come back without anyone noticing, and get a proven test for each. The Drill and Close run on your own machine, coding agents get a plugin and a local server, and the website shows the evidence, with what failed.
 
@@ -57,6 +57,7 @@ Find the old bugs that could come back without anyone noticing, and get a proven
 - **More repositories install by themselves:** pnpm, Yarn, Bun, uv and Poetry lockfiles, test extras and dependency groups, and projects that take their version from git.
 - **Website and README** rebuilt around Drill, Close and Guard, with a new results page that counts from the files in `bench/`. The page about other tools no longer makes claims about them that we couldn't back up.
 - **Pricing:** the hosted app is free during the beta. The planned price is gone.
+- **Dependencies:** Next.js 16.5.3, Workflow SDK 5.13, PGlite 0.6 and the rest of the minor and patch updates. No known vulnerabilities, critical ones in development tools included.
 
 ## [0.2.2] — 2026-11-17
 
