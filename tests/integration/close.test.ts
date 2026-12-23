@@ -4,6 +4,8 @@ import { closeGap, planTest, readsSource, type Closed } from "@/lib/close/close"
 import { RepoReader } from "@/lib/drill/repo";
 import { undoFix } from "@/lib/drill/undo";
 import type { Ask } from "@/lib/reviewers/reviewers";
+import type { Workspace } from "@/lib/runner/batch";
+import type { TestCase } from "@/lib/runner/junit";
 import { history } from "../support/drillRepo";
 import { localOpen, pytestAvailable } from "../support/localWorkspace";
 
@@ -23,7 +25,11 @@ function scripted(...answers: unknown[]) {
   return { ask, asked };
 }
 
-async function close(...answers: unknown[]): Promise<{ r: Closed; asked: { role: string; prompt: string }[] }> {
+async function close(...answers: unknown[]) {
+  return closeWith((ws) => ws, ...answers);
+}
+
+async function closeWith(change: (ws: Workspace) => Workspace, ...answers: unknown[]): Promise<{ r: Closed; asked: { role: string; prompt: string }[] }> {
   const h = history(["feat", { "requirements.txt": "", "conftest.py": "", "shop/__init__.py": "", "shop/cart.py": cart(false), "tests/test_items.py": T_ITEMS }], ["Fix negative total", { "shop/cart.py": cart(true) }]);
   const repo = new RepoReader(h.dir);
   const fix = { sha: h.head, title: "Fix negative total", parent: h.git("rev-parse", "HEAD~1"), sources: ["shop/cart.py"], others: [] };
@@ -33,7 +39,7 @@ async function close(...answers: unknown[]): Promise<{ r: Closed; asked: { role:
   if ("error" in opened) throw new Error(opened.error);
   const brief = await readBrief(repo, h.head, "pytest", fix, undone.changes);
   const s = scripted(...answers);
-  const r = await closeGap(brief, await planTest(brief, s.ask), { ws: opened.workspace, repo, head: h.head, fix, undone: undone.changes, runs: 3, ask: s.ask });
+  const r = await closeGap(brief, await planTest(brief, s.ask), { ws: change(opened.workspace), repo, head: h.head, fix, undone: undone.changes, runs: 3, ask: s.ask });
   return { r, asked: s.asked };
 }
 
@@ -66,6 +72,19 @@ describe.runIf(pytestAvailable())("closing a gap (pytest)", () => {
     expect(r).toMatchObject({ status: "closed", code: GOOD, tries: [{ result: expect.stringContaining("Not run") }, {}] });
   });
 
+  test("an error every test of the project gets here isn't held against a new one, but its own is", async () => {
+    const noisy = (when: (files: string[]) => boolean) => (ws: Workspace): Workspace => ({
+      ...ws,
+      suite: async (o) => {
+        const r = await ws.suite(o);
+        const noise: TestCase = { file: "", name: "Unhandled Error", outcome: "error", message: "browser not installed\nat x" };
+        return r.ok && when(o?.files ?? []) ? { ...r, cases: [...r.cases, noise] } : r;
+      },
+    });
+    expect((await closeWith(noisy(() => true), WORTH, { code: GOOD })).r.status).toBe("closed");
+    expect((await closeWith(noisy((f) => f[0] !== "tests/test_items.py"), WORTH, ...Array(5).fill({ code: GOOD }))).r.status).toBe("open");
+  });
+
   test("nothing is drafted for a change nobody would notice", async () => {
     const { r, asked } = await close({ worth: false, reason: "Only wording changed.", symptom: "", how: "" });
     expect(r).toEqual({ status: "skipped", reason: "Only wording changed." });
@@ -85,5 +104,6 @@ test("a new test goes beside the nearest one and is named like it", () => {
   expect(newTestPath("pytest", fix, "mkdocs/tests/cli_tests.py", new Set())).toBe("mkdocs/tests/never_show_a_negative_total_12_tests.py");
   expect(newTestPath("vitest", fix, "src/cart.spec.tsx", new Set())).toBe("src/never-show-a-negative-total-12.spec.tsx");
   expect(newTestPath("jest", fix, "__tests__/cart.js", new Set(["__tests__/never-show-a-negative-total-12.js"]))).toBe("__tests__/never-show-a-negative-total-12-abcdef1.js");
+  expect(newTestPath("vitest", fix, "src/locale/pt/test.ts", new Set())).toBe("src/locale/pt/never-show-a-negative-total-12/test.ts");
   expect(newTestPath("vitest", fix, null, new Set(), "packages/a")).toBe("packages/a/tests/never-show-a-negative-total-12.test.ts");
 });

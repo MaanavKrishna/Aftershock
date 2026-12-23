@@ -1,5 +1,5 @@
 import path from "node:path";
-import { proveToday } from "@/lib/drill/prove";
+import { errorKey, proveToday, withoutNoise } from "@/lib/drill/prove";
 import type { RepoReader } from "@/lib/drill/repo";
 import { fence } from "@/lib/model/fence";
 import { CLOSE_DRAFT_SYSTEM, CLOSE_PLAN_SYSTEM } from "@/lib/model/prompts";
@@ -35,6 +35,7 @@ export async function planTest(b: Brief, ask: Ask): Promise<Plan> {
 export function draftPrompt(b: Brief, plan: Plan, last?: Try): string {
   return [
     `Framework: ${b.framework}. The file will be saved as ${b.path}, so write imports relative to that place.`,
+    ...(b.built ? ["The project was built once, before the fix was undone, and is not built again. Import the source files: a command in bin/ or anything in dist/ runs the old build and shows no difference."] : []),
     fence("what goes wrong without the fix, and how to show it", `${plan.symptom}\n\n${plan.how}`),
     ...theFix(b),
     ...b.sources.map((s) => fence(`file ${s.path} today`, s.content)),
@@ -55,6 +56,8 @@ export type CloseOptions = { ws: Workspace; repo: RepoReader; head: string; fix:
 export async function closeGap(b: Brief, plan: Plan, o: CloseOptions): Promise<Closed> {
   if (!plan.worth) return { status: "skipped", reason: plan.reason };
   const tries: Try[] = [];
+  const example = b.examples[0] && (await o.ws.suite({ files: [b.examples[0].path] }));
+  const ignore = new Set(example?.ok && example.cases.some((c) => c.outcome === "passed") ? example.cases.filter((c) => c.outcome === "error").map(errorKey) : []);
   for (const role of ROLES) {
     let code = "";
     try {
@@ -71,13 +74,13 @@ export async function closeGap(b: Brief, plan: Plan, o: CloseOptions): Promise<C
       continue;
     }
     const test: Change = { path: b.path, content: code };
-    const [bug, today] = await Promise.all([o.ws.suite({ changes: [...o.undone, test], files: [b.path] }), o.ws.suite({ changes: [test], files: [b.path] })]);
+    const [bug, today] = (await Promise.all([o.ws.suite({ changes: [...o.undone, test], files: [b.path] }), o.ws.suite({ changes: [test], files: [b.path] })])).map((r) => withoutNoise(r, ignore));
     const result = `Without the fix (must FAIL):\n${told(bug)}\n\nOn today's code (must PASS):\n${told(today)}`;
     if (!failed(bug) || !passed(today)) {
       tries.push({ role, code, result });
       continue;
     }
-    const proof = await proveToday(o.ws, { repo: o.repo, head: o.head, framework: b.framework, fix: o.fix, test: { path: b.path, content: code }, runs: o.runs });
+    const proof = await proveToday(o.ws, { repo: o.repo, head: o.head, framework: b.framework, fix: o.fix, test: { path: b.path, content: code }, runs: o.runs, ignore });
     tries.push({ role, code, result: proof.status === "proven" ? proof.reason : `${proof.reason}\n${proof.feedback ?? ""}\n\n${result}` });
     if (proof.status === "proven") return { status: "closed", path: b.path, code, symptom: plan.symptom, reason: proof.reason, tries };
   }

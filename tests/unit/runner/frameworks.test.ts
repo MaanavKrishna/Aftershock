@@ -62,3 +62,9 @@ test("Playwright is detected when it is the only JavaScript test runner, with dr
   const both = JSON.stringify({ devDependencies: { "@playwright/test": "1", vitest: "3" } });
   expect((await detectRecipe(reader({ "package.json": both }))).framework).toBe("vitest");
 });
+
+test("a JavaScript test is recognised however it is written", () => {
+  const { definesTest } = frameworkDef("vitest");
+  for (const code of ["it('a', f)", "test.each([[1, f(2)]])('a', f)", "it.each`a|b`('x', f)", "it.skipIf(process.platform !== 'linux')('a', f)", "test.concurrent.only('a', f)"]) expect(definesTest(code), code).toBe(true);
+  for (const code of ["submit(x)", "const x = 1", "describe('a', f)"]) expect(definesTest(code), code).toBe(false);
+});

@@ -3,6 +3,7 @@ import path from "node:path";
 import { readBrief, type Brief } from "@/lib/close/brief";
 import { closeGap, draftPrompt, planTest } from "@/lib/close/close";
 import type { DrillReport } from "@/lib/drill/types";
+import { buildsFirst } from "@/lib/drill/run";
 import { undoFix, type Undone } from "@/lib/drill/undo";
 import { isSourcePath, otherFiles } from "@/lib/history/find";
 import { resolveModelConfig } from "@/lib/model/provider";
@@ -32,7 +33,7 @@ export async function runClose(a: Extract<Args, { command: "close" }>, out: (s: 
     const changed = await repo.changed(parent, sha);
     const fix = { sha, title: await repo.subject(sha), parent, sources: changed.filter((f) => isSourcePath(recipe.framework, f)), others: otherFiles(recipe.framework, changed) };
     const undone = await undoFix(repo, head, files, fix);
-    if (undone.ok) gaps.push({ fix, undone: undone.changes, brief: await readBrief(repo, head, recipe.framework, fix, undone.changes, a.dir) });
+    if (undone.ok) gaps.push({ fix, undone: undone.changes, brief: { ...(await readBrief(repo, head, recipe.framework, fix, undone.changes, a.dir)), built: buildsFirst(recipe) } });
     else out(`  skipped  ${sha.slice(0, 7)} ${fix.title.slice(0, 80)}\n           It can't be undone in today's code: ${undone.reason}`);
   }
   if (!gaps.length) return 2;

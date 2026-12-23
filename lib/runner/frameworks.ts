@@ -115,7 +115,7 @@ const js = (id: "vitest" | "jest"): FrameworkDef => ({
   },
   isTestFile: (p) => /(^|[./])(test|spec)(-d)?\.[cm]?[jt]sx?$/.test(p) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p),
   isSetupFile: (p) => /(vitest|jest)\.config\.[cm]?[jt]s$/.test(p) || /(^|\/)setup(Tests)?\.[jt]s$/.test(p),
-  definesTest: (code) => /\b(test|it)(\.each\([^)]*\))?\s*\(/.test(code),
+  definesTest: (code) => /\b(test|it)(\.\w+(\((?:[^()]|\([^()]*\))*\)|`[^`]*`)?)*\s*\(/.test(code),
   testName: (code) => code.match(/\b(?:test|it)\(\s*["'`]([^"'`]+)/)?.[1],
   checkDraftPath: (p, dir) => under(p, dir) ?? (/\.(test|spec)\.[cm]?[jt]sx?$/.test(p) ? null : `${id} drafts must be *.test.ts or *.test.js files`),
   draftHint: (dir) => `${dir}/<name>.test.ts`,

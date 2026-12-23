@@ -9,7 +9,7 @@ import path from "node:path";
 import { readBrief } from "@/lib/close/brief";
 import { closeGap, planTest, type Closed, type Plan } from "@/lib/close/close";
 import { RepoReader } from "@/lib/drill/repo";
-import { installer } from "@/lib/drill/run";
+import { buildsFirst, installer } from "@/lib/drill/run";
 import { undoFix } from "@/lib/drill/undo";
 import { findFixes } from "@/lib/history/find";
 import { detectRecipe } from "@/lib/runner/recipe";
@@ -61,7 +61,7 @@ await Promise.all((JSON.parse(fs.readFileSync("/home/user/Aftershock/bench/repos
     const c = found.find((x) => x.sha === fix.sha)!;
     const undone = await undoFix(repo, commit, files, c);
     if (!undone.ok) return save(fix.sha, fix.title, null, { status: "error", reason: undone.reason });
-    const brief = await readBrief(repo, commit, recipe.framework, fix, undone.changes, within);
+    const brief = { ...(await readBrief(repo, commit, recipe.framework, fix, undone.changes, within)), built: buildsFirst(recipe) };
     const ask = asking(`${name}-${fix.sha.slice(0, 8)}`);
     const plan = await planTest(brief, ask);
     if (!plan.worth) return save(fix.sha, fix.title, plan, { status: "skipped", reason: plan.reason });

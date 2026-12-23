@@ -56,7 +56,7 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
   const { picked, movedOn } = await replayable(o, likely);
   const report: DrillReport = {
     schema: 1, repository: o.name, head: o.head, framework: o.recipe.framework, startedAt: new Date(started).toISOString(), minutes: 0,
-    searched: { commits: searched, fixes: likely.length, movedOn, shallow }, suite: { tests: 0, steady: 0, seconds: 0, types: null, ...(o.recipe.custom && /\bbuild\b/.test(o.recipe.install) ? { built: true as const } : {}) }, results: [], rate: { caught: 0, total: 0 },
+    searched: { commits: searched, fixes: likely.length, movedOn, shallow }, suite: { tests: 0, steady: 0, seconds: 0, types: null, ...(buildsFirst(o.recipe) ? { built: true as const } : {}) }, results: [], rate: { caught: 0, total: 0 },
   };
   const done = (invalid?: string): DrillReport => ({ ...report, ...(invalid ? { invalid, results: [] } : {}), rate: testRate(invalid ? [] : report.results), minutes: Math.round((Date.now() - started) / 6000) / 10 });
   if (!likely.length) return done(shallow ? "This is a shallow clone, so there is little history to search. Run `git fetch --unshallow` first." : `No bug fixes found in the last ${searched} commits.`);
@@ -107,6 +107,9 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
     await ws.close();
   }
 }
+
+/** Whether the setup someone gave builds the code. Undoing a fix afterwards doesn't rebuild it. */
+export const buildsFirst = (r: Recipe) => Boolean(r.custom) && /\bbuild\b/.test(r.install);
 
 const noRun = (r: { reason: string; timedOut?: boolean }) => (r.timedOut ? `${r.reason}. Every bug needs at least one full run, so try one package of it with --dir.` : r.reason);
 

@@ -16,6 +16,8 @@ export type Brief = {
   examples: { path: string; content: string }[];
   /** Where the new test goes. Chosen here, so a model can't write anywhere else. */
   path: string;
+  /** The setup built the code once, so a test that loads the built copy sees no difference. */
+  built?: boolean;
 };
 
 const SOURCE_LIMIT = 24_000;
@@ -66,8 +68,10 @@ export function newTestPath(framework: Framework, fix: { sha: string; title: str
   const slug = fix.title.toLowerCase().replace(/^\w+(\([^)]*\))?!?:\s*/, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ").slice(0, 6).join("-") || "past-bug";
   const folder = example ? path.posix.dirname(example) : [within, "tests"].filter(Boolean).join("/");
   const at = (name: string) => (folder === "." ? name : `${folder}/${name}`);
+  // Some projects give each test a folder and call every file test.ts, which their settings then look for.
+  const plain = example && /^(tests?|spec)\.[cm]?[jt]sx?$/.test(path.posix.basename(example)) ? path.posix.basename(example) : null;
   const ending = example?.match(/([._-](?:test|spec))?\.[cm]?[jt]sx?$/)?.[0] ?? ".test.ts";
-  const named = (s: string) => at(framework === "pytest" ? (/_tests?\.py$/.test(example ?? "") ? `${s.replaceAll("-", "_")}${example!.match(/_tests?\.py$/)![0]}` : `test_${s.replaceAll("-", "_")}.py`) : `${s}${ending}`);
+  const named = (s: string) => at(plain ? `${s}/${plain}` : framework === "pytest" ? (/_tests?\.py$/.test(example ?? "") ? `${s.replaceAll("-", "_")}${example!.match(/_tests?\.py$/)![0]}` : `test_${s.replaceAll("-", "_")}.py`) : `${s}${ending}`);
   return files.has(named(slug)) ? named(`${slug}-${fix.sha.slice(0, 7)}`) : named(slug);
 }
 
