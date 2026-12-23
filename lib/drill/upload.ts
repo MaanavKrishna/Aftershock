@@ -58,7 +58,7 @@ export type CloseUpload = z.infer<typeof close>;
 const line = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, " ").trim().slice(0, max).toWellFormed(); // a cut can split an emoji in two
 
 /** Reasons the drill words itself. Any other may quote what the project printed. */
-const OUR_WORDS = /^(Its own test |The tests that failed then |Undoing the fix also |The tests took longer than \d+ minutes$)/;
+const OUR_WORDS = /^(Its own test |The tests that failed then |Undoing the fix also |The tests took longer than \d+ minutes$|The tests ran out of memory \(\d+ GB\)$)/;
 const reasonFor = (r: DrillResult) => (OUR_WORDS.test(r.reason) ? line(r.reason, 200) : r.reason.startsWith("The tests did not run") ? "The tests did not run" : "The run failed");
 
 /** A type error is the checker's output and may quote code, so only its file and its code are kept. */

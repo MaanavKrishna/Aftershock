@@ -89,7 +89,7 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
     o.say(`${steady.size} steady tests. Bringing back ${picked.length} old bugs, one at a time…`);
     const until = o.minutes ? started + o.minutes * 60_000 : Infinity;
     // A suite this slow is usually one that fills the machine by itself. Several at once crash or time out instead of going faster.
-    const parallel = report.suite.seconds > SLOW_SUITE ? 1 : o.parallel;
+    const parallel = report.suite.seconds > SLOW_SUITE || ws.heavy ? 1 : o.parallel;
     report.results = await pool(picked, parallel, () => Date.now() < until, async ({ fix: c, undone }) => {
       const r = await replay(bench, c, undone).catch((err): Judged => ({ outcome: "unclear", proven: false, by: [], reason: err instanceof Error ? err.message : String(err) }));
       const introduced = o.trace && r.proven ? await withProof(bench, c, (proof) => introducedBy(o.repo, c, proof, open)).catch(() => null) : null;

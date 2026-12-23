@@ -124,7 +124,7 @@ When the [GitHub Action](../action/README.md) checks a pull request, it also loo
 | `--limit 30` | How many fixes to undo. Half have a test of their own, half don't |
 | `--minutes` | Start no new replay after this many minutes, and report what was done |
 | `--commits 2000` | How far back to look |
-| `--parallel` | Runs at once. Each may use 2 CPUs and 4 GB of memory |
+| `--parallel` | Runs at once. Each may use 2 CPUs and 4 GB of memory. If your tests need more, they get up to half of your machine's, and run one bug at a time |
 | `--install`, `--framework` | Override what was detected. The same keys work in `.aftershock/config.yaml` |
 | `--trace` | Find the change that introduced each proven bug |
 | `--reviewer`, `--reviews 10`, `--yes` | Test a reviewer, on how many bugs, without asking first |

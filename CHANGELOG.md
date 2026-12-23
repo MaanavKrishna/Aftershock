@@ -40,6 +40,7 @@ Find the old bugs that could come back without anyone noticing, and get a proven
 - Deleting, renaming or rewriting a memory test in a pull request can't turn an Actions check green. Results count for the commit that produced them, and tests in a monorepo package are matched by their full path.
 - An interrupted backfill picks up where it stopped. When a newly proven test re-checks open pull requests, merge-queue checks are left alone.
 
+- **Large test suites in the Drill:** a run killed for using too much memory is repeated with more, up to half of your machine's.
 - **Long failure messages** no longer stop GitHub Actions from reporting a recurrence. The server also accepts them from older versions of the action.
 - **Which fix wrote a line** is now right when the fix wasn't the last commit on its branch.
 

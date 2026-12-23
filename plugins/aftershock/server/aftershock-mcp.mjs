@@ -22085,18 +22085,22 @@ function cleanUp() {
   made.folders.forEach(removeTree);
   for (const s of Object.values(made)) s.clear();
 }
-var LIMITS = ["--memory", "4g", "--cpus", "2", "-e", "HOME=/tmp", "-e", "CI=1"];
+var limits = (gb) => ["--memory", `${Math.round(gb * 1024)}m`, "--cpus", "2", "-e", "HOME=/tmp", "-e", "CI=1"];
+var MEMORY = 4;
+var mostMemory = () => Math.floor(os3.totalmem() / 2 ** 31);
 var OUT = ".aftershock-out";
 var CONFIG = /^([^/]+\/){0,2}(package\.json|(vitest|vite|jest|babel)\.(config|workspace)\.[cm]?[jt]s|\.babelrc|tsconfig[^/]*\.json|pytest\.ini|pyproject\.toml|setup\.cfg|tox\.ini)$/;
 var GONE = ".aftershock-gone";
 var DockerWorkspace = class _DockerWorkspace {
-  constructor(tag, repo, sha2, recipe, workdir, timeoutMs) {
+  constructor(tag, repo, sha2, recipe, workdir, timeoutMs, memory, most) {
     this.tag = tag;
     this.repo = repo;
     this.sha = sha2;
     this.recipe = recipe;
     this.workdir = workdir;
     this.timeoutMs = timeoutMs;
+    this.memory = memory;
+    this.most = most;
   }
   tag;
   repo;
@@ -22104,6 +22108,10 @@ var DockerWorkspace = class _DockerWorkspace {
   recipe;
   workdir;
   timeoutMs;
+  memory;
+  most;
+  /** Set once a run needed more than the usual memory. */
+  heavy = false;
   static async open(o) {
     const def = frameworkDef(o.recipe.framework);
     if (!def.suite) return { error: `${def.label} is not supported by the Drill yet (pytest, Vitest and Jest are).`, log: "" };
@@ -22118,7 +22126,7 @@ var DockerWorkspace = class _DockerWorkspace {
       const work = path7.join(base, "w");
       await exportCommit(o.repo, o.sha, void 0, work);
       const dir = o.workdir ? `/w/${safeTestPath(o.workdir)}` : "/w";
-      const created = await exec("docker", ["create", "--name", name, ...LIMITS, "-w", dir, imageForRecipe(o.recipe, def.fullImage ?? def.dockerImage), "sh", "-c", `${def.setup(command)} && mkdir -p ${OUT}`], { timeoutMs: 10 * 6e4 });
+      const created = await exec("docker", ["create", "--name", name, ...limits(MEMORY), "-w", dir, imageForRecipe(o.recipe, def.fullImage ?? def.dockerImage), "sh", "-c", `${def.setup(command)} && mkdir -p ${OUT}`], { timeoutMs: 10 * 6e4 });
       if (created.code !== 0) return { error: `Docker could not start: ${lastLine(created.out)}`, log: created.out };
       const copied = await exec("docker", ["cp", `${work}/.`, `${name}:/w`], { timeoutMs: 5 * 6e4 });
       if (copied.code !== 0) return { error: `The code could not be copied into Docker: ${lastLine(copied.out)}`, log: copied.out };
@@ -22127,7 +22135,7 @@ var DockerWorkspace = class _DockerWorkspace {
       made.images.add(tag);
       const saved = await exec("docker", ["commit", name, tag], { timeoutMs: 5 * 6e4 });
       if (saved.code !== 0) return { error: `The installed copy could not be saved: ${lastLine(saved.out)}`, log: saved.out };
-      return { workspace: new _DockerWorkspace(tag, o.repo, o.sha, o.recipe, dir, o.timeoutMs ?? 10 * 6e4), log: install.out };
+      return { workspace: new _DockerWorkspace(tag, o.repo, o.sha, o.recipe, dir, o.timeoutMs ?? 10 * 6e4, ...o.memory ?? [MEMORY, mostMemory()]), log: install.out };
     } catch (err) {
       return { error: err instanceof Error ? err.message : String(err), log: "" };
     } finally {
@@ -22144,13 +22152,23 @@ var DockerWorkspace = class _DockerWorkspace {
     const { run, output: output2 } = await this.inContainer(this.recipe.esm ? `export NODE_OPTIONS=--experimental-vm-modules && ${command}` : command, changes, junit2, tree, ownSetup);
     if (run.timedOut) return { ok: false, reason: `The tests took longer than ${Math.round(this.timeoutMs / 6e4)} minutes`, ms: run.ms, log: run.out, timedOut: true };
     const cases = parseCases(output2 ?? "");
+    if (!cases.length && run.outOfMemory) return { ok: false, reason: `The tests ran out of memory (${this.memory} GB)`, ms: run.ms, log: run.out };
     if (!cases.length) return { ok: false, reason: `The tests did not run: ${lastLine(run.out)}`, ms: run.ms, log: run.out };
     return { ok: true, cases, ms: run.ms, log: run.out };
   }
   async command(cmd, changes = []) {
     return (await this.inContainer(cmd, changes)).run;
   }
-  async inContainer(cmd, changes, collect, tree, ownSetup = false) {
+  /** A run that is killed for its memory is repeated with more, when the machine has it, and so are the ones after it. */
+  async inContainer(...a) {
+    const memory = this.memory;
+    const first = await this.once(memory, ...a);
+    if (!first.run.outOfMemory) return first;
+    this.heavy = true;
+    this.memory = Math.max(this.memory, this.most);
+    return this.memory > memory ? this.once(this.memory, ...a) : first;
+  }
+  async once(memory, cmd, changes, collect, tree, ownSetup = false) {
     const name = `aftershock-drill-${randomUUID().slice(0, 12)}`;
     const base = tempDir("case");
     made.containers.add(name);
@@ -22166,7 +22184,7 @@ var DockerWorkspace = class _DockerWorkspace {
         for (const f of keep) if (readPlaced(code, f)) fs4.rmSync(path7.join(code, f));
         gone.push(...(await this.onlyHere(tree)).filter((f) => !placed.has(f) && !keep.has(f)));
       }
-      const created = await exec("docker", ["create", "--name", name, "--network", "none", ...LIMITS, "-w", this.workdir, this.tag, "sh", "-c", `${gone.length ? `xargs -0 rm -f < /w/${GONE} && rm -f /w/${GONE}; ` : ""}${cmd}`], { timeoutMs: 6e4 });
+      const created = await exec("docker", ["create", "--name", name, "--network", "none", ...limits(memory), "-w", this.workdir, this.tag, "sh", "-c", `${gone.length ? `xargs -0 rm -f < /w/${GONE} && rm -f /w/${GONE}; ` : ""}${cmd}`], { timeoutMs: 6e4 });
       if (created.code !== 0) return failed2(created);
       const files = changes.filter((c) => c.content !== null);
       if (gone.length) fs4.writeFileSync(path7.join(code, GONE), gone.map((f) => `/w/${f}\0`).join(""));
@@ -22176,11 +22194,12 @@ var DockerWorkspace = class _DockerWorkspace {
         if (copied.code !== 0) return failed2(copied);
       }
       const run = await exec("docker", ["start", "-a", name], { timeoutMs: this.timeoutMs, tail: 6e4, onTimeout: () => void exec("docker", ["kill", name], { timeoutMs: 3e4 }) });
+      const killed = run.code !== 0 && (await exec("docker", ["inspect", "--format", "{{.State.OOMKilled}}", name], { timeoutMs: 3e4 })).out.trim() === "true";
       let output2 = null;
       if (collect) {
         if ((await exec("docker", ["cp", `${name}:${collect}`, path7.join(base, "out")], { timeoutMs: 6e4 })).code === 0) output2 = readPlaced(base, "out")?.toString("utf8") ?? null;
       }
-      return { run, output: output2 };
+      return { run: { ...run, outOfMemory: killed }, output: output2 };
     } finally {
       await exec("docker", ["rm", "-f", name], { timeoutMs: 6e4 });
       made.containers.delete(name);
@@ -22210,7 +22229,7 @@ var DockerWorkspace = class _DockerWorkspace {
     made.images.delete(this.tag);
   }
 };
-var lastLine = (s) => s.split("\n").map((l) => l.trim()).filter((l) => l && !/A complete log of this run|_logs\//.test(l)).at(-1)?.slice(0, 300) ?? "";
+var lastLine = (s) => s.split("\n").map((l) => l.trim()).filter((l) => l && !/A complete log of this run|_logs\/|^Node\.js v\d/.test(l)).at(-1)?.slice(0, 300) ?? "";
 function tempDir(kind) {
   const root = process.env.AFTERSHOCK_WORK_DIR ?? path7.join(os3.homedir(), ".cache", "aftershock", "runs");
   fs4.mkdirSync(root, { recursive: true });
@@ -22655,7 +22674,7 @@ async function drill(o) {
     if (!await control(bench, picked)) return done("Breaking your code on purpose made no test fail, so the tests aren't running against this copy of the code. If they need a build first, add it to the install command with --install.");
     o.say(`${steady.size} steady tests. Bringing back ${picked.length} old bugs, one at a time\u2026`);
     const until = o.minutes ? started + o.minutes * 6e4 : Infinity;
-    const parallel = report.suite.seconds > SLOW_SUITE ? 1 : o.parallel;
+    const parallel = report.suite.seconds > SLOW_SUITE || ws.heavy ? 1 : o.parallel;
     report.results = await pool(picked, parallel, () => Date.now() < until, async ({ fix: c, undone }) => {
       const r = await replay(bench, c, undone).catch((err) => ({ outcome: "unclear", proven: false, by: [], reason: err instanceof Error ? err.message : String(err) }));
       const introduced = o.trace && r.proven ? await withProof(bench, c, (proof) => introducedBy(o.repo, c, proof, open2)).catch(() => null) : null;

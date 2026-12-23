@@ -29,6 +29,21 @@ describe.runIf(dockerAvailable())("drill in Docker", () => {
     expect(Object.fromEntries(r.results.map((x) => [x.fix.title, x.outcome]))).toEqual({ "Fix negative total": "through", "Fix wrong tax rate": "lead" });
   }, 300_000);
 
+  test("a run killed for its memory is repeated with more, and one that still doesn't fit says so", async () => {
+    const h = history(["feat: cart", { ...base, "tests/test_big.py": "def test_big():\n    assert len(bytearray(b'x' * 300_000_000)) > 1\n" }]);
+    const opened = await DockerWorkspace.open({ repo: h.dir, sha: h.head, recipe: { framework: "pytest", install: "true", language: "Python" }, memory: [0.2, 1] });
+    if ("error" in opened) throw new Error(`${opened.error}\n${opened.log}`);
+    try {
+      expect(opened.workspace.heavy).toBe(false);
+      expect(await opened.workspace.suite()).toMatchObject({ ok: true });
+      expect(opened.workspace.heavy).toBe(true);
+      const run = await opened.workspace.suite({ changes: [{ path: "tests/test_big.py", content: "def test_big():\n    held = [bytearray(b'x' * 2**28) for _ in range(8)]\n" }] });
+      expect(run).toMatchObject({ ok: false, reason: "The tests ran out of memory (1 GB)" });
+    } finally {
+      await opened.workspace.close();
+    }
+  }, 300_000);
+
   test("a run can't reach the network, and never changes the copy the next run gets", async () => {
     const h = history(["feat: cart", base]);
     const opened = await DockerWorkspace.open({ repo: h.dir, sha: h.head, recipe: { framework: "pytest", install: "true", language: "Python" } });
