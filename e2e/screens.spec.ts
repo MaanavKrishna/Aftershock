@@ -13,7 +13,7 @@ const site: [string, RegExp][] = [
   ["/security", /We run your code/],
   ["/compare", /The question your other tools don’t ask/],
   ["/changelog", /Changelog/],
-  ["/docs", /Quickstart/],
+  ["/docs", /Your first drill/],
   ["/docs/drill", /The Drill/],
   ["/docs/integrations", /Alerts and tickets/],
   ["/privacy", /Privacy/],
