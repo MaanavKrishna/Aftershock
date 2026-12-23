@@ -46,7 +46,9 @@ export function summaryOf(l: Sorted[]): string {
   const gaps = joined([through ? `${through} ${through === 1 ? "is a proven bug" : "are proven bugs"}` : "", leads ? (leads === 1 ? "1 is a lead that may never have been a bug" : `${leads} are leads that may never have been bugs`) : ""].filter(Boolean));
   const by = [own ? `only by the test written for ${own === 1 ? "it" : "them"}` : "", tests ? "by other tests" : "", types ? "by the type checker" : ""];
   const noticed = joined([own, tests, types].flatMap((n, i) => (n ? [`${n} ${by[i]}`] : []))).replace(/^(\d+) /, (_, n: string) => `${n} ${n === "1" ? "was" : "were"} noticed `);
-  return [gaps, noticed, unclear ? `${unclear} couldn’t be judged` : ""].filter(Boolean).map((s) => `${s}.`).join(" ");
+  const [closed, dismissed] = [count(l, "closed"), count(l, "dismissed")];
+  const settled = joined([closed ? `${closed} ${closed === 1 ? "has" : "have"} been closed since` : "", dismissed ? `${dismissed} ${dismissed === 1 ? "was" : "were"} dismissed` : ""].filter(Boolean));
+  return [gaps, noticed, settled, unclear ? `${unclear} couldn’t be judged` : ""].filter(Boolean).map((s) => `${s}.`).join(" ");
 }
 
 /** Safe to paste into a shell: the folder's name came from someone's machine. */

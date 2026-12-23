@@ -7,7 +7,7 @@ import { signInDemo } from "./helpers";
  * README screenshots, and an optional visual sweep. Skipped unless SCREENSHOTS_DIR is set.
  *
  *   SCREENSHOTS_DIR=docs/images npx playwright test e2e/visual.spec.ts
- *     → app-incident.png, app-pulls.png, app-insights.png, site-home.png (1440×900 at 2x, dark theme)
+ *     → app-incident.png, app-pulls.png, app-insights.png, app-drills.png, site-home.png (1440×900 at 2x, dark theme)
  *   VISUAL_SWEEP=1 SCREENSHOTS_DIR=/tmp/shots npx playwright test e2e/visual.spec.ts
  *     → also sweep/<route>-<width>-<theme>.png for every public and app route, 1440 and 390 wide, light and dark
  */
@@ -74,6 +74,7 @@ test.describe("README screenshots", () => {
       ["/incidents/12", "app-incident.png"],
       ["/pulls/214", "app-pulls.png"],
       ["/insights", "app-insights.png"],
+      ["/drills", "app-drills.png"],
     ];
     for (const [route, name] of shots) {
       await page.goto(route);

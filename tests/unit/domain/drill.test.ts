@@ -40,6 +40,10 @@ describe("the words", () => {
     expect(headlineOf(of({ outcome: "unclear" }))).toBe("This drill couldn’t judge any of the old bugs it tried.");
     expect(headlineOf([])).toBe("This drill had no results.");
   });
+  test("the summary accounts for bugs closed since and dismissed ones", () => {
+    const later = new Date(started.getTime() + 1000);
+    expect(summaryOf(of({ state: "closed", stateAt: later }, { state: "closed", stateAt: later }, { state: "dismissed" }))).toBe("2 have been closed since and 1 was dismissed.");
+  });
   test("the summary says what noticed the rest, without a score", () => {
     const s = summaryOf(of({ outcome: "through" }, {}, { outcome: "own-test" }, { outcome: "own-test" }, { outcome: "tests" }, { outcome: "types" }, { outcome: "unclear" }));
     expect(s).toBe("1 is a proven bug and 1 is a lead that may never have been a bug. 2 were noticed only by the test written for them, 1 by other tests and 1 by the type checker. 1 couldn’t be judged.");

@@ -160,7 +160,12 @@ or signed webhooks.
   <img src="docs/images/app-insights.png" width="49%" alt="Insights: Ask Aftershock, then incidents proven, median time to proof, recurrences blocked, memory test health and still-guarding status, with an 8-week trend of incidents opened, proven and recurrences blocked.">
 </p>
 
-The incident, the pull request and the numbers on these screens are samples
+Drills show up here too, once you send one with `aftershock drill --upload`.
+Only names and counts are sent, never your code.
+
+<img src="docs/images/app-drills.png" width="100%" alt="A drill in Aftershock: 3 past fixes were undone and nothing noticed. Each old bug is drawn as a tremor rising through the checks: three break the surface, eight were stopped by the test written for them, one by mypy and one by other tests. One was dismissed and one couldn't be judged.">
+
+The incident, the pull request, the drill and the numbers on these screens are samples
 from the demo workspace, which you can open locally (see
 [Development](#development)).
 
