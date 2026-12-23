@@ -1,7 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { VERSION } from "@/lib/version";
 import { parseArgs, exitCodeForCheck, exitCodeForProve, type Framework } from "./args";
+import { helpFor } from "./help";
 import { PLAIN_DIFF } from "@/lib/drill/repo";
 import { cleanEnv } from "@/lib/runner/exec";
 import { DockerRunner } from "@/lib/runner/docker";
@@ -131,7 +133,16 @@ async function verify(a: Extract<ReturnType<typeof parseArgs>, { command: "verif
 
 async function main() {
   try {
-    const a = parseArgs(process.argv.slice(2));
+    const argv = process.argv.slice(2);
+    if (!argv.length || argv.some((x) => x === "--help" || x === "-h") || argv[0] === "help") {
+      out(helpFor(argv.find((x) => !x.startsWith("-") && x !== "help")));
+      process.exit(0);
+    }
+    if (argv[0] === "--version" || argv[0] === "-v") {
+      out(VERSION);
+      process.exit(0);
+    }
+    const a = parseArgs(argv);
     // Loaded only when needed. The GitHub Action never runs these, so its bundle leaves them out (see build:action).
     const drill = () => import("./drill");
     const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "close" ? await (await import("./close")).runClose(a, out) : a.command === "mcp" ? await (await import("./mcp")).runMcp(a) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);

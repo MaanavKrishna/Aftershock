@@ -47,13 +47,15 @@ const RECORD = "\x1e";
 const FIELD = "\x1f";
 
 /** Likely fixes on the main line up to `head`, best first. Reads git only; `within` limits it to one folder. */
-export async function findFixes(repo: string, head: string, framework: Framework, o: { commits?: number; limit?: number; within?: string } = {}): Promise<{ found: Candidate[]; total: number; searched: number; shallow: boolean }> {
-  const git = async (...a: string[]) => {
-    const r = await exec("git", ["-C", repo, "-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "log.showSignature=false", ...a], { timeoutMs: 120_000, tail: 64_000_000, stdoutOnly: true });
+export async function findFixes(repo: string, head: string, framework: Framework, o: { commits?: number; limit?: number; within?: string; /** Look at these main-line commits only, however old, instead of searching. */ only?: string[] } = {}): Promise<{ found: Candidate[]; total: number; searched: number; shallow: boolean }> {
+  const git = async (a: string[], input?: string) => {
+    const r = await exec("git", ["-C", repo, "-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "log.showSignature=false", ...a], { timeoutMs: 120_000, tail: 64_000_000, stdoutOnly: true, ...(input ? { input: Buffer.from(input) } : {}) });
     if (r.code !== 0) throw new Error(`git ${a[0]} failed: ${r.out.trim().split("\n").at(-1)}`);
     return r.out;
   };
-  const log = await git("log", "--first-parent", "-m", "--no-ext-diff", "--no-renames", `-n${o.commits ?? 2000}`, "--numstat", `--format=${RECORD}%H${FIELD}%P${FIELD}%cs${FIELD}%s${FIELD}%b${FIELD}`, head, "--");
+  const shown = ["--first-parent", "-m", "--no-ext-diff", "--no-renames", "--numstat", `--format=${RECORD}%H${FIELD}%P${FIELD}%cs${FIELD}%s${FIELD}%b${FIELD}`];
+  if (o.only && !o.only.length) return { found: [], total: 0, searched: 0, shallow: false };
+  const log = o.only ? await git(["log", "--no-walk=unsorted", ...shown, "--stdin"], `${o.only.join("\n")}\n`) : await git(["log", ...shown, `-n${o.commits ?? 2000}`, head, "--"]);
   const commits = log.split(RECORD).slice(1);
   const found: Candidate[] = [];
   const touched = new Map<string, number>();
@@ -81,6 +83,6 @@ export async function findFixes(repo: string, head: string, framework: Framework
     found.push({ sha: c.sha, parent: c.parent, date: c.date, title, ...(pr ? { pr } : {}), sources: s.sources, tests: s.tests, others: [...s.others, ...c.beyond], score: s.score + recency + busy });
   });
   found.sort((a, b) => b.score - a.score);
-  const shallow = (await git("rev-parse", "--is-shallow-repository")).trim() === "true";
+  const shallow = (await git(["rev-parse", "--is-shallow-repository"])).trim() === "true";
   return { found: found.slice(0, o.limit ?? found.length), total: found.length, searched: parsed.length, shallow };
 }

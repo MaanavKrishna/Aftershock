@@ -77,6 +77,11 @@ export class RepoReader {
     if (!from || from === head) return { sha: head };
     return Number(await this.git("rev-list", "--count", `${from}..${head}`)) <= MOST_COMMITS ? { sha: from } : { sha: head, tooMany: true };
   };
+  /** Commits after `from`, up to `to`. Null when either isn't here. */
+  ahead = async (from: string, to: string) => {
+    const n = await this.git("rev-list", "--count", `${from}..${to}`);
+    return n === null ? null : Number(n);
+  };
   mergeBase = async (a: string, b: string) => ((await this.git("merge-base", a, b)) ?? "").trim() || null;
   /** Everything changed since a commit, committed or not. */
   since = async (sha: string) => (await this.git("diff", ...PLAIN_DIFF, "--unified=3", sha, "--")) ?? "";

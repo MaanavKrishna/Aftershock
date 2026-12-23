@@ -2,7 +2,7 @@
 
 AI coding agents repeat old mistakes because they never saw the incident. Aftershock gives them that memory three ways: a local MCP server that knows the bugs in your git history, a hosted one that knows your team's incidents, and a lessons section in `AGENTS.md` they read at the start of every task.
 
-There are two servers with the same tool names. Use either, or both.
+There are two servers that share their tool names, except that only the local one has `stop_run`. Use either, or both.
 
 | | Local | Hosted |
 |---|---|---|
@@ -37,17 +37,22 @@ Any client that can start a local MCP server can use it. From a clone of this re
 { "mcpServers": { "aftershock": { "command": "node", "args": ["<path to the clone>/dist/aftershock.mjs", "mcp", "--repo", "."] } } }
 ```
 
-In a monorepo, add `--dir packages/<name>`.
+The server may be started in any folder of the repository. In a monorepo it works on the package it was started in, or on the one you name with `--dir packages/<name>`.
 
 ### Tools
 
 | Tool | What it does |
 |---|---|
-| `check_change` | Looks at your changes and says which of the lines you edited were put there by a past bug fix. Reads git only and takes about a second |
+| `check_change` | Looks at your changes and says which of the lines you edited were put there by a past bug fix. Reads git only, and usually takes a second or two |
 | `search_incidents` | Past bug fixes by words or by file. With `gaps_only`, the ones the last drill found that no test would notice |
 | `get_incident` | One past fix: what it changed, why, and its tests. With `for_test`, what a missing test needs: where it goes and the rules it must meet |
 | `start_run` | `drill`, or `prove` for a test you wrote. Runs take minutes, in Docker with no network |
 | `get_run` | Progress or the result |
+| `stop_run` | Ends a run and removes its containers |
+
+Clients that support MCP tasks, such as Claude Code, follow a run by themselves and can cancel it. Others use `get_run`.
+
+If part of the history isn't there, as in a shallow clone, the answer says so. Run `git fetch --unshallow` to see older fixes.
 
 It never writes to your working copy. The last drill's report is kept inside `.git`, so it is never committed. Runs use your last commit, not uncommitted code.
 

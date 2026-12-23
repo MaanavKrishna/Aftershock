@@ -3,7 +3,7 @@ import type { ReviewerReport } from "@/lib/reviewers/lane";
 import type { Introduced } from "./introduced";
 import type { Candidate } from "@/lib/history/find";
 
-export type DrillResult = Judged & { /** The change that introduced it, when tracing was asked for and could be proven. */ introduced?: Introduced; fix: Pick<Candidate, "sha" | "date" | "title" | "pr" | "sources"> };
+export type DrillResult = Judged & { /** The change that introduced it, when tracing was asked for and could be proven. */ introduced?: Introduced; /** A test proven for it since, kept by the local MCP server. */ closed?: string; fix: Pick<Candidate, "sha" | "date" | "title" | "pr" | "sources"> };
 
 export type DrillReport = {
   schema: 1;

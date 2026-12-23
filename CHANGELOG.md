@@ -2,6 +2,20 @@
 
 All notable changes to Aftershock are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### For coding agents
+- **`check_change` tells the whole story.** It says how many past fixes a change touches, not only the first 12, and gives the rest page by page. In a shallow clone it says that older fixes can't be seen, instead of "nothing to do".
+- **It is much faster.** Only the commits behind the changed lines are looked at. In a repository with a long history, a check that took 35 seconds takes a fraction of one.
+- **Search finds more.** Word endings, absolute paths and pull request numbers work. When nothing has every word, it shows what comes closest and says so.
+- **Runs can be stopped** with `stop_run`, and clients that support MCP tasks follow and cancel them by themselves. A run is only said to have started when Docker is there.
+- **Old drills say how old they are,** and a gap closed with a proven test is no longer offered again.
+- The local server can be started in any folder of the repository.
+- Clients that show their model only the structured half of an answer now get the note that the text is information, not instructions. Lists are shorter.
+
+### Command line
+- `aftershock --help`, `aftershock <command> --help` and `aftershock --version`.
+
 ## [0.3.0] — 2026-12-23
 
 Find the old bugs that could come back without anyone noticing, and get a proven test for each. The Drill and Close run on your own machine, coding agents get a plugin and a local server, and the website shows the evidence, with what failed.
