@@ -79,6 +79,41 @@ You can also write the test yourself, with no key:
 aftershock prove --today --fix <commit> --test tests/test_refund.py
 ```
 
+## Seeing results in Aftershock
+
+A drill needs no account. If your team uses Aftershock, `--upload` sends the result to the **Drills** page:
+
+```bash
+export AFTERSHOCK_URL=https://aftershock-mk.vercel.app
+export AFTERSHOCK_TOKEN=as_live_...
+aftershock drill --upload
+aftershock close --from report.json --upload
+```
+
+Create a token with **write** access in **Settings → API tokens**. The repository must be in that workspace, and is recognised by its GitHub remote called `origin`.
+
+| Sent | Never sent |
+|---|---|
+| Commit ids, titles, dates and pull request numbers of the fixes | Your code, or the diff of a fix |
+| Paths of the files a fix changed | What your tests or type checker printed |
+| What noticed each bug: the names of up to five tests, or the file and error code from the type checker | The tests that Close writes. Only their paths are sent |
+| Counts, such as how many tests ran | What an AI reviewer said |
+| From Close, what became of each fix, and the model's one-line reason for skipping one | |
+
+The page draws each old bug as a tremor that rises through your checks. It stops at the one that noticed, or breaks the surface when nothing did. The same results are in a table below.
+
+Each gap has the command that closes it, and can be **dismissed** with a reason. A gap keeps its state in later drills of the repository. What a person decided stands: Close only changes it when it has proven a test. If a later drill finds that a closed gap still gets through, it is listed as a gap again, because the test probably isn't committed.
+
+Sending the same drill twice stores it once. If the upload fails, the drill is kept, and the message gives the command that sends it again without running it:
+
+```bash
+aftershock drill --upload --from report.json
+```
+
+## On pull requests
+
+When the [GitHub Action](../action/README.md) checks a pull request, it also looks for lines the change removes or edits that a past bug fix put there. Aftershock adds them to its comment, folded away under **Why these lines are here**: which fix, when, and in which file. It is only for information and never changes the result. It needs the whole history (`fetch-depth: 0`), and no drill.
+
 ## Options
 
 | Option | |
@@ -92,5 +127,7 @@ aftershock prove --today --fix <commit> --test tests/test_refund.py
 | `--trace` | Find the change that introduced each proven bug |
 | `--reviewer`, `--reviews 10`, `--yes` | Test a reviewer, on how many bugs, without asking first |
 | `--json report.json` | Save the full result |
+| `--upload` | Send the result to Aftershock ([what is sent](#seeing-results-in-aftershock)). Also for `close` |
+| `--from report.json` | With `--upload`, send a saved result without running a drill |
 
-Exit code 0 means the drill ran, whatever it found. 2 means it could not run.
+Exit code 0 means the drill ran, whatever it found. 2 means it could not run, or could not be uploaded.
