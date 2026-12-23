@@ -9,7 +9,7 @@ Results first, then the rules. The rules were written before any of the 20 repos
 | Does it run? | 12 of 20 | **16 of 20** | Pass |
 | Are there enough bugs? | 8 of 20 with 10 or more | **9 of 20** | Pass |
 | Are misses worth fixing? | 5 of 10 applications | **3 of 10** | Fail |
-| Can a reviewer be tested? | 3 repositories with 8 or more | 2 so far, two more being counted | |
+| Can a reviewer be tested? | 3 repositories with 8 or more | **3** | Pass |
 
 Every past fix replayed, every catch and every introducing change is in [`results.json`](results.json). The cards the judges saw and what they answered are in [`judging/`](judging).
 
@@ -28,17 +28,30 @@ So in about 9 of 10 cases, the test that came with a fix is the only thing keepi
 
 **Misses.** New tests were drafted for 13 suspected misses, picking the ones that looked most like real bugs, so this isn't a sample. 9 were proven, and the judges would fix 7, in cookiecutter (2), sqlite-utils (2), httpx (2) and slidev (1). httpx is a library, so it doesn't count for the question. They turned down actual's (a bad amount is refused either way) and umami's (an empty download is harmless). The judges agreed on every card and got all five controls right. Two notes against this result: actual needed a second draft, because the first tested the wrong thing, and actual and umami replayed only 6 and 2 of 20 fixes before time ran out, because their tests take minutes.
 
-**Changes that introduced a bug.** In sqlite-utils and rich, 8 different changes each could be proven to have introduced one. The first count stopped at 12 proven bugs per repository, which isn't in the rules and settled the question by itself, so the unfinished repositories were counted again without it. immer has 8 such bugs but only 2 different changes behind them, so it doesn't qualify. In most other cases the bug is older than the oldest version whose dependencies still install.
+**Changes that introduced a bug.** 9 different changes in commitizen, and 8 each in sqlite-utils and rich, could be proven to have introduced one. The first count stopped at 12 proven bugs per repository, which isn't in the rules and settled the question by itself, so the five unfinished repositories were counted again without it, for up to 25 minutes (70 for h3 and commitizen, which are slow). immer has 8 such bugs but only 2 different changes behind them, so it doesn't qualify, and h3 reached 2. In most other cases the bug is older than the oldest version whose dependencies still install.
 
 **What didn't run.** zod needs a package manager that isn't on npm. mkdocs names its test files in a way the Drill doesn't know (`*_tests.py`). mermaid's tests take more than 10 minutes. prettier's take about five, and none of the three bugs replayed gave a clear answer, so it counts as not run.
 
 **One setting each:** date-fns and actual (`--dir`), slidev (`--install`, to add a build).
 
+## Can Close fill the gaps?
+
+*Pass marks set on 2026-12-23, before any of these tests was drafted.*
+
+Nothing noticed 68 of the past fixes when they were undone. 11 have been tried by hand (see Misses). Close now gets the other 57, all of them, with nobody picking or helping: a model reads the fix, decides whether it was a bug a user could notice, and drafts a test. Running it decides whether it is proven. The same two-judge rules apply, with new planted controls.
+
+| Question | Pass mark |
+|---|---|
+| Do most projects have a real gap? | 8 of the 16 that ran have at least one proven miss both judges would fix (4 do so far) |
+| Are the tests worth having? | Both judges want at least two thirds of the tests Close proves |
+
+If the first fails, finding gaps isn't what v0.3 leads with either.
+
 ## Do fixes lose their tests?
 
 If one test holds back most old bugs, does that test ever go missing? The pass mark was set before looking: at least 5 of the 16 repositories that ran have a fix whose own test was later deleted or weakened, so that the bug could return unnoticed today, and whose original test would still catch it.
 
-**Result: 0 of 16. Fail.** Across each repository's whole history, 322 fixes came with a named test and can still be undone today. 305 of them still have a test with the same checks. The other 17 were run or read one by one: their tests had been moved, reworded or replaced, or were removed because the behaviour changed on purpose. One, in httpx, really was weakened, but its original no longer runs on today's code. Each one is in [`lost-tests.json`](lost-tests.json).
+**Result: 0 of 16. Fail.** Across each repository's whole history, 322 fixes came with a named test and can still be undone today. 305 of them still have at least one test with the same checks. The other 17 were run or read one by one: their tests had been moved, reworded or replaced, or were removed because the behaviour changed on purpose. One, in httpx, really was weakened, but its original no longer runs on today's code. Each one is in [`lost-tests.json`](lost-tests.json).
 
 This covers well-kept public projects, mostly written by people. It says nothing about what coding agents do to tests in the middle of a task.
 
@@ -64,7 +77,7 @@ Five other projects (click, httpie, hono, datasette, excalidraw) were used while
 | Does it run? | 12 of 20 with at most one line of configuration |
 | Are there enough bugs? | 8 of 20 have at least 10 past bugs that can be proven |
 | Are misses worth fixing? | 5 of 10 applications have a proven miss that both judges would fix |
-| Can a reviewer be tested? | On 3 repositories, at least 8 changes each that provably introduced a bug |
+| Can a reviewer be tested? | 3 repositories with 8 or more | **3** | Pass |
 
 "Can be proven" means a test that came with the fix fails without it and passes with it, today or at the time of the fix.
 
