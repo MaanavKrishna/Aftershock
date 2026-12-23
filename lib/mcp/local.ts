@@ -77,6 +77,23 @@ const FIX = z.object({ id: z.string(), date: z.string(), title: z.string(), file
 const seen = (c: Candidate, d: Map<string, DrillResult>, files: Set<string>): z.infer<typeof FIX> => ({ id: id(c.sha), date: c.date, title: c.title, files: c.sources.slice(0, 8), tests: c.tests.filter((t) => files.has(t)).slice(0, 8), held_by: d.has(c.sha) ? HELD[d.get(c.sha)!.outcome] : null });
 const line = (f: z.infer<typeof FIX>) => `- ${f.id} ${f.date} ${f.title}${f.held_by ? ` [held by: ${f.held_by}]` : ""}`;
 
+/** Past fixes whose lines this branch or the uncommitted changes remove or edit. Reads git only. */
+export async function touchedFixes(ctx: LocalCtx, files?: string[]) {
+  const head = await headOf(ctx);
+  const base = (await ctx.repo.base()) ?? head;
+  const [fixes, drilled, today] = [new Map((await fixesOf(ctx)).map((c) => [c.sha, c])), await lastDrill(ctx), await ctx.repo.files(head)];
+  const old = [...linesBeforeFix(await ctx.repo.since(base))].filter(([f]) => !files || files.includes(f)).slice(0, 60);
+  const at = new Map<string, Set<string>>();
+  for (const [file, lines] of old) {
+    for (const { sha, line: n } of await ctx.repo.blameLines(base, file, lines.slice(0, 2_000))) {
+      const landed = fixes.has(sha) ? sha : await ctx.repo.landed(sha, head);
+      if (landed && fixes.has(landed)) at.set(landed, (at.get(landed) ?? new Set()).add(`${file}:${n}`));
+    }
+  }
+  const touched = [...at].map(([sha, where]) => ({ ...seen(fixes.get(sha)!, drilled, today), in: [...where].slice(0, 6) })).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12);
+  return { touched, looked: old.length > 0 };
+}
+
 const tool = <I extends z.ZodType>(t: Omit<Tool<LocalCtx>, "run" | "input"> & { input: I; run: (a: z.infer<I>, ctx: LocalCtx) => Promise<ToolResult> }) => t as unknown as Tool<LocalCtx>;
 const NEXT = z.string().describe("What to do next");
 
@@ -84,24 +101,14 @@ export const LOCAL_TOOLS: Tool<LocalCtx>[] = [
   tool({
     name: "check_change",
     title: "Which past bugs does this change touch?",
-    description: "Call this before you finish a change. It looks at the uncommitted changes and says which of the lines you removed or edited were put there by past bug fixes, so you can keep what they do. Reads git only and takes seconds.",
-    input: z.object({ files: z.array(z.string().max(500)).max(500).optional().describe("Only these files. Leave out for every uncommitted change") }),
+    description: "Call this before you finish a change. It looks at your uncommitted changes and this branch's own commits, and says which of the lines you removed or edited were put there by past bug fixes, so you can keep what they do. Reads git only and takes seconds.",
+    input: z.object({ files: z.array(z.string().max(500)).max(500).optional().describe("Only these files. Leave out for everything you changed") }),
     output: z.object({ touched: z.array(FIX.extend({ in: z.array(z.string()).describe("Where, as file:line before your change") })), next_step: NEXT }),
     readOnly: true,
     async run({ files }, ctx) {
-      const head = await headOf(ctx);
-      const [fixes, drilled, today] = [new Map((await fixesOf(ctx)).map((c) => [c.sha, c])), await lastDrill(ctx), await ctx.repo.files(head)];
-      const old = [...linesBeforeFix(await ctx.repo.uncommitted())].filter(([f]) => !files || files.includes(f)).slice(0, 60);
-      const at = new Map<string, Set<string>>();
-      for (const [file, lines] of old) {
-        for (const { sha, line: n } of await ctx.repo.blameLines(head, file, lines.slice(0, 2_000))) {
-          const landed = fixes.has(sha) ? sha : await ctx.repo.landed(sha, head);
-          if (landed && fixes.has(landed)) at.set(landed, (at.get(landed) ?? new Set()).add(`${file}:${n}`));
-        }
-      }
-      const touched = [...at].map(([sha, where]) => ({ ...seen(fixes.get(sha)!, drilled, today), in: [...where].slice(0, 6) })).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12);
+      const { touched, looked } = await touchedFixes(ctx, files);
       const next = touched.length ? "Read each with get_incident, make sure your change keeps what the fix did, and run the tests it names." : "Nothing to do. This does not mean the change is safe, only that it touches no line of a known fix.";
-      return { text: touched.length ? [`You changed lines that ${touched.length} past bug ${touched.length === 1 ? "fix" : "fixes"} put there. ${NOTE}`, ...touched.map((t) => `${line(t)}\n  at ${t.in.join(", ")}${t.tests.length ? `\n  tests: ${t.tests.join(", ")}` : ""}`), "", next].join("\n") : `${old.length ? "None of the lines you changed came from a known bug fix." : "There are no uncommitted changes to existing lines."} ${next}`, data: { touched, next_step: next } };
+      return { text: touched.length ? [`You changed lines that ${touched.length} past bug ${touched.length === 1 ? "fix" : "fixes"} put there. ${NOTE}`, ...touched.map((t) => `${line(t)}\n  at ${t.in.join(", ")}${t.tests.length ? `\n  tests: ${t.tests.join(", ")}` : ""}`), "", next].join("\n") : `${looked ? "None of the lines you changed came from a known bug fix." : "No existing line has changed."} ${next}`, data: { touched, next_step: next } };
     },
   }),
   tool({

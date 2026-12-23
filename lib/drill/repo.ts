@@ -63,8 +63,16 @@ export class RepoReader {
     const out = (await this.git("blame", "-w", "-M", "--porcelain", ...lines.flatMap((n) => ["-L", `${n},${n}`]), sha, "--", path)) ?? "";
     return [...out.matchAll(/^([0-9a-f]{40}) \d+ (\d+)/gm)].map((m) => ({ sha: m[1], line: Number(m[2]) }));
   };
-  /** Everything changed since the last commit, staged or not. */
-  uncommitted = async () => (await this.git("diff", ...PLAIN_DIFF, "--unified=3", "HEAD", "--")) ?? "";
+  /** Where the work at hand started: this branch's own commits count as part of it, unless there are too many to be one piece of work. */
+  base = async (): Promise<string | null> => {
+    const head = await this.resolve("HEAD");
+    const main = (await this.resolve("refs/remotes/origin/HEAD")) ?? (await this.resolve("refs/remotes/origin/main")) ?? (await this.resolve("refs/remotes/origin/master"));
+    const from = main && head ? ((await this.git("merge-base", main, head)) ?? "").trim() : "";
+    if (!from || from === head) return head;
+    return Number(await this.git("rev-list", "--count", `${from}..HEAD`)) <= 50 ? from : head;
+  };
+  /** Everything changed since a commit, committed or not. */
+  since = async (sha: string) => (await this.git("diff", ...PLAIN_DIFF, "--unified=3", sha, "--")) ?? "";
   diffOf = async (from: string, to: string, paths: string[]) => (paths.length ? ((await this.git("diff", ...PLAIN_DIFF, "--unified=3", from, to, "--", ...paths)) ?? "") : "");
   /** Where git keeps something of ours, outside the files it tracks. */
   gitPath = async (name: string) => ((await this.git("rev-parse", "--git-path", name)) ?? `.git/${name}`).trim();

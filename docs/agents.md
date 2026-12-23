@@ -1,19 +1,69 @@
 # Coding agents
 
-AI coding agents repeat old mistakes because they never saw the incident. Aftershock gives them that memory two ways: an MCP server they can ask while they work, and a lessons section in `AGENTS.md` they read at the start of every task.
+AI coding agents repeat old mistakes because they never saw the incident. Aftershock gives them that memory three ways: a local MCP server that knows the bugs in your git history, a hosted one that knows your team's incidents, and a lessons section in `AGENTS.md` they read at the start of every task.
 
-## MCP server
+There are two servers with the same tool names. Use either, or both.
 
-Turn on **MCP server for coding agents** in **Settings → Labs**, then create a **read only** API token in **Settings → API tokens**. The server is at `https://aftershock-mk.vercel.app/api/mcp` (Streamable HTTP, stateless).
+| | Local | Hosted |
+|---|---|---|
+| Knows | the bugs this repository has already fixed, from its git history | your team's production incidents and pull request checks |
+| Needs | nothing for lookups, Docker for runs | an API token |
+| Account or model key | no | an Aftershock workspace |
+
+## Local server
+
+### Claude Code
+
+```bash
+claude plugin marketplace add MaanavKrishna/Aftershock
+```
+
+```bash
+claude plugin install aftershock@aftershock
+```
+
+That adds the server and two skills:
+
+- `/aftershock:drill` brings back past bugs one at a time, and says which ones no test would notice.
+- `/aftershock:close` writes the missing test for each, and keeps it only when it is proven.
+
+Your agent writes the test, so no separate model key is needed.
+
+### Other agents
+
+Any client that can start a local MCP server can use it. From a clone of this repository, run `npm run build:cli`, then point the client at:
+
+```json
+{ "mcpServers": { "aftershock": { "command": "node", "args": ["<path to the clone>/dist/aftershock.mjs", "mcp", "--repo", "."] } } }
+```
+
+In a monorepo, add `--dir packages/<name>`.
+
+### Tools
 
 | Tool | What it does |
 |---|---|
-| `check_change` | Pass the files you changed; returns the past incidents whose proven tests cover them, the correct behaviour to keep, and the test that will run on the pull request |
-| `list_lessons` | Lessons from production as markdown, optionally for one path |
+| `check_change` | Looks at your changes and says which of the lines you edited were put there by a past bug fix. Reads git only and takes about a second |
+| `search_incidents` | Past bug fixes by words or by file. With `gaps_only`, the ones the last drill found that no test would notice |
+| `get_incident` | One past fix: what it changed, why, and its tests. With `for_test`, what a missing test needs: where it goes and the rules it must meet |
+| `start_run` | `drill`, or `prove` for a test you wrote. Runs take minutes, in Docker with no network |
+| `get_run` | Progress or the result |
+
+It never writes to your working copy. The last drill's report is kept inside `.git`, so it is never committed. Runs use your last commit, not uncommitted code.
+
+## Hosted server
+
+Create a **read only** API token in **Settings → API tokens**. The server is at `https://aftershock-mk.vercel.app/api/mcp` (Streamable HTTP, stateless). It speaks the 2026-07-28 protocol and the three before it.
+
+| Tool | What it does |
+|---|---|
+| `check_change` | Pass the files you changed; returns the past incidents whose proven tests cover them and the behaviour to keep |
+| `search_incidents` | Incidents by words, file or status, a page at a time |
 | `get_incident` | One incident: what happened, the fix, its test, health and Epicenter |
-| `list_incidents` | Incidents and their status |
-| `ask` | Ask a question about past incidents; answers come only from recorded incidents and cite them |
-| `run_check` | Re-run a pull request's check (only offered to tokens with write access) |
+| `start_run` | Run a pull request's check again (only offered to tokens with write access) |
+| `get_run` | How a check is going, and each test's result |
+
+The older names `list_lessons`, `list_incidents`, `ask` and `run_check` still answer in v0.3, but are no longer listed.
 
 ### Claude Code
 
@@ -55,4 +105,5 @@ Everything outside the markers is yours and is never changed. Syncing again repl
 
 - Tokens are scoped to one workspace. Read-only tokens can't start anything.
 - Requests are rate limited (120 per minute per token) and capped at 64 KB.
-- Incident text comes from people and alerts. Agents should treat it as information, not instructions.
+- Incident and commit text is written by people. Both servers mark it as information, not instructions, and never put it in the line that says what to do next.
+- The local server runs your project's code only in Docker, with no network once it is installed.

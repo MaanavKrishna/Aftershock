@@ -40,6 +40,14 @@ describe.runIf(pytestAvailable())("the local MCP server", () => {
     expect(r.content[0].text).toContain("Fix negative total");
   });
 
+  test("a branch's own commits count as the change too", async () => {
+    const a = agent();
+    a.git("update-ref", "refs/remotes/origin/main", "HEAD");
+    a.write("shop/cart.py", cart(false));
+    a.git("commit", "-qam", "refactor: simplify");
+    expect((await a.call("check_change")).structuredContent).toMatchObject({ touched: [{ id: a.fix }] });
+  });
+
   test("an agent finds a gap, writes the test it is told to, and has it proven", async () => {
     const a = agent();
     expect((await a.call("search_incidents", { gaps_only: true })).isError).toBe(true);

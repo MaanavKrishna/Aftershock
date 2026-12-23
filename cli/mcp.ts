@@ -40,7 +40,7 @@ export async function runMcp(a: Extract<Args, { command: "mcp" }>, input: NodeJS
 }
 
 /** Reads settings when a tool needs them, so the server starts at once and a problem reaches the agent as a tool's answer. */
-export function localContext(a: Pick<Extract<Args, { command: "mcp" }>, "repo" | "dir" | "install" | "framework">): LocalCtx {
+export function localContext(a: Omit<Extract<Args, { command: "mcp" }>, "command">): LocalCtx {
   const dir = path.resolve(a.repo);
   const repo = new RepoReader(dir);
   let recipe: Promise<Recipe> | undefined;

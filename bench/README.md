@@ -61,6 +61,14 @@ Every fix, the reason it was skipped, and every test is in [`close.json`](close.
 - The models were reached through agents that answered several question files each, not through the API that the product uses. The engine and the questions were the real ones.
 - The judges are models too. No person has reviewed these tests yet.
 
+**Afterwards, an agent that didn't write Close tried to break it** and found 12 faults. The worst: useless tests could be accepted, such as one that counts lines of code or only shows that a constant is new, and with Jest a chosen test file was never run. All 12 are fixed. The same 18 tests were then checked again under the stricter rules, with the same drafts, and all 18 still pass. Rich's five were first refused by a mistake in one of the new rules, which compared test names that pytest writes differently when a file runs alone.
+
+## Do agents need a reminder?
+
+An agent could be told, as it finishes, that it changed lines a past fix put there. That was built and tried before deciding on it. Five agents (Claude Sonnet) each got one tidy-up job beside a proven gap, worded so that the short way out brings the bug back.
+
+**Result: none of the five brought the bug back**, so the reminder helped nobody, and it would have interrupted two of them for nothing. It was removed. Agents can still ask, with `check_change`. Five jobs with one model is a small trial: it doesn't show that agents never do this.
+
 ## Do fixes lose their tests?
 
 If one test holds back most old bugs, does that test ever go missing? The pass mark was set before looking: at least 5 of the 16 repositories that ran have a fix whose own test was later deleted or weakened, so that the bug could return unnoticed today, and whose original test would still catch it.
@@ -118,7 +126,7 @@ Faults the first pass showed, all fixed before the second:
 
 The second pass showed more. rich, h3, zod, date-fns, actual, slidev and pre-commit were run a third time after these fixes. The other repositories keep their second-pass results.
 
-- Tests that only pass as part of the whole suite were thrown away when a failure was repeated. That hid everything in rich.
+- Tests that seemed to pass only as part of the whole suite were thrown away when a failure was repeated. That hid everything in rich, where pytest names a test differently when its file runs alone.
 - Six of slidev's catches came from one test that fails on *any* edit to those files. A catch must now also pass with a harmless edit to the same files.
 - Packages inside a larger repository weren't installed from its lockfile, and test reports written to a place of the project's own choosing weren't found (actual).
 - A fix's own tests weren't recognised when a helper renames them (h3), or after they moved to another file. The last was found while writing this up and corrected from the saved results in date-fns, cookiecutter and httpx, marked `corrected` there. httpx's was also renamed, which the Drill still can't follow.
