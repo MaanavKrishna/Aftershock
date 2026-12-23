@@ -32,6 +32,8 @@ So in about 9 of 10 cases, the test that came with a fix is the only thing keepi
 
 **What didn't run.** zod needs a package manager that isn't on npm. mkdocs names its test files in a way the Drill doesn't know (`*_tests.py`). mermaid's tests take more than 10 minutes. prettier's take about five, and none of the three bugs replayed gave a clear answer, so it counts as not run.
 
+Two of these were the Drill's fault and are fixed since: it now knows `*_tests.py`, and a run killed for using too much memory, as prettier's were, is repeated with more. Run again on 2026-12-23, prettier gave a clear answer for the one bug there was time for: only its own test noticed (`4214da9`). That run came after the count, so no number on this page includes it.
+
 **One setting each:** date-fns and actual (`--dir`), slidev (`--install`, to add a build).
 
 ## Can Close fill the gaps?
