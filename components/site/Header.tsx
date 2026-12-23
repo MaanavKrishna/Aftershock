@@ -8,13 +8,13 @@ import { MobileMenu } from "./MobileMenu";
 export const NAV = [
   ["/product", "Product"],
   ["/agents", "Agents"],
-  ["/evidence", "Evidence"],
+  ["/bench", "Results"],
   ["/connect", "Integrations"],
   ["/pricing", "Pricing"],
   ["/docs", "Docs"],
 ] as const;
 
-/** Glass header: wordmark, sections, theme, sign in and the install link. */
+/** Glass header: wordmark, sections, theme, sign in and the way to try it. */
 export function Header() {
   return (
     <header className="glass sticky top-0 z-30 border-b border-border">
@@ -30,7 +30,7 @@ export function Header() {
           <ThemeToggle />
           <Link href="/signin" className="hidden min-h-10 items-center rounded-control px-3 text-ui font-medium text-fg-2 no-underline transition-colors duration-150 hover:text-fg sm:inline-flex">Sign in</Link>
           <span className="ml-1 hidden sm:inline-flex">
-            <ButtonLink href="/signin" size="sm">Install on GitHub</ButtonLink>
+            <ButtonLink href="/docs/drill" size="sm">Run the Drill</ButtonLink>
           </span>
           <MobileMenu items={NAV} />
         </div>

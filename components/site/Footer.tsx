@@ -3,8 +3,8 @@ import { LogoMark } from "@/components/ui/Logo";
 import { Github } from "@/components/ui/icons";
 
 const COLUMNS: [string, [string, string][]][] = [
-  ["Product", [["/product", "Tour"], ["/connect", "Integrations"], ["/agents", "Coding agents"], ["/evidence", "Audit evidence"], ["/pricing", "Pricing"], ["/compare", "Compare"]]],
-  ["Learn", [["/docs", "Docs"], ["/changelog", "Changelog"], ["/security", "Security"], ["https://github.com/MaanavKrishna/Aftershock", "Source on GitHub"]]],
+  ["Product", [["/product", "Drill, Close, Guard"], ["/agents", "Coding agents"], ["/bench", "Results"], ["/connect", "Integrations"], ["/evidence", "Audit evidence"], ["/pricing", "Pricing"], ["/compare", "Compare"]]],
+  ["Learn", [["/docs", "Docs"], ["/docs/drill", "The Drill"], ["/changelog", "Changelog"], ["/security", "Security"], ["https://github.com/MaanavKrishna/Aftershock", "Source on GitHub"]]],
   ["Legal", [["/privacy", "Privacy"], ["/terms", "Terms"], ["https://github.com/MaanavKrishna/Aftershock/blob/main/SECURITY.md", "Report a vulnerability"]]],
 ];
 
@@ -19,7 +19,7 @@ export function Footer() {
             <LogoMark size={24} accent />
             Aftershock
           </span>
-          <p className="m-0 max-w-[30ch] text-callout text-fg-3">Incident memory for your codebase. Open source under Apache 2.0.</p>
+          <p className="m-0 max-w-[30ch] text-callout text-fg-3">Finds the old bugs that could come back unnoticed, and gets a proven test for each. Open source under Apache 2.0.</p>
           <a href="https://github.com/MaanavKrishna/Aftershock" rel="noopener" aria-label="Aftershock on GitHub" className="inline-flex h-10 w-10 items-center justify-center rounded-control border border-border text-fg-2 transition-colors duration-150 hover:bg-s2 hover:text-fg">
             <Github size={18} />
           </a>
@@ -41,8 +41,8 @@ export function Footer() {
       </div>
       <div className="border-t border-border-soft">
         <div className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center justify-between gap-3 px-4 py-6 text-caption text-fg-3 sm:px-6">
-          <span>Free for open source and teams up to five committers.</span>
-          <span className="font-mono">Every incident becomes a test.</span>
+          <span>Free during the beta.</span>
+          <span className="font-mono">Running the test decides.</span>
         </div>
       </div>
     </footer>

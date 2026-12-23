@@ -6,7 +6,7 @@ Quiet surfaces, one instrument. Aftershock's interface follows Apple's restraint
 
 1. **Colour means something.** Proven, recur, safe, inconclusive and flaky are verdict colours, and nothing else uses them. Signal blue marks what you can act on: links, focus, the main call to action. Everything else is neutral.
 2. **Never colour alone.** Every verdict has an icon, a word and a tint (`Verdict`).
-3. **Motion confirms, never decorates** in the app. Effects are allowed on marketing pages, at three moments: an incident hits, a test is proven, a pull request is guarded.
+3. **Motion confirms, never decorates** in the app. Effects are allowed on marketing pages, at three moments: a bug comes back, a test is proven, a pull request is guarded.
 4. **One measure, one rhythm.** A 4px spacing grid, three surface levels, hairline borders.
 5. **Both themes are first class.** Dark is the hero; light is fully supported and follows the system unless the toggle sets it.
 
@@ -68,7 +68,7 @@ From [`lib/motion.ts`](../lib/motion.ts), using `motion` under `MotionRoot` (red
 
 Timed transitions use `ease-fl` (cubic-bezier(.22, 1, .36, 1)): 120ms hover, 200ms UI changes, 320ms entrances, exits about 70% of that. Animate transform and opacity only. Under reduced motion, springs become short fades and effects show their final frame.
 
-**Marketing effects (allowed):** the seismic hero (a trace drawn once under a spotlight), the bento grid with one card glow, a moving border on the single primary call to action, a dot grid that fades to the edges, one text reveal in the hero.
+**Marketing effects (allowed):** the hero drawing (one bug's trace, drawn once under a spotlight, past a dot for each test and stopped by the new one), a moving border on the single primary call to action, a dot grid that fades to the edges, one text reveal in the hero.
 **Banned everywhere:** meteors, vortex, sparkles, aurora, 3D cards, globes, WebGL, cursor followers, parallax heroes, looping motion in the app.
 
 ## Components

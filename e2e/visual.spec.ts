@@ -17,8 +17,8 @@ const SWEEP = process.env.VISUAL_SWEEP === "1";
 type Theme = "light" | "dark";
 
 const PUBLIC_ROUTES = [
-  "/", "/product", "/agents", "/evidence", "/connect", "/connect/sentry", "/pricing", "/security", "/compare",
-  "/changelog", "/docs", "/docs/integrations", "/privacy", "/terms", "/signin", "/styleguide",
+  "/", "/product", "/agents", "/bench", "/evidence", "/connect", "/connect/sentry", "/pricing", "/security", "/compare",
+  "/changelog", "/docs", "/docs/drill", "/docs/integrations", "/privacy", "/terms", "/signin", "/styleguide",
 ];
 const APP_ROUTES = [
   "/overview", "/incidents", "/incidents/new", "/incidents/12", "/incidents/12/travel", "/incidents/12/evidence",

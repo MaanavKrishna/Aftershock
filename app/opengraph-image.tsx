@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Aftershock: every incident becomes a test. Git history proves it.";
+export const alt = "Aftershock: if an old bug came back, would your tests notice?";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -37,8 +37,8 @@ export default function OpenGraph() {
           Aftershock
         </div>
         <div style={{ display: "flex", flexDirection: "column", fontSize: 76, fontWeight: 700, letterSpacing: -2.5, lineHeight: 1.04 }}>
-          <span>Every incident becomes a test.</span>
-          <span style={{ color: T.fg2 }}>Git history proves it.</span>
+          <span>If an old bug came back,</span>
+          <span style={{ color: T.fg2 }}>would your tests notice?</span>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <svg width={W} height="120" viewBox={`0 0 ${W} 120`}>

@@ -453,7 +453,6 @@ code,
     animation: none;
   }
 }
-/* Wipes a label in from the left; text keeps full contrast while it appears. */
 @keyframes fl-wipe {
   from {
     clip-path: inset(0 100% 0 0);
@@ -462,8 +461,9 @@ code,
     clip-path: inset(0 0 0 0);
   }
 }
-@utility trace-label {
-  animation: fl-wipe 420ms var(--ease-fl) var(--trace-delay, 0ms) both;
+/* Marks things as passed, left to right, in step with a trace. */
+@utility trace-pass {
+  animation: fl-wipe var(--trace-dur, 900ms) linear var(--trace-delay, 0ms) both;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
@@ -485,48 +485,6 @@ code,
   animation: fl-word 700ms var(--ease-fl) var(--word-delay, 0ms) both;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
-  }
-}
-
-/* Bento card spotlight: one glow per card, following the pointer (set by components/site/Spotlight.tsx). */
-@utility spotlight-card {
-  position: relative;
-  isolation: isolate;
-  &::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    background: radial-gradient(380px circle at var(--spot-x, 50%) var(--spot-y, 0%), color-mix(in oklab, var(--fl-signal) 11%, transparent), transparent 65%);
-    opacity: 0;
-    transition: opacity 320ms var(--ease-fl);
-    pointer-events: none;
-  }
-  &::after {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    padding: 1px;
-    background: radial-gradient(240px circle at var(--spot-x, 50%) var(--spot-y, 0%), color-mix(in oklab, var(--fl-signal) 55%, transparent), transparent 70%);
-    -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-    opacity: 0;
-    transition: opacity 320ms var(--ease-fl);
-    pointer-events: none;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    &:hover::before,
-    &:hover::after {
-      opacity: 1;
-    }
-  }
-  @media (forced-colors: active) {
-    &::before,
-    &::after {
-      display: none;
-    }
   }
 }
 

@@ -1,89 +1,80 @@
 import type { Metadata } from "next";
-import { Check, Cross, Half } from "@/components/ui/icons";
-import { Band, PageHero, SectionHead } from "@/components/site/Section";
+import Link from "next/link";
+import { Band, C, MoreLink, PageHero, SectionHead } from "@/components/site/Section";
+import { SOURCES, SOURCE_IDS } from "@/lib/integrations/sources";
 
-export const metadata: Metadata = { title: "Compare", description: "How Aftershock differs from AI test generators, code review bots and incident platforms.", alternates: { canonical: "/compare" } };
+export const metadata: Metadata = { title: "Compare", description: "What Aftershock does that your tests, coverage, review bots and incident tools don’t, and when to use those instead.", alternates: { canonical: "/compare" } };
 
-const KINDS: { title: string; examples: string; does: string; differs: string; together: string }[] = [
-  { title: "AI test generators and AI debugging", examples: "Assistants that write tests or propose fixes from an error", does: "Generate tests or fixes quickly, often from a stack trace or a diff.", differs: "Aftershock keeps a test only after it fails on the commit before the fix and passes on the fix, three runs each, and then runs it on every relevant pull request from then on.", together: "Use them to write code; use Aftershock to prove which tests actually capture an incident." },
-  { title: "Code review bots", examples: "Bots that comment on pull requests", does: "Read a diff and give an opinion about it.", differs: "Aftershock’s check is the result of running proven tests. A Recur verdict means a test that once reproduced a real incident failed again.", together: "Reviews catch new problems; Aftershock stops old ones coming back." },
-  { title: "Incident management platforms", examples: "PagerDuty, incident.io, Rootly, Opsgenie", does: "Page people, coordinate the response and record the postmortem.", differs: "Aftershock starts where they stop: it turns the postmortem into an executable test tied to the fix.", together: "Connect them as alert sources. Incidents open in Aftershock and wait for their fix." },
-  { title: "Error monitoring", examples: "Sentry, Datadog", does: "Detect errors in production and group them.", differs: "Aftershock doesn’t detect errors. It remembers the ones you fixed and guards against them in review.", together: "Connect them as alert sources; a merged pull request that changes the files an alert points at is suggested as its fix." },
+const QUESTIONS: [tool: string, question: string, ours?: boolean][] = [
+  ["Your test suite", "Does the code do what we tested?"],
+  ["Code coverage", "Which lines ran while the tests did?"],
+  ["Mutation testing", "Would the tests notice a small made-up change?"],
+  ["AI test generators", "What tests could this code have?"],
+  ["Code review, by people or bots", "Does this change look right?"],
+  ["Error monitoring", "What is breaking in production?"],
+  ["Incident tools", "Who is dealing with it, and what did we learn?"],
+  ["Aftershock", "If a bug we already fixed came back, would anything notice?", true],
 ];
 
-type Mark = "yes" | "no" | "partly";
-const TABLE: [string, Mark, Mark, Mark, Mark][] = [
-  ["Test is proven against git history (fails before the fix, passes on it)", "yes", "no", "no", "no"],
-  ["Runs on every relevant pull request", "yes", "partly", "yes", "no"],
-  ["Plain test file you keep if you leave", "yes", "yes", "no", "no"],
-  ["Finds the commit that introduced the bug", "yes", "no", "no", "no"],
-  ["Signed evidence for audits", "yes", "no", "no", "partly"],
+const KINDS: { title: string; differs: string; together: string }[] = [
+  { title: "Coverage and mutation testing", differs: "Aftershock uses real bugs from your history instead of made-up ones. It only looks at bugs you have had, so it says nothing about the rest of your code.", together: "Use coverage to find code with no tests at all. Use the Drill to find old bugs with no guard." },
+  { title: "AI test generators", differs: "Aftershock starts from a bug that really happened, and keeps a test only when it fails with that bug and passes without it, three times each. It writes one test per gap, not a suite.", together: "Generate tests with whatever you like. aftershock prove tells you if one catches a given bug." },
+  { title: "Code review bots", differs: "A review is an opinion about a change. Aftershock’s answer comes from running tests, so it can’t comment on design, naming or bugs nobody has seen before.", together: "Let reviews look for new problems, and Aftershock for old ones. The Drill can also show your review bot past bugs, to see what it notices." },
+  { title: "Error monitoring and incident tools", differs: "Aftershock doesn’t detect errors, page anyone or run a response. It starts when the fix merges, and turns the incident into a test.", together: "Connect them as alert sources. Incidents open in Aftershock and wait for their fix." },
 ];
-const MARKS: Record<Mark, { Icon: typeof Check; word: string; cls: string }> = {
-  yes: { Icon: Check, word: "Yes", cls: "text-fg" },
-  no: { Icon: Cross, word: "No", cls: "text-fg-3" },
-  partly: { Icon: Half, word: "Partly", cls: "text-fg-2" },
-};
+
+const NOT: string[] = [
+  "Your tests don’t use pytest, Vitest or Jest, and you want the Drill. It can’t run them yet.",
+  "Your tests need live services. Runs have no network.",
+  "Your project is young, or its history was squashed away. There are few old bugs to bring back.",
+  "You want a number for how good your tests are. The Drill gives counts and refuses to turn them into a score.",
+];
 
 export default function Compare() {
   return (
     <>
-      <PageHero eyebrow="Compare" title="Where Aftershock fits next to what you already use." lede={<>
-        <p className="m-0">Aftershock does one thing the others don’t: it proves a lesson against your own git history, then guards every pull request with it. Most teams use it alongside these tools, not instead of them.</p>
-        <p className="m-0 mt-4 text-callout text-fg-3">Last checked 24 October 2026. Products change; tell us on GitHub if something here is out of date.</p>
+      <PageHero eyebrow="Compare" title="The question your other tools don’t ask." lede={<>
+        <p className="m-0">Most teams will use Aftershock beside these tools, not instead of them. We found no other tool that does all of this: bring your real past bugs back, show what notices, and prove a test for each gap.</p>
+        <p className="m-0 mt-4 text-callout text-fg-3">Know one, or see something wrong here? <a className="text-signal" href="https://github.com/MaanavKrishna/Aftershock/issues" rel="noopener">Tell us on GitHub</a>.</p>
       </>} />
-      <Band labelledBy="table-h">
-        <SectionHead id="table-h" title="Proof, not opinion." lede="AI test generators write tests nobody checked against history. Review bots comment. Incident tools stop at the postmortem. Aftershock is the part that makes the lesson executable." />
-        <div className="overflow-x-auto rounded-card border border-border bg-s1 shadow-e1">
-          <table className="w-full min-w-[720px] border-collapse text-left text-ui">
-            <caption className="sr-only">How Aftershock compares with other kinds of tools</caption>
-            <thead>
-              <tr className="border-b border-border bg-s2 text-callout text-fg-2">
-                <th scope="col" className="px-5 py-3 font-medium">What you get</th>
-                <th scope="col" className="px-5 py-3 font-semibold text-fg">Aftershock</th>
-                <th scope="col" className="px-5 py-3 font-medium">AI test generators</th>
-                <th scope="col" className="px-5 py-3 font-medium">Code review bots</th>
-                <th scope="col" className="px-5 py-3 font-medium">Incident platforms</th>
-              </tr>
-            </thead>
-            <tbody>
-              {TABLE.map(([what, ...cells]) => (
-                <tr key={what} className="border-t border-border-soft first:border-t-0">
-                  <th scope="row" className="max-w-[340px] px-5 py-4 font-medium text-fg">{what}</th>
-                  {cells.map((c, j) => {
-                    const m = MARKS[c];
-                    return (
-                      <td key={j} className={`px-5 py-4 ${m.cls} ${j === 0 ? "bg-s2/60 font-medium" : ""}`}>
-                        <span className="inline-flex items-center gap-1.5"><m.Icon size={14} />{m.word}</span>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <Band tone="s1" labelledBy="q-h">
+        <SectionHead id="q-h" title="What each tool answers" />
+        <dl className="m-0 flex flex-col">
+          {QUESTIONS.map(([tool, q, ours]) => (
+            <div key={tool} className={`grid gap-x-10 gap-y-1 border-t py-5 md:grid-cols-[18rem_1fr] md:items-baseline ${ours ? "border-fg" : "border-border-soft"}`}>
+              <dt className={`text-body ${ours ? "font-semibold text-fg" : "text-fg-2"}`}>{tool}</dt>
+              <dd className={`m-0 text-title-2 ${ours ? "font-semibold text-fg" : "text-fg-2"}`}>{q}</dd>
+            </div>
+          ))}
+        </dl>
       </Band>
-      <Band tone="s1" labelledBy="kinds-h">
-        <SectionHead id="kinds-h" title="By kind of tool" />
-        <div className="flex flex-col gap-4">
+      <Band labelledBy="kinds-h">
+        <SectionHead id="kinds-h" title="Side by side" />
+        <div className="flex flex-col">
           {KINDS.map((k) => (
-            <article key={k.title} className="grid gap-6 rounded-stage border border-border bg-canvas p-6 sm:p-8 lg:grid-cols-[1fr_2.2fr]">
-              <div className="flex flex-col gap-1.5">
-                <h3 className="m-0 text-title-2 font-semibold text-fg">{k.title}</h3>
-                <p className="m-0 text-callout text-fg-3">{k.examples}</p>
-              </div>
-              <dl className="m-0 grid gap-6 sm:grid-cols-3">
-                {[["What they do", k.does], ["What’s different", k.differs], ["Together", k.together]].map(([t, d], j) => (
-                  <div key={t} className={`flex flex-col gap-1.5 ${j === 1 ? "sm:border-x sm:border-border-soft sm:px-6" : ""}`}>
-                    <dt className={`text-callout font-medium ${j === 1 ? "text-fg" : "text-fg-3"}`}>{t}</dt>
-                    <dd className="m-0 text-body text-fg-2">{d}</dd>
-                  </div>
-                ))}
-              </dl>
+            <article key={k.title} className="grid gap-x-10 gap-y-5 border-t border-border py-8 lg:grid-cols-[18rem_1fr_1fr]">
+              <h3 className="m-0 text-title-3 font-semibold text-fg">{k.title}</h3>
+              {[["What’s different", k.differs], ["Together", k.together]].map(([t, d]) => (
+                <div key={t} className="flex flex-col gap-1.5">
+                  <p className="m-0 text-callout font-medium text-fg-3">{t}</p>
+                  <p className="m-0 max-w-[52ch] text-body text-fg-2">{d.split("aftershock prove").flatMap((p, i) => (i ? [<C key={i}>aftershock prove</C>, p] : [p]))}</p>
+                </div>
+              ))}
             </article>
           ))}
         </div>
+        <p className="m-0 border-t border-border pt-6 text-callout text-fg-3">
+          Alert sources you can connect: {SOURCE_IDS.map((id) => SOURCES[id].label).join(", ")}. See <Link href="/connect" className="text-signal">integrations</Link>.
+        </p>
+      </Band>
+      <Band tone="s1" labelledBy="not-h">
+        <div className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
+          <SectionHead id="not-h" title="When it isn’t for you" />
+          <ul className="m-0 flex list-none flex-col p-0">
+            {NOT.map((t) => <li key={t} className="border-t border-border-soft py-5 text-lede text-fg-2">{t}</li>)}
+          </ul>
+        </div>
+        <div className="mt-4"><MoreLink href="/bench">What it found, and what it didn’t</MoreLink></div>
       </Band>
     </>
   );

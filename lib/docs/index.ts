@@ -7,6 +7,7 @@ export type DocPage = { slug: string; file: string; title: string; group: "Start
 /** The docs site is rendered from the repository's own docs/*.md, so there is one source of truth. */
 export const DOCS: DocPage[] = [
   { slug: "", file: "quickstart.md", title: "Quickstart", group: "Start" },
+  { slug: "drill", file: "drill.md", title: "The Drill", group: "Start" },
   { slug: "concepts", file: "concepts.md", title: "Core concepts", group: "Start" },
   { slug: "setup", file: "setup.md", title: "Setup on Vercel", group: "Guides" },
   { slug: "self-hosting", file: "self-hosting.md", title: "Self-hosting with Docker", group: "Guides" },
