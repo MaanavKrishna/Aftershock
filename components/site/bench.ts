@@ -72,9 +72,11 @@ const HAND_SYMPTOMS: Record<string, string> = {
   "89599a9": "With both verify=False and cert=..., the client certificate is never sent, and nothing says so.",
   d4ac8b56: "`npm init slidev` prints \"[object Object] install\", and answering yes tries to run a command with that name.",
 };
+/** One reason in close.json only makes sense beside its fix, so it is told in full here. */
+const RETOLD: Record<string, string> = { "987c6e66": "When any other module called attr is on the path, rich.pretty.pprint of ordinary objects raises AttributeError: module 'attr' has no attribute 'has'." };
 const titleOf = (repo: string, fix: string) => REPOS.find((r) => r.name === repo)?.results.find((f) => f.fix.startsWith(fix) || fix.startsWith(f.fix))?.title ?? "";
 export const GAPS = [
-  ...proved.map((t) => ({ repo: t.repo, fix: t.fix, title: t.title, symptom: t.symptom ?? "", by: t.by ?? "" })),
+  ...proved.map((t) => ({ repo: t.repo, fix: t.fix, title: t.title, symptom: RETOLD[t.fix] ?? t.symptom ?? "", by: t.by ?? "" })),
   ...HAND.map((h) => ({ repo: h.repo, fix: h.fix!, title: titleOf(h.repo, h.fix!), symptom: HAND_SYMPTOMS[h.fix!] ?? "", by: "" })),
 ];
 export const SKIPPED = TRIED.filter((t) => t.status === "skipped").map((t) => ({ repo: t.repo, fix: t.fix, title: t.title, reason: t.reason ?? "" }));
