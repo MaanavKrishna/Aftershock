@@ -11,8 +11,10 @@ import judged from "@/bench/judging/close-answers.json";
 export type Outcome = "own-test" | "tests" | "types" | "lead" | "unclear";
 type Repo = {
   name: string; kind: string; commit: string; ran: boolean; tests: number; provenBugs: number; why?: string; setting?: string;
+  passes: Record<"second" | "third", { minutes: number } | null>;
   history: { changesThatIntroducedThem: number } | null;
-  results: { fix: string; title: string; outcome: string }[];
+  types: string | null;
+  results: { fix: string; title: string; date: string; outcome: string; proven: boolean; by: string[] }[];
 };
 type Tried = { repo: string; fix: string; title: string; status: string; reason?: string; symptom?: string; by?: string; tries?: number; path?: string; code?: string };
 type Card = { repo: string; fix?: string; kind: string; counts: boolean };
@@ -80,6 +82,21 @@ export const GAPS = [
   ...HAND.map((h) => ({ repo: h.repo, fix: h.fix!, title: titleOf(h.repo, h.fix!), symptom: HAND_SYMPTOMS[h.fix!] ?? "", by: "" })),
 ];
 export const SKIPPED = TRIED.filter((t) => t.status === "skipped").map((t) => ({ repo: t.repo, fix: t.fix, title: t.title, reason: t.reason ?? "" }));
+
+export type Undone = { fix: string; title: string; date: string; outcome: Outcome; by: string[]; /** What became of a fix that nothing noticed. */ after?: { kind: "test" | "skipped" | "tried"; text: string; by?: string } };
+/** One project's drill as it ran, with what was done about each fix that nothing noticed. */
+export function projectDrill(name: string): { name: string; url: string; commit: string; tests: number; types: string | null; setting?: string; minutes: number; results: Undone[] } | null {
+  const r = REPOS.find((x) => x.name === name && x.ran);
+  if (!r) return null;
+  const same = (a: string, b?: string) => Boolean(b) && (a.startsWith(b!) || b!.startsWith(a));
+  const results = r.results.map((f): Undone => {
+    const gap = GAPS.find((g) => g.repo === name && same(f.fix, g.fix));
+    const skipped = SKIPPED.find((g) => g.repo === name && same(f.fix, g.fix));
+    const after: Undone["after"] = f.outcome !== "lead" ? undefined : gap ? { kind: "test", text: gap.symptom, by: gap.by } : skipped ? { kind: "skipped", text: skipped.reason } : { kind: "tried", text: "Tried by hand. No test was proven that both judges wanted." };
+    return { fix: f.fix, title: f.title, date: f.date, outcome: f.outcome as Outcome, by: f.by, ...(after ? { after } : {}) };
+  });
+  return { name, url: repoUrl(name), commit: r.commit, tests: r.tests, types: r.types, setting: r.setting, minutes: (r.passes.third ?? r.passes.second)?.minutes ?? 0, results };
+}
 
 /** The case the home page and the product page tell: a real past bug, the project's own tests, and the test Close kept. */
 export const CASE = (() => {

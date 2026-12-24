@@ -5,6 +5,100 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs4 from "node:fs";
 import path5 from "node:path";
 
+// package.json
+var package_default = {
+  name: "aftershock",
+  version: "0.3.0",
+  description: "Every incident becomes a regression test that git history proves, then guards every pull request.",
+  license: "Apache-2.0",
+  homepage: "https://aftershock-mk.vercel.app",
+  repository: {
+    type: "git",
+    url: "https://github.com/MaanavKrishna/Aftershock.git"
+  },
+  bugs: {
+    url: "https://github.com/MaanavKrishna/Aftershock/issues"
+  },
+  private: true,
+  engines: {
+    node: "22.x"
+  },
+  scripts: {
+    dev: "next dev --hostname 127.0.0.1",
+    prebuild: "npm run build:cli && node scripts/download.mjs",
+    build: "next build",
+    start: "next start --hostname 127.0.0.1",
+    typecheck: "tsc --noEmit",
+    test: "vitest run",
+    "test:fast": 'vitest run --exclude "tests/docker/**"',
+    "test:docker": "vitest run tests/docker",
+    "test:e2e": "playwright test",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --experimental-strip-types scripts/migrate.mts",
+    "build:cli": "esbuild cli/aftershock.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/aftershock.mjs --alias:@=. --banner:js='#!/usr/bin/env node'",
+    "vercel-build": "node scripts/vercel-build.mjs",
+    verify: "npm run typecheck && npm test && npm run build && npm run build:cli && npm audit --omit=dev --audit-level=high",
+    "build:plugin": "esbuild cli/mcpServer.ts --bundle --platform=node --format=esm --target=node20 --outfile=plugins/aftershock/server/aftershock-mcp.mjs --alias:@=. --log-level=warning",
+    "build:action": "esbuild cli/aftershock.ts --bundle --platform=node --format=esm --target=node20 --outfile=action/dist/aftershock.mjs --external:./drill --external:./close --external:./mcp --alias:@=. --banner:js='#!/usr/bin/env node' --log-level=warning"
+  },
+  dependencies: {
+    "@anthropic-ai/sdk": "^1.24.0",
+    "@electric-sql/pglite": "^0.6.3",
+    "@neondatabase/serverless": "^1.2.2",
+    "@octokit/app": "^16.1.5",
+    "@octokit/rest": "^22.0.1",
+    "@octokit/webhooks-methods": "^6.0.0",
+    "@vercel/blob": "^2.9.0",
+    "@vercel/sandbox": "^4.0.0",
+    diff: "^9.0.0",
+    "drizzle-orm": "^0.45.4",
+    geist: "^1.10.0",
+    jose: "^6.3.1",
+    marked: "18.4.2",
+    motion: "14.14.0",
+    next: "^16.5.3",
+    openai: "^7.80.0",
+    react: "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    workflow: "^5.13.1",
+    zod: "^4.6.7"
+  },
+  devDependencies: {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.0.0",
+    "drizzle-kit": "^0.31.11",
+    tailwindcss: "^4.0.0",
+    typescript: "^6.0.3",
+    vitest: "^5.1.2"
+  },
+  bin: {
+    aftershock: "./dist/aftershock.mjs"
+  },
+  overrides: {
+    devalue: "^5.9.4",
+    "source-map-js": "^1.2.2",
+    "@workflow/core": {
+      nanoid: "^5.1.16"
+    },
+    "@esbuild-kit/core-utils": {
+      esbuild: "^0.25.12"
+    },
+    zod: "$zod",
+    "minimatch@^10": "^11.0.22",
+    "undici@^6": "^6.29.1",
+    "undici@^7": "^7.30.1"
+  },
+  type: "module"
+};
+
+// lib/version.ts
+var VERSION = package_default.version;
+
 // lib/domain/verdict.ts
 function prVerdict(runs) {
   if (runs.length === 0) return "skipped";
@@ -292,6 +386,85 @@ function exitCodeForProve(status) {
   return status === "proven" ? 0 : 2;
 }
 
+// cli/help.ts
+var DOCS = "https://aftershock-mk.vercel.app/docs";
+var WHERE = `  --repo <path>        The repository. Default: this folder
+  --dir <folder>       One folder of a monorepo
+  --framework <name>   pytest, vitest or jest. Worked out when left out
+  --install <command>  How to install the project. Worked out when left out`;
+var COMMANDS = {
+  drill: {
+    what: "Bring your old bugs back one at a time, and see what notices",
+    usage: "aftershock drill [options]",
+    options: `${WHERE}
+  --limit <n>          How many past fixes to undo. Default: 30
+  --minutes <n>        Start no new one after this long
+  --parallel <n>       How many at once
+  --commits <n>        How far back to look. Default: 2000
+  --head <commit>      The commit to test. Default: HEAD
+  --trace              Also find the change that introduced each bug
+  --reviewer <name>    Also show those changes to an AI reviewer: claude, or your own command
+  --reviews <n>        How many changes to show it
+  --json <file>        Save the report, for close --from
+  --upload             Send the result to your Aftershock workspace, never your code
+  --from <report>      With --upload: send a saved report
+  --yes                Don't ask before sending anything to a model`
+  },
+  close: {
+    what: "Write the missing test for each gap, and keep only proven ones",
+    usage: "aftershock close --from report.json\n       aftershock close --fix <commit>",
+    options: `${WHERE}
+  --from <report>      Every gap of a saved drill
+  --fix <commit>       One past fix
+  --limit <n>          How many gaps to try. Default: 10
+  --runs <n>           How often each test must fail and pass. Default: 3
+  --upload             Record the result in your Aftershock workspace
+  --yes                Don't ask before sending code to the model
+
+Needs ANTHROPIC_API_KEY.`
+  },
+  prove: {
+    what: "Prove a test you wrote",
+    usage: "aftershock prove --today --fix <commit> --test <file>\n       aftershock prove --fix <commit> --test <file>",
+    options: `${WHERE}
+  --today              On today's code, with the fix undone. Without it: on the commit before the fix, and on the fix
+  --fix <commit>       The fix
+  --test <file>        The test
+  --runs <n>           How often it must fail and pass. Default: 3`
+  },
+  check: {
+    what: "Run your memory tests on a commit, as the GitHub Action does",
+    usage: "aftershock check [options]",
+    options: `${WHERE}
+  --head <commit>      The commit to check. Default: HEAD
+  --tests <folder>     Where the memory tests are
+  --runs <n>           Default: 3
+  --in-place           Run here instead of in Docker
+  --pr <n>, --report   Report to Aftershock, with AFTERSHOCK_URL and AFTERSHOCK_TOKEN`
+  },
+  verify: { what: "Start time travel for an incident in the hosted app", usage: "aftershock verify <incident number>", options: "Needs AFTERSHOCK_URL and AFTERSHOCK_TOKEN." },
+  mcp: { what: "Start the server for coding agents", usage: "aftershock mcp [options]", options: WHERE }
+};
+function helpFor(command) {
+  const c = command ? COMMANDS[command] : void 0;
+  if (c) return `${c.what}.
+
+Usage: ${c.usage}
+
+${c.options}
+`;
+  return `Aftershock ${VERSION}: find the old bugs that could come back without anyone noticing, and get a proven test for each.
+
+Usage: aftershock <command> [options]
+
+${Object.entries(COMMANDS).map(([k, v]) => `  ${k.padEnd(8)} ${v.what}`).join("\n")}
+
+Start with: aftershock drill
+Options of a command: aftershock <command> --help
+Docs: ${DOCS}
+`;
+}
+
 // lib/drill/repo.ts
 import { execFile } from "node:child_process";
 
@@ -436,6 +609,11 @@ var RepoReader = class {
     }
     if (!from || from === head) return { sha: head };
     return Number(await this.git("rev-list", "--count", `${from}..${head}`)) <= MOST_COMMITS ? { sha: from } : { sha: head, tooMany: true };
+  };
+  /** Commits after `from`, up to `to`. Null when either isn't here. */
+  ahead = async (from, to) => {
+    const n = await this.git("rev-list", "--count", `${from}..${to}`);
+    return n === null ? null : Number(n);
   };
   mergeBase = async (a, b) => (await this.git("merge-base", a, b) ?? "").trim() || null;
   /** Everything changed since a commit, committed or not. */
@@ -1143,12 +1321,15 @@ var frameworkTests = (framework, files) => files.some((f) => frameworkDef(framew
 var RECORD = "";
 var FIELD = "";
 async function findFixes(repo, head, framework, o = {}) {
-  const git2 = async (...a) => {
-    const r = await exec("git", ["-C", repo, "-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "log.showSignature=false", ...a], { timeoutMs: 12e4, tail: 64e6, stdoutOnly: true });
+  const git2 = async (a, input) => {
+    const r = await exec("git", ["-C", repo, "-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "log.showSignature=false", ...a], { timeoutMs: 12e4, tail: 64e6, stdoutOnly: true, ...input ? { input: Buffer.from(input) } : {} });
     if (r.code !== 0) throw new Error(`git ${a[0]} failed: ${r.out.trim().split("\n").at(-1)}`);
     return r.out;
   };
-  const log = await git2("log", "--first-parent", "-m", "--no-ext-diff", "--no-renames", `-n${o.commits ?? 2e3}`, "--numstat", `--format=${RECORD}%H${FIELD}%P${FIELD}%cs${FIELD}%s${FIELD}%b${FIELD}`, head, "--");
+  const shown = ["--first-parent", "-m", "--no-ext-diff", "--no-renames", "--numstat", `--format=${RECORD}%H${FIELD}%P${FIELD}%cs${FIELD}%s${FIELD}%b${FIELD}`];
+  if (o.only && !o.only.length) return { found: [], total: 0, searched: 0, shallow: false };
+  const log = o.only ? await git2(["log", "--no-walk=unsorted", ...shown, "--stdin"], `${o.only.join("\n")}
+`) : await git2(["log", ...shown, `-n${o.commits ?? 2e3}`, head, "--"]);
   const commits = log.split(RECORD).slice(1);
   const found = [];
   const touched = /* @__PURE__ */ new Map();
@@ -1174,7 +1355,7 @@ async function findFixes(repo, head, framework, o = {}) {
     found.push({ sha: c.sha, parent: c.parent, date: c.date, title, ...pr ? { pr } : {}, sources: s.sources, tests: s.tests, others: [...s.others, ...c.beyond], score: s.score + recency + busy });
   });
   found.sort((a, b) => b.score - a.score);
-  const shallow = (await git2("rev-parse", "--is-shallow-repository")).trim() === "true";
+  const shallow = (await git2(["rev-parse", "--is-shallow-repository"])).trim() === "true";
   return { found: found.slice(0, o.limit ?? found.length), total: found.length, searched: parsed.length, shallow };
 }
 
@@ -1186,11 +1367,12 @@ async function fixesBehind(repo, fixes, o) {
   const at = /* @__PURE__ */ new Map();
   for (const [file, lines] of old.slice(0, MAX_FILES)) {
     for (const { sha, line } of await repo.blameLines(o.base, file, lines.slice(0, MAX_LINES))) {
-      const landed = fixes.has(sha) ? sha : await repo.landed(sha, o.head);
-      if (landed && fixes.has(landed)) at.set(landed, (at.get(landed) ?? /* @__PURE__ */ new Set()).add(`${file}:${line}`));
+      const landed = await repo.landed(sha, o.head);
+      if (landed) at.set(landed, (at.get(landed) ?? /* @__PURE__ */ new Set()).add(`${file}:${line}`));
     }
   }
-  return { at, looked: old.length > 0, left: old.filter(([, l], i) => i >= MAX_FILES || l.length > MAX_LINES).length };
+  const behind = (await fixes([...at.keys()])).map((fix) => ({ fix, at: at.get(fix.sha) })).sort((a, b) => b.fix.date.localeCompare(a.fix.date));
+  return { behind, looked: old.length > 0, left: old.filter(([, l], i) => i >= MAX_FILES || l.length > MAX_LINES).length };
 }
 async function startOf(repo, head, o) {
   if (o.prHead && await repo.resolve(`${head}^2`) === o.prHead) return repo.resolve(`${head}^1`);
@@ -1205,11 +1387,10 @@ async function pastFixesUnder(dir, o) {
   const base = head && await startOf(repo, head, o);
   const nothing = shallow ? { fixes: [], hint: "To also see which past bug fixes a pull request touches, check out the whole history (fetch-depth: 0 in actions/checkout)." } : { fixes: [] };
   if (!head || !base || base === head) return nothing;
-  const known = new Map((await findFixes(top, base, o.framework, { within: below || void 0 })).found.map((c) => [c.sha, c]));
   const matters = (f) => (!below || f.startsWith(`${below}/`)) && (isSourcePath(o.framework, f) || otherFiles(o.framework, [f]).length > 0);
-  const { at } = await fixesBehind(repo, known, { base, head: base, diff: await repo.diff(base, head), only: matters });
-  const fixes = [...at].map(([sha, where]) => ({ sha, date: known.get(sha).date, title: known.get(sha).title, files: [...new Set([...where].map((w) => w.replace(/:\d+$/, "")))] }));
-  return fixes.length ? { fixes: fixes.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10) } : nothing;
+  const { behind } = await fixesBehind(repo, async (only) => (await findFixes(top, base, o.framework, { within: below || void 0, only })).found, { base, head: base, diff: await repo.diff(base, head), only: matters });
+  const fixes = behind.map(({ fix, at }) => ({ sha: fix.sha, date: fix.date, title: fix.title, files: [...new Set([...at].map((w) => w.replace(/:\d+$/, "")))] }));
+  return fixes.length ? { fixes: fixes.slice(0, 10) } : nothing;
 }
 
 // cli/aftershock.ts
@@ -1320,7 +1501,16 @@ async function verify(a) {
 }
 async function main() {
   try {
-    const a = parseArgs(process.argv.slice(2));
+    const argv = process.argv.slice(2);
+    if (!argv.length || argv.some((x) => x === "--help" || x === "-h") || argv[0] === "help") {
+      out(helpFor(argv.find((x) => !x.startsWith("-") && x !== "help")));
+      process.exit(0);
+    }
+    if (argv[0] === "--version" || argv[0] === "-v") {
+      out(VERSION);
+      process.exit(0);
+    }
+    const a = parseArgs(argv);
     const drill = () => import("./drill");
     const code = a.command === "drill" ? await (await drill()).runDrill(a, out) : a.command === "close" ? await (await import("./close")).runClose(a, out) : a.command === "mcp" ? await (await import("./mcp")).runMcp(a) : a.command === "check" ? await check(a) : a.command === "verify" ? await verify(a) : a.today ? await (await drill()).runProveToday(a, out) : await prove(a);
     process.exit(code);

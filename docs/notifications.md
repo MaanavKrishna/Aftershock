@@ -9,7 +9,7 @@ Aftershock can tell Slack, or any service that accepts a signed webhook, when so
 | `incident.opened` | An incident is recorded, imported from an issue, or opened by an alert |
 | `incident.proven` | Time travel proved a test: it fails on the parent commit and passes on the fix |
 | `incident.unproven` | Time travel could not prove a test, or stopped |
-| `pr.blocked` | A pull request check failed because an incident would recur |
+| `pr.blocked` | A pull request would bring an incident back. The check failed, or only warned if the repository is set to Warn |
 | `epicenter.found` | Epicenter found the commit that introduced the bug |
 | `nightly.failing` | A memory test started failing on the default branch |
 | `test.quarantined` | A memory test was quarantined as flaky |

@@ -13,12 +13,12 @@ const site: [string, RegExp][] = [
   ["/security", /We run your code/],
   ["/compare", /The question your other tools don’t ask/],
   ["/changelog", /Changelog/],
-  ["/docs", /Quickstart/],
+  ["/docs", /Your first drill/],
   ["/docs/drill", /The Drill/],
   ["/docs/integrations", /Alerts and tickets/],
   ["/privacy", /Privacy/],
   ["/terms", /Terms/],
-  ["/signin", /Your last incident is waiting/],
+  ["/signin", /See which old bugs could come back/],
 ];
 
 for (const [path, heading] of site) {

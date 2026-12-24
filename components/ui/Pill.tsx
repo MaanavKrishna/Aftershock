@@ -34,8 +34,8 @@ export const STATUS_KIND: Record<IncidentStatus, VerdictKind> = {
 };
 const STATUS_TEXT: Partial<Record<IncidentStatus, string>> = { traveling: "Time traveling" };
 
-export function StatusPill({ status }: { status: IncidentStatus }) {
-  return <Verdict kind={STATUS_KIND[status]} label={STATUS_TEXT[status]} testId="incident-status" />;
+export function StatusPill({ status, testId = "incident-status" }: { status: IncidentStatus; testId?: string }) {
+  return <Verdict kind={STATUS_KIND[status]} label={STATUS_TEXT[status]} testId={testId} />;
 }
 
 export const VERDICT_KIND: Record<CheckVerdict | "running", VerdictKind> = {

@@ -33,6 +33,8 @@ export type DrillOptions = {
   /** Also show an AI reviewer the past changes that introduced bugs, mixed with sound ones. */
   review?: { reviewer: Reviewer; ask: Ask; count: number; /** Asked once the size is known. No reviewer sees any code before this says yes. */ confirm: (o: { bugs: number; good: number; tokens: number | null }) => Promise<boolean> };
   say: (line: string) => void;
+  /** Asked before each replay. True ends the drill early. */
+  stopped?: () => boolean;
   /** Tests replace Docker. */
   open?: OpenWorkspace;
 };
@@ -90,7 +92,7 @@ export async function drill(o: DrillOptions): Promise<DrillReport> {
     const until = o.minutes ? started + o.minutes * 60_000 : Infinity;
     // A suite this slow is usually one that fills the machine by itself. Several at once crash or time out instead of going faster.
     const parallel = report.suite.seconds > SLOW_SUITE || ws.heavy ? 1 : o.parallel;
-    report.results = await pool(picked, parallel, () => Date.now() < until, async ({ fix: c, undone }) => {
+    report.results = await pool(picked, parallel, () => Date.now() < until && !o.stopped?.(), async ({ fix: c, undone }) => {
       const r = await replay(bench, c, undone).catch((err): Judged => ({ outcome: "unclear", proven: false, by: [], reason: err instanceof Error ? err.message : String(err) }));
       const introduced = o.trace && r.proven ? await withProof(bench, c, (proof) => introducedBy(o.repo, c, proof, open)).catch(() => null) : null;
       o.say(`  ${r.outcome.padEnd(9)} ${c.sha.slice(0, 7)} ${c.title.slice(0, 80)}`);

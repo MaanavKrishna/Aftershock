@@ -54,7 +54,7 @@ export const TOOLS: Tool<ToolCtx>[] = [
       });
       const next = atRisk.length ? "Keep the behaviour each one describes, and run its test before you finish. Aftershock runs them again on the pull request." : "Nothing to do. This does not mean the change is safe, only that no recorded incident covers these files.";
       const text = atRisk.length ? [`This change touches code from ${plural(atRisk.length, "past incident")}. ${NOTE}`, ...atRisk.map((a) => `- ${a.incident} ${a.title}: ${a.expected || "see the incident"} (${a.because}; test ${a.test})`), "", next].join("\n") : `No past incident covers these files. ${next}`;
-      return { text, data: { atRisk, next_step: next } };
+      return { text, note: atRisk.length ? NOTE : undefined, data: { atRisk, next_step: next } };
     },
   }),
   tool({
@@ -75,7 +75,7 @@ export const TOOLS: Tool<ToolCtx>[] = [
       });
       const incidents = all.slice(offset, offset + limit).map((i) => ({ key: incidentKey(ws!.incidentPrefix, i.number), title: i.title, status: i.status, files: i.watchedFiles.slice(0, 8) }));
       const next = all.length > offset + limit ? `There are more: call again with offset ${offset + limit}.` : incidents.length ? "Use get_incident with a key for the whole story." : "Try fewer words, or another path.";
-      return { text: [`${plural(all.length, "incident")}. ${incidents.length ? NOTE : ""}`, ...incidents.map((i) => `- ${i.key} [${i.status}] ${i.title}${i.files.length ? ` (${i.files.join(", ")})` : ""}`), next].join("\n"), data: { total: all.length, incidents, next_step: next } };
+      return { text: [`${plural(all.length, "incident")}. ${incidents.length ? NOTE : ""}`, ...incidents.map((i) => `- ${i.key} [${i.status}] ${i.title}${i.files.length ? ` (${i.files.join(", ")})` : ""}`), next].join("\n"), note: incidents.length ? NOTE : undefined, data: { total: all.length, incidents, next_step: next } };
     },
   }),
   tool({
@@ -101,7 +101,7 @@ export const TOOLS: Tool<ToolCtx>[] = [
         m ? `Test: ${m.test} (${m.health}${m.quarantined ? ", quarantined" : ""}${m.guardStatus ? `, ${m.guardStatus}` : ""})` : "Test: none proven",
         "", next,
       ].join("\n");
-      return { text, data };
+      return { text, note: NOTE, data };
     },
   }),
   tool({
@@ -141,7 +141,7 @@ export const TOOLS: Tool<ToolCtx>[] = [
     },
   }),
 
-  // Replaced by the tools above. Still answered in v0.3 for agents that were set up before.
+  // Replaced by the tools above. Still answered for agents that were set up before.
   tool({
     name: "list_lessons",
     title: "Lessons from production",

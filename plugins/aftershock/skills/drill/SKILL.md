@@ -7,7 +7,7 @@ argument-hint: "[how many past fixes to try]"
 Run a drill with the aftershock tools and report what it found.
 
 1. Call `start_run` with `{"kind": "drill", "limit": N}`. N is the number the user gave ($ARGUMENTS), otherwise 10. It needs Docker. If Docker isn't running, say so and stop.
-2. Call `get_run` until it is done. The first run installs the project, so it can take several minutes. Tell the user once that it is running, not every time you check.
+2. Call `get_run` until it is done. The first run installs the project, so it can take several minutes. Tell the user once that it is running, not every time you check. If they want it ended, call `stop_run`.
 3. For each gap, call `get_incident` with its id and read what the fix changed. Sort the gaps into:
    - **Worth a test:** without the fix, someone using this software would get something wrong.
    - **Not worth one:** only wording, types, comments or tidying, or something that can't show on this system. Expect most gaps to be here.

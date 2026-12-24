@@ -36,7 +36,7 @@ export function GapList({ gaps, repo, dir }: { gaps: Row[]; repo: string; dir: s
               <div className="flex min-w-0 flex-1 flex-col gap-3">
                 <div className="flex flex-col gap-1">
                   <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
-                    <h3 className="m-0 min-w-0 flex-[1_1_16rem] break-words text-ui font-medium text-fg">{r.title}</h3>
+                    <h3 tabIndex={-1} className="m-0 min-w-0 flex-[1_1_16rem] break-words text-ui font-medium text-fg">{r.title}</h3>
                     {r.outcome === "through" ? <Verdict kind="recur" label="Proven bug" size="sm" /> : <Verdict kind="inconclusive" label="Lead" size="sm" />}
                   </div>
                   <FixMeta r={r} repo={repo} />

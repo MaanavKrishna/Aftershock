@@ -270,10 +270,13 @@ function parseArgs(argv) {
 }
 
 // cli/mcp.ts
+import { execFileSync } from "node:child_process";
+import fs8 from "node:fs";
 import path11 from "node:path";
 import readline2 from "node:readline";
 
 // lib/mcp/local.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
 import fs6 from "node:fs";
 import path9 from "node:path";
 
@@ -2858,8 +2861,8 @@ var Doc = class {
       arg(this, { execution: "async" });
       return;
     }
-    const content = arg;
-    const lines = content.split("\n").filter((x) => x);
+    const content2 = arg;
+    const lines = content2.split("\n").filter((x) => x);
     const minIndent = Math.min(...lines.map((x) => x.length - x.trimStart().length));
     const dedented = lines.map((x) => x.slice(minIndent)).map((x) => " ".repeat(this.indent * 2) + x);
     for (const line2 of dedented) {
@@ -2868,9 +2871,9 @@ var Doc = class {
   }
   compile() {
     const F = Function;
-    const content = this?.content ?? [``];
+    const content2 = this?.content ?? [``];
     const factory = new F(...Object.keys(this.closed), `return function (${this.args.join(", ")}) {
-${content.join("\n")}
+${content2.join("\n")}
 };`);
     return factory(...Object.values(this.closed));
   }
@@ -3766,12 +3769,12 @@ function handleCatchall(proms, input2, payload, ctx, def, inst, abortEarly) {
   const t = _catchall.def.type;
   const optin = _catchall.optin;
   const optout = _catchall.optout;
-  let seen2 = 0;
+  let seen = 0;
   for (const key in input2) {
-    if (abortEarly && payload.issues.length !== seen2) {
-      if (aborted(payload, seen2))
+    if (abortEarly && payload.issues.length !== seen) {
+      if (aborted(payload, seen))
         break;
-      seen2 = payload.issues.length;
+      seen = payload.issues.length;
     }
     if (keySet.has(key))
       continue;
@@ -3860,12 +3863,12 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     const proms = [];
     const shape = value.shape;
     const abortEarly = ctx?.abortEarly;
-    let seen2 = payload.issues.length;
+    let seen = payload.issues.length;
     for (const key of value.allKeys) {
-      if (abortEarly && payload.issues.length !== seen2) {
-        if (aborted(payload, seen2))
+      if (abortEarly && payload.issues.length !== seen) {
+        if (aborted(payload, seen))
           break;
-        seen2 = payload.issues.length;
+        seen = payload.issues.length;
       }
       if (key === "__proto__")
         continue;
@@ -4078,16 +4081,16 @@ var $ZodUnion = /* @__PURE__ */ $constructor("$ZodUnion", (inst, def) => {
   };
 });
 function handleExclusiveUnionResults(results, final, inst, ctx) {
-  const matches = [];
+  const matches2 = [];
   for (let i = 0; i < results.length; i++) {
     if (results[i].issues.length === 0)
-      matches.push(i);
+      matches2.push(i);
   }
-  if (matches.length === 1) {
-    final.value = results[matches[0]].value;
+  if (matches2.length === 1) {
+    final.value = results[matches2[0]].value;
     return final;
   }
-  if (matches.length === 0) {
+  if (matches2.length === 0) {
     final.issues.push({
       code: "invalid_union",
       input: final.value,
@@ -4101,7 +4104,7 @@ function handleExclusiveUnionResults(results, final, inst, ctx) {
       inst,
       errors: [],
       inclusive: false,
-      matches
+      matches: matches2
     });
   }
   return final;
@@ -4405,12 +4408,12 @@ var $ZodTuple = /* @__PURE__ */ $constructor("$ZodTuple", (inst, def) => {
     if (def.rest && !itemAborted) {
       let i = items.length - 1;
       const rest = input2.slice(items.length);
-      let seen2 = payload.issues.length;
+      let seen = payload.issues.length;
       for (const el of rest) {
-        if (abortEarly && payload.issues.length !== seen2) {
-          if (aborted(payload, seen2))
+        if (abortEarly && payload.issues.length !== seen) {
+          if (aborted(payload, seen))
             break;
-          seen2 = payload.issues.length;
+          seen = payload.issues.length;
         }
         i++;
         const result = def.rest._zod.run({ value: el, issues: [] }, ctx);
@@ -4640,12 +4643,12 @@ var $ZodMap = /* @__PURE__ */ $constructor("$ZodMap", (inst, def) => {
     const proms = [];
     payload.value = memo2 ? memo2.alloc(inst, payload, /* @__PURE__ */ new Map(), ctx) : /* @__PURE__ */ new Map();
     const abortEarly = ctx?.abortEarly;
-    let seen2 = payload.issues.length;
+    let seen = payload.issues.length;
     for (const [key, value] of input2) {
-      if (abortEarly && payload.issues.length !== seen2) {
-        if (aborted(payload, seen2))
+      if (abortEarly && payload.issues.length !== seen) {
+        if (aborted(payload, seen))
           break;
-        seen2 = payload.issues.length;
+        seen = payload.issues.length;
       }
       const keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
       const valueResult = def.valueType._zod.run({ value, issues: [] }, ctx);
@@ -4711,12 +4714,12 @@ var $ZodSet = /* @__PURE__ */ $constructor("$ZodSet", (inst, def) => {
     const proms = [];
     payload.value = memo2 ? memo2.alloc(inst, payload, /* @__PURE__ */ new Set(), ctx) : /* @__PURE__ */ new Set();
     const abortEarly = ctx?.abortEarly;
-    let seen2 = payload.issues.length;
+    let seen = payload.issues.length;
     for (const item of input2) {
-      if (abortEarly && payload.issues.length !== seen2) {
-        if (aborted(payload, seen2))
+      if (abortEarly && payload.issues.length !== seen) {
+        if (aborted(payload, seen))
           break;
-        seen2 = payload.issues.length;
+        seen = payload.issues.length;
       }
       const result = def.valueType._zod.run({ value: item, issues: [] }, ctx);
       if (result instanceof Promise) {
@@ -15936,14 +15939,14 @@ function handleUnrepresentable(schema2, ctx, json2, params, message) {
 function processSchema(schema2, ctx, _params = { path: [], schemaPath: [] }) {
   var _a3;
   const def = schema2._zod.def;
-  const seen2 = ctx.seen.get(schema2);
-  if (seen2) {
-    seen2.count++;
+  const seen = ctx.seen.get(schema2);
+  if (seen) {
+    seen.count++;
     const isCycle = _params.schemaPath.includes(schema2);
     if (isCycle) {
-      seen2.cycle = _params.path;
+      seen.cycle = _params.path;
     }
-    return seen2.schema;
+    return seen.schema;
   }
   const result = { schema: {}, count: 1, cycle: void 0, path: _params.path };
   ctx.seen.set(schema2, result);
@@ -16033,12 +16036,12 @@ function extractDefs(ctx, schema2) {
     if (entry[1].schema.$ref) {
       return;
     }
-    const seen2 = entry[1];
+    const seen = entry[1];
     const { ref, defId } = makeURI(entry);
-    seen2.def = { ...seen2.schema };
+    seen.def = { ...seen.schema };
     if (defId)
-      seen2.defId = defId;
-    const schema3 = seen2.schema;
+      seen.defId = defId;
+    const schema3 = seen.schema;
     for (const key in schema3) {
       delete schema3[key];
     }
@@ -16046,16 +16049,16 @@ function extractDefs(ctx, schema2) {
   };
   if (ctx.cycles === "throw") {
     for (const entry of ctx.seen.entries()) {
-      const seen2 = entry[1];
-      if (seen2.cycle) {
-        throw new Error(`Cycle detected: #/${seen2.cycle?.join("/")}/<root>
+      const seen = entry[1];
+      if (seen.cycle) {
+        throw new Error(`Cycle detected: #/${seen.cycle?.join("/")}/<root>
 
 Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.`);
       }
     }
   }
   for (const entry of ctx.seen.entries()) {
-    const seen2 = entry[1];
+    const seen = entry[1];
     if (schema2 === entry[0]) {
       extractToDef(entry);
       continue;
@@ -16072,11 +16075,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       extractToDef(entry);
       continue;
     }
-    if (seen2.cycle) {
+    if (seen.cycle) {
       extractToDef(entry);
       continue;
     }
-    if (seen2.count > 1) {
+    if (seen.count > 1) {
       if (ctx.reused === "ref") {
         extractToDef(entry);
       }
@@ -16138,7 +16141,7 @@ function foldObjects(members2) {
         const part = other.properties?.[key] ?? undeclaredConstraint(other);
         if (part === null || part === void 0)
           continue;
-        if (!parts.some((seen2) => JSON.stringify(seen2) === JSON.stringify(part)))
+        if (!parts.some((seen) => JSON.stringify(seen) === JSON.stringify(part)))
           parts.push(part);
       }
       const merged = parts.length === 1 ? parts[0] : foldObjects(parts) ?? { allOf: parts };
@@ -16156,7 +16159,7 @@ function foldObjects(members2) {
     const constraints = [];
     for (const object2 of objects) {
       const constraint = undeclaredConstraint(object2);
-      if (constraint && !constraints.some((seen2) => JSON.stringify(seen2) === JSON.stringify(constraint)))
+      if (constraint && !constraints.some((seen) => JSON.stringify(seen) === JSON.stringify(constraint)))
         constraints.push(constraint);
     }
     if (constraints.length === 1)
@@ -16198,13 +16201,13 @@ function finalize(ctx, schema2) {
   if (!root)
     throw new Error("Unprocessed schema. This is a bug in Zod.");
   const flattenRef = (zodSchema) => {
-    const seen2 = ctx.seen.get(zodSchema);
-    if (seen2.ref === null)
+    const seen = ctx.seen.get(zodSchema);
+    if (seen.ref === null)
       return;
-    const schema3 = seen2.def ?? seen2.schema;
+    const schema3 = seen.def ?? seen.schema;
     const _cached = { ...schema3 };
-    const ref = seen2.ref;
-    seen2.ref = null;
+    const ref = seen.ref;
+    seen.ref = null;
     if (ref) {
       flattenRef(ref);
       const refSeen = ctx.seen.get(ref);
@@ -16256,7 +16259,7 @@ function finalize(ctx, schema2) {
     ctx.override({
       zodSchema,
       jsonSchema: schema3,
-      path: seen2.path ?? []
+      path: seen.path ?? []
     });
   };
   if (!ctx.external || ctx.sharedEmitDoneFor !== ctx.external) {
@@ -16272,8 +16275,8 @@ function finalize(ctx, schema2) {
       rewrite();
     if (ctx.intersections.length) {
       const carriers = /* @__PURE__ */ new Map();
-      for (const seen2 of ctx.seen.values()) {
-        for (const json2 of [seen2.schema, seen2.def]) {
+      for (const seen of ctx.seen.values()) {
+        for (const json2 of [seen.schema, seen.def]) {
           const allOf = json2?.allOf;
           if (!Array.isArray(allOf))
             continue;
@@ -16313,11 +16316,11 @@ function finalize(ctx, schema2) {
   const defs = ctx.external?.defs ?? {};
   if (!ctx.external || ctx.sharedEmitDoneFor !== ctx.external) {
     for (const entry of ctx.seen.entries()) {
-      const seen2 = entry[1];
-      if (seen2.def && seen2.defId) {
-        if (seen2.def.id === seen2.defId)
-          delete seen2.def.id;
-        assignProp(defs, seen2.defId, seen2.def);
+      const seen = entry[1];
+      if (seen.def && seen.defId) {
+        if (seen.def.id === seen.defId)
+          delete seen.def.id;
+        assignProp(defs, seen.defId, seen.def);
       }
     }
   }
@@ -16450,9 +16453,9 @@ var setFormat = (agg, format) => {
 };
 var minContributor = (agg, def) => narrowMin(agg, "minimum", def.minimum);
 var maxContributor = (agg, def) => narrowMax(agg, "maximum", def.maximum);
-var formatContributor = (ranges) => (agg, def) => {
+var formatContributor = (ranges2) => (agg, def) => {
   setFormat(agg, def.format);
-  const [minimum, maximum] = ranges[def.format];
+  const [minimum, maximum] = ranges2[def.format];
   narrowMin(agg, "minimum", minimum);
   narrowMax(agg, "maximum", maximum);
 };
@@ -16931,8 +16934,8 @@ function rewriteKeyNames(ctx) {
   }
   const rewrites = /* @__PURE__ */ new Map();
   for (const record2 of pendingRecords.get(ctx) ?? []) {
-    const seen2 = ctx.seen.get(record2);
-    const names = (seen2?.def ?? seen2?.schema)?.propertyNames;
+    const seen = ctx.seen.get(record2);
+    const names = (seen?.def ?? seen?.schema)?.propertyNames;
     if (!names || names === true || rewrites.has(names))
       continue;
     const rewritten = stringifyKeyNames(bySchema, names, /* @__PURE__ */ new Set());
@@ -16995,9 +16998,9 @@ var recordProcessor = (schema2, ctx, _json, params) => {
 var nullableProcessor = (schema2, ctx, json2, params) => {
   const def = schema2._zod.def;
   const inner = processSchema(def.innerType, ctx, params);
-  const seen2 = ctx.seen.get(schema2);
+  const seen = ctx.seen.get(schema2);
   if (ctx.target === "openapi-3.0") {
-    seen2.ref = def.innerType;
+    seen.ref = def.innerType;
     json2.nullable = true;
   } else {
     json2.anyOf = [inner, { type: "null" }];
@@ -17006,8 +17009,8 @@ var nullableProcessor = (schema2, ctx, json2, params) => {
 var nonoptionalProcessor = (schema2, ctx, _json, params) => {
   const def = schema2._zod.def;
   processSchema(def.innerType, ctx, params);
-  const seen2 = ctx.seen.get(schema2);
-  seen2.ref = def.innerType;
+  const seen = ctx.seen.get(schema2);
+  seen.ref = def.innerType;
 };
 var UNREPRESENTABLE_DEFAULT = /* @__PURE__ */ Symbol();
 function serializeDefaultValue(value, schema2, ctx, json2, params) {
@@ -17026,8 +17029,8 @@ function serializeDefaultValue(value, schema2, ctx, json2, params) {
 var defaultProcessor = (schema2, ctx, json2, params) => {
   const def = schema2._zod.def;
   processSchema(def.innerType, ctx, params);
-  const seen2 = ctx.seen.get(schema2);
-  seen2.ref = def.innerType;
+  const seen = ctx.seen.get(schema2);
+  seen.ref = def.innerType;
   const value = serializeDefaultValue(def.defaultValue, schema2, ctx, json2, params);
   if (value !== UNREPRESENTABLE_DEFAULT)
     json2.default = value;
@@ -17035,8 +17038,8 @@ var defaultProcessor = (schema2, ctx, json2, params) => {
 var prefaultProcessor = (schema2, ctx, json2, params) => {
   const def = schema2._zod.def;
   processSchema(def.innerType, ctx, params);
-  const seen2 = ctx.seen.get(schema2);
-  seen2.ref = def.innerType;
+  const seen = ctx.seen.get(schema2);
+  seen.ref = def.innerType;
   if (ctx.io !== "input")
     return;
   const value = serializeDefaultValue(def.defaultValue, schema2, ctx, json2, params);
@@ -17046,8 +17049,8 @@ var prefaultProcessor = (schema2, ctx, json2, params) => {
 var catchProcessor = (schema2, ctx, json2, params) => {
   const def = schema2._zod.def;
   processSchema(def.innerType, ctx, params);
-  const seen2 = ctx.seen.get(schema2);
-  seen2.ref = def.innerType;
+  const seen = ctx.seen.get(schema2);
+  seen.ref = def.innerType;
   let catchValue;
   try {
     catchValue = def.catchValue(void 0);
@@ -17062,33 +17065,33 @@ var pipeProcessor = (schema2, ctx, _json, params) => {
   const inIsTransform = def.in._zod.traits.has("$ZodTransform");
   const innerType = ctx.io === "input" ? inIsTransform ? def.out : def.in : def.out;
   processSchema(innerType, ctx, params);
-  const seen2 = ctx.seen.get(schema2);
-  seen2.ref = innerType;
+  const seen = ctx.seen.get(schema2);
+  seen.ref = innerType;
 };
 var readonlyProcessor = (schema2, ctx, json2, params) => {
   const def = schema2._zod.def;
   processSchema(def.innerType, ctx, params);
-  const seen2 = ctx.seen.get(schema2);
-  seen2.ref = def.innerType;
+  const seen = ctx.seen.get(schema2);
+  seen.ref = def.innerType;
   json2.readOnly = true;
 };
 var promiseProcessor = (schema2, ctx, _json, params) => {
   const def = schema2._zod.def;
   processSchema(def.innerType, ctx, params);
-  const seen2 = ctx.seen.get(schema2);
-  seen2.ref = def.innerType;
+  const seen = ctx.seen.get(schema2);
+  seen.ref = def.innerType;
 };
 var optionalProcessor = (schema2, ctx, _json, params) => {
   const def = schema2._zod.def;
   processSchema(def.innerType, ctx, params);
-  const seen2 = ctx.seen.get(schema2);
-  seen2.ref = def.innerType;
+  const seen = ctx.seen.get(schema2);
+  seen.ref = def.innerType;
 };
 var lazyProcessor = (schema2, ctx, _json, params) => {
   const innerType = schema2._zod.innerType;
   processSchema(innerType, ctx, params);
-  const seen2 = ctx.seen.get(schema2);
-  seen2.ref = innerType;
+  const seen = ctx.seen.get(schema2);
+  seen.ref = innerType;
 };
 var allProcessors = {
   string: stringProcessor,
@@ -19201,7 +19204,7 @@ function checkObjectGuards(objectSchema, guards) {
   });
   return guard.pipe(objectSchema);
 }
-function canonicalKey(value, seen2) {
+function canonicalKey(value, seen) {
   if (value === null)
     return "z";
   const type = typeof value;
@@ -19211,14 +19214,14 @@ function canonicalKey(value, seen2) {
     const raw = String(value);
     return `${type[0]}${raw.length}:${raw}`;
   }
-  if (seen2.has(value))
+  if (seen.has(value))
     return null;
-  seen2.add(value);
+  seen.add(value);
   try {
     if (Array.isArray(value)) {
       const parts2 = [];
       for (const item of value) {
-        const key = canonicalKey(item, seen2);
+        const key = canonicalKey(item, seen);
         if (key === null)
           return null;
         parts2.push(key);
@@ -19228,14 +19231,14 @@ function canonicalKey(value, seen2) {
     const keys = Object.keys(value).sort();
     const parts = [];
     for (const k of keys) {
-      const key = canonicalKey(value[k], seen2);
+      const key = canonicalKey(value[k], seen);
       if (key === null)
         return null;
       parts.push(`${k.length}:${k}=${key}`);
     }
     return `o${parts.length}:{${parts.join(",")}}`;
   } finally {
-    seen2.delete(value);
+    seen.delete(value);
   }
 }
 var SCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
@@ -19310,20 +19313,20 @@ function checkArrayGuards(arraySchema, guards) {
     if (guards.containsSchema) {
       const minContains = guards.minContains ?? 1;
       const ceiling = guards.maxContains !== void 0 ? guards.maxContains + 1 : Number.POSITIVE_INFINITY;
-      let matches = 0;
+      let matches2 = 0;
       for (const item of items) {
-        if (guards.containsSchema.safeParse(item).success && ++matches >= ceiling)
+        if (guards.containsSchema.safeParse(item).success && ++matches2 >= ceiling)
           break;
       }
-      if (matches < minContains) {
+      if (matches2 < minContains) {
         payload.issues.push({
           code: "custom",
-          message: `Array must contain at least ${minContains} matching ${plural(minContains)}; found ${matches}`,
+          message: `Array must contain at least ${minContains} matching ${plural(minContains)}; found ${matches2}`,
           input: items,
           continue: true
         });
       }
-      if (guards.maxContains !== void 0 && matches > guards.maxContains) {
+      if (guards.maxContains !== void 0 && matches2 > guards.maxContains) {
         payload.issues.push({
           code: "custom",
           message: `Array must contain at most ${guards.maxContains} matching ${plural(guards.maxContains)}`,
@@ -20556,17 +20559,17 @@ var shorten = (code, limit) => code.length <= limit ? code : `${code.slice(0, Ma
 function around(code, patch) {
   if (code.length <= SOURCE_LIMIT) return code;
   const lines = code.split("\n");
-  const keep = /* @__PURE__ */ new Set();
-  for (let i = 0; i < 40; i++) keep.add(i);
+  const keep2 = /* @__PURE__ */ new Set();
+  for (let i = 0; i < 40; i++) keep2.add(i);
   const starts = [...patch.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))?/gm)].map((m) => [Number(m[1]), Number(m[1]) + Number(m[2] ?? 1)]);
   const reach = Math.max(20, Math.floor(260 / Math.max(1, starts.length)));
-  for (const [from, to] of starts) for (let i = Math.max(0, from - reach); i < Math.min(lines.length, to + reach); i++) keep.add(i);
+  for (const [from, to] of starts) for (let i = Math.max(0, from - reach); i < Math.min(lines.length, to + reach); i++) keep2.add(i);
   const out = [];
   let gap = false;
   lines.forEach((l, i) => {
-    if (keep.has(i)) out.push(l);
+    if (keep2.has(i)) out.push(l);
     else if (!gap) out.push("\u2026");
-    gap = !keep.has(i);
+    gap = !keep2.has(i);
   });
   return shorten(out.join("\n"), SOURCE_LIMIT * 2);
 }
@@ -20586,14 +20589,14 @@ function repeated(broken, again) {
 }
 var namesItsFile = (t) => t.file === t.name || t.file.endsWith(`/${t.name}`);
 function brokenTests(steady, run) {
-  const seen2 = new Set(run.map(caseKey));
+  const seen = new Set(run.map(caseKey));
   const failed2 = run.filter((t) => (t.outcome === "failed" || t.outcome === "error") && steady.has(caseKey(t)));
   const loadFailure = (t) => t.outcome === "error" || t.outcome === "failed" && namesItsFile(t);
   const filesSeen = new Set(run.filter((t) => !loadFailure(t)).map((t) => t.file));
-  const missing = [...steady].filter((k) => !seen2.has(k)).map((k) => ({ file: k.split("::")[0], name: k.slice(k.indexOf("::") + 2) }));
+  const missing = [...steady].filter((k) => !seen.has(k)).map((k) => ({ file: k.split("::")[0], name: k.slice(k.indexOf("::") + 2) }));
   const why = (file2) => {
-    const stem = file2.replace(/\.\w+$/, "").replaceAll("/", ".");
-    return run.find((t) => loadFailure(t) && !steady.has(caseKey(t)) && (t.file === file2 || t.name === stem || t.name.endsWith(stem)));
+    const stem2 = file2.replace(/\.\w+$/, "").replaceAll("/", ".");
+    return run.find((t) => loadFailure(t) && !steady.has(caseKey(t)) && (t.file === file2 || t.name === stem2 || t.name.endsWith(stem2)));
   };
   return [
     ...failed2,
@@ -21043,9 +21046,9 @@ function pathToday(old, files) {
   const parts = old.split("/");
   for (let i = 0; i < Math.max(1, parts.length - 1); i++) {
     const tail = parts.slice(i).join("/");
-    const matches = [...files].filter((f) => f === tail || f.endsWith(`/${tail}`));
-    if (matches.length === 1) return matches[0];
-    if (matches.length > 1) return null;
+    const matches2 = [...files].filter((f) => f === tail || f.endsWith(`/${tail}`));
+    if (matches2.length === 1) return matches2[0];
+    if (matches2.length > 1) return null;
   }
   return null;
 }
@@ -21310,8 +21313,8 @@ async function alreadyCaught(o) {
 async function inProjectsRun(o, test, catches) {
   const [bug, today] = await Promise.all([o.ws.suite({ changes: [...o.undone, test] }), o.ws.suite({ changes: [test] })]);
   if (!bug.ok || !today.ok) return `The project's whole test run stopped working with this file in it: ${[bug, today].map((r) => r.ok ? "" : r.reason).find(Boolean)}`;
-  const seen2 = new Set(today.cases.map(caseKey));
-  if (!catches.some((k) => seen2.has(k))) return "The project's own test run doesn't pick this file up, so it would never run.";
+  const seen = new Set(today.cases.map(caseKey));
+  if (!catches.some((k) => seen.has(k))) return "The project's own test run doesn't pick this file up, so it would never run.";
   const failing2 = new Set(bug.cases.filter((c) => c.outcome === "failed").map(caseKey));
   if (!catches.some((k) => failing2.has(k) && passing(today.cases).has(k))) return "It works alone, but not as part of the project's whole test run. Don't depend on what other tests leave behind.";
   const hurt = brokenTests(o.baseline.steady, today.cases);
@@ -21415,6 +21418,11 @@ var RepoReader = class {
     if (!from || from === head) return { sha: head };
     return Number(await this.git("rev-list", "--count", `${from}..${head}`)) <= MOST_COMMITS ? { sha: from } : { sha: head, tooMany: true };
   };
+  /** Commits after `from`, up to `to`. Null when either isn't here. */
+  ahead = async (from, to) => {
+    const n = await this.git("rev-list", "--count", `${from}..${to}`);
+    return n === null ? null : Number(n);
+  };
   mergeBase = async (a, b) => (await this.git("merge-base", a, b) ?? "").trim() || null;
   /** Everything changed since a commit, committed or not. */
   since = async (sha2) => await this.git("diff", ...PLAIN_DIFF, "--unified=3", sha2, "--") ?? "";
@@ -21476,12 +21484,15 @@ var frameworkTests = (framework, files) => files.some((f) => frameworkDef(framew
 var RECORD = "";
 var FIELD = "";
 async function findFixes(repo, head, framework, o = {}) {
-  const git = async (...a) => {
-    const r = await exec("git", ["-C", repo, "-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "log.showSignature=false", ...a], { timeoutMs: 12e4, tail: 64e6, stdoutOnly: true });
+  const git = async (a, input2) => {
+    const r = await exec("git", ["-C", repo, "-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "log.showSignature=false", ...a], { timeoutMs: 12e4, tail: 64e6, stdoutOnly: true, ...input2 ? { input: Buffer.from(input2) } : {} });
     if (r.code !== 0) throw new Error(`git ${a[0]} failed: ${r.out.trim().split("\n").at(-1)}`);
     return r.out;
   };
-  const log = await git("log", "--first-parent", "-m", "--no-ext-diff", "--no-renames", `-n${o.commits ?? 2e3}`, "--numstat", `--format=${RECORD}%H${FIELD}%P${FIELD}%cs${FIELD}%s${FIELD}%b${FIELD}`, head, "--");
+  const shown = ["--first-parent", "-m", "--no-ext-diff", "--no-renames", "--numstat", `--format=${RECORD}%H${FIELD}%P${FIELD}%cs${FIELD}%s${FIELD}%b${FIELD}`];
+  if (o.only && !o.only.length) return { found: [], total: 0, searched: 0, shallow: false };
+  const log = o.only ? await git(["log", "--no-walk=unsorted", ...shown, "--stdin"], `${o.only.join("\n")}
+`) : await git(["log", ...shown, `-n${o.commits ?? 2e3}`, head, "--"]);
   const commits = log.split(RECORD).slice(1);
   const found = [];
   const touched = /* @__PURE__ */ new Map();
@@ -21507,7 +21518,7 @@ async function findFixes(repo, head, framework, o = {}) {
     found.push({ sha: c.sha, parent: c.parent, date: c.date, title, ...pr ? { pr } : {}, sources: s.sources, tests: s.tests, others: [...s.others, ...c.beyond], score: s.score + recency + busy });
   });
   found.sort((a, b) => b.score - a.score);
-  const shallow = (await git("rev-parse", "--is-shallow-repository")).trim() === "true";
+  const shallow = (await git(["rev-parse", "--is-shallow-repository"])).trim() === "true";
   return { found: found.slice(0, o.limit ?? found.length), total: found.length, searched: parsed.length, shallow };
 }
 
@@ -21654,11 +21665,11 @@ function binds(chunk) {
 }
 function slimPytest(code, tests) {
   const chunks = topLevel(code).map((text3) => ({ text: text3, imp: /^(import|from)\b/.test(text3) ? readImport(text3) : null, binds: binds(text3) }));
-  const keep = /* @__PURE__ */ new Set();
+  const keep2 = /* @__PURE__ */ new Set();
   const used = /* @__PURE__ */ new Set();
   const add = (i) => {
-    if (keep.has(i)) return;
-    keep.add(i);
+    if (keep2.has(i)) return;
+    keep2.add(i);
     const c = chunks[i];
     if (c.imp) return;
     for (const w of words(c.text)) {
@@ -21677,7 +21688,7 @@ function slimPytest(code, tests) {
     if (/^from __future__|^from \S+ import \*|^pytestmark\b|importorskip|autouse\s*=\s*True/m.test(c.text)) add(i);
   });
   return `${chunks.flatMap((c, i) => {
-    if (!keep.has(i)) return [];
+    if (!keep2.has(i)) return [];
     if (!c.imp || /__future__|\*/.test(c.text)) return [c.text.trimEnd()];
     const names = c.imp.names.filter((n) => used.has(n.binds));
     return names.length ? [`${c.imp.head}${names.map((n) => n.text).join(", ")}`] : [];
@@ -21738,7 +21749,7 @@ async function exportCommit(repoUrl, sha2, token, dest) {
   fs3.rmSync(index, { force: true });
   if (x.code !== 0) throw new Error(`Commit ${sha2} does not exist in the repository or could not be unpacked`);
 }
-function placeFile(root, file2, content, executable = false) {
+function placeFile(root, file2, content2, executable = false) {
   const at = path5.join(root, file2);
   const base = fs3.realpathSync(root);
   let parent = path5.dirname(at);
@@ -21746,7 +21757,7 @@ function placeFile(root, file2, content, executable = false) {
   if (!inside(base, fs3.realpathSync(parent))) throw new Error(`${file2} leads outside the repository through a link`);
   fs3.mkdirSync(path5.dirname(at), { recursive: true });
   fs3.rmSync(at, { force: true, recursive: true });
-  fs3.writeFileSync(at, content, { mode: executable ? 493 : 420 });
+  fs3.writeFileSync(at, content2, { mode: executable ? 493 : 420 });
 }
 function readPlaced(root, file2) {
   const at = path5.join(root, file2);
@@ -22180,9 +22191,9 @@ var DockerWorkspace = class _DockerWorkspace {
       if (tree) {
         await exportCommit(this.repo, tree, void 0, code);
         const placed = new Set(changes.map((c) => c.path));
-        const keep = ownSetup ? await this.setupFiles() : /* @__PURE__ */ new Set();
-        for (const f of keep) if (readPlaced(code, f)) fs4.rmSync(path7.join(code, f));
-        gone.push(...(await this.onlyHere(tree)).filter((f) => !placed.has(f) && !keep.has(f)));
+        const keep2 = ownSetup ? await this.setupFiles() : /* @__PURE__ */ new Set();
+        for (const f of keep2) if (readPlaced(code, f)) fs4.rmSync(path7.join(code, f));
+        gone.push(...(await this.onlyHere(tree)).filter((f) => !placed.has(f) && !keep2.has(f)));
       }
       const created = await exec("docker", ["create", "--name", name, "--network", "none", ...limits(memory), "-w", this.workdir, this.tag, "sh", "-c", `${gone.length ? `xargs -0 rm -f < /w/${GONE} && rm -f /w/${GONE}; ` : ""}${cmd}`], { timeoutMs: 6e4 });
       if (created.code !== 0) return failed2(created);
@@ -22390,7 +22401,7 @@ function linesBeforeFix(diff) {
 }
 var INSTALLS = 3;
 async function introducedBy(repo, c, proof, open2, maxRuns = 26) {
-  const seen2 = /* @__PURE__ */ new Map();
+  const seen = /* @__PURE__ */ new Map();
   const installed2 = [];
   let attempts = 0;
   const run = async (sha2) => {
@@ -22410,15 +22421,15 @@ async function introducedBy(repo, c, proof, open2, maxRuns = 26) {
     return { result: "error", by: proof };
   };
   const probe = async (sha2) => {
-    if (!seen2.has(sha2)) seen2.set(sha2, await run(sha2));
-    return seen2.get(sha2).result;
+    if (!seen.has(sha2)) seen.set(sha2, await run(sha2));
+    return seen.get(sha2).result;
   };
   const inOne = async (sha2, before) => {
-    const [a, b] = [seen2.get(sha2), seen2.get(before)];
+    const [a, b] = [seen.get(sha2), seen.get(before)];
     return a.by === b.by || await probeAt(b.by, sha2) === "fail" || await probeAt(a.by, before) === b.result;
   };
   try {
-    return await search(repo, c, { probe, inOne, runs: () => seen2.size, maxRuns });
+    return await search(repo, c, { probe, inOne, runs: () => seen.size, maxRuns });
   } finally {
     for (const p of installed2) await p.ws.close();
   }
@@ -22492,10 +22503,10 @@ async function findMatch(bug, findings, ask) {
   const serious = findings.filter((f) => f.serious && sameFile(f.file));
   if (!serious.length) return null;
   const listed = serious.map((f, i) => `${i + 1}. ${f.file}${f.line ? `:${f.line}` : ""} ${f.text}`).join("\n\n");
-  const content = [fence("bug", `The fix that removed it: ${bug.title}
+  const content2 = [fence("bug", `The fix that removed it: ${bug.title}
 
 ${bug.fixDiff.slice(0, 4e4)}`), fence("findings", listed)].join("\n\n");
-  const out = parseModelJson(await ask([{ role: "system", content: MATCH_SYSTEM }, { role: "user", content }], { role: "hard", schema: MATCH_SCHEMA }));
+  const out = parseModelJson(await ask([{ role: "system", content: MATCH_SYSTEM }, { role: "user", content: content2 }], { role: "hard", schema: MATCH_SCHEMA }));
   if (!Number.isInteger(out.match)) throw new InvalidModelOutput("The check returned no answer");
   const finding = serious[out.match - 1];
   return finding ? { finding, why: String(out.why ?? "") } : null;
@@ -22675,7 +22686,7 @@ async function drill(o) {
     o.say(`${steady.size} steady tests. Bringing back ${picked.length} old bugs, one at a time\u2026`);
     const until = o.minutes ? started + o.minutes * 6e4 : Infinity;
     const parallel = report.suite.seconds > SLOW_SUITE || ws.heavy ? 1 : o.parallel;
-    report.results = await pool(picked, parallel, () => Date.now() < until, async ({ fix: c, undone }) => {
+    report.results = await pool(picked, parallel, () => Date.now() < until && !o.stopped?.(), async ({ fix: c, undone }) => {
       const r = await replay(bench, c, undone).catch((err) => ({ outcome: "unclear", proven: false, by: [], reason: err instanceof Error ? err.message : String(err) }));
       const introduced = o.trace && r.proven ? await withProof(bench, c, (proof) => introducedBy(o.repo, c, proof, open2)).catch(() => null) : null;
       o.say(`  ${r.outcome.padEnd(9)} ${c.sha.slice(0, 7)} ${c.title.slice(0, 80)}`);
@@ -22855,16 +22866,16 @@ var addedBy = (o, c, diff) => (t) => {
 async function testFilesOf(o, c) {
   const paths = (await o.repo.changed(c.parent, c.sha)).filter((f) => isTestPath(o.recipe.framework, f));
   const files = await Promise.all(paths.map(async (path12) => {
-    const [content, kind] = await Promise.all([o.repo.bytes(c.sha, path12), o.repo.kind(c.sha, path12)]);
-    return kind === "link" || kind === "other" ? null : { path: path12, content, executable: kind === "executable" };
+    const [content2, kind] = await Promise.all([o.repo.bytes(c.sha, path12), o.repo.kind(c.sha, path12)]);
+    return kind === "link" || kind === "other" ? null : { path: path12, content: content2, executable: kind === "executable" };
   }));
   return files.filter((f) => f !== null);
 }
 async function typedFiles(o, picked) {
   const out = [];
   for (const path12 of new Set(picked.flatMap((p) => p.undone.changes.map((c) => c.path)))) {
-    const content = /\.(py|[cm]?tsx?)$/.test(path12) && isSourcePath(o.recipe.framework, path12) ? await o.repo.file(o.head, path12) : null;
-    if (content !== null) out.push({ path: path12, content });
+    const content2 = /\.(py|[cm]?tsx?)$/.test(path12) && isSourcePath(o.recipe.framework, path12) ? await o.repo.file(o.head, path12) : null;
+    if (content2 !== null) out.push({ path: path12, content: content2 });
     if (out.length === 3) break;
   }
   return out;
@@ -22885,6 +22896,28 @@ async function pool(items, size, more, fn) {
   return out;
 }
 
+// lib/history/search.ts
+var stem = (w) => w.length < 5 ? w : w.replace(/ies$/, "y").replace(/(?:ing|ed|es|s)$/, "");
+var wordsOf = (s) => s.toLowerCase().split(/[^a-z0-9_#]+/).filter(Boolean);
+function matches(c, words2) {
+  const title = c.title.toLowerCase();
+  const own2 = wordsOf(title).map(stem);
+  const where = c.sources.join("\n").toLowerCase();
+  return words2.filter((w) => {
+    const s = stem(w);
+    return title.includes(w) || where.includes(w) || `#${c.pr}` === w || own2.some((t) => t.startsWith(s) || t.length > 3 && s.startsWith(t));
+  }).length;
+}
+function searchFixes(all, query) {
+  const words2 = [...new Set(wordsOf(query))];
+  const newest = (a, b) => b.date.localeCompare(a.date);
+  if (!words2.length) return { found: [...all].sort(newest), some: false };
+  const hits = all.map((c) => ({ c, n: matches(c, words2) })).filter((x) => x.n);
+  const whole = hits.filter((x) => x.n === words2.length);
+  const most = Math.max(0, ...hits.map((x) => x.n));
+  return whole.length ? { found: whole.map((x) => x.c).sort(newest), some: false } : { found: hits.filter((x) => x.n === most).map((x) => x.c).sort(newest), some: hits.length > 0 };
+}
+
 // lib/history/touched.ts
 var MAX_FILES = 300;
 var MAX_LINES = 2e3;
@@ -22893,11 +22926,12 @@ async function fixesBehind(repo, fixes, o) {
   const at = /* @__PURE__ */ new Map();
   for (const [file2, lines] of old.slice(0, MAX_FILES)) {
     for (const { sha: sha2, line: line2 } of await repo.blameLines(o.base, file2, lines.slice(0, MAX_LINES))) {
-      const landed = fixes.has(sha2) ? sha2 : await repo.landed(sha2, o.head);
-      if (landed && fixes.has(landed)) at.set(landed, (at.get(landed) ?? /* @__PURE__ */ new Set()).add(`${file2}:${line2}`));
+      const landed = await repo.landed(sha2, o.head);
+      if (landed) at.set(landed, (at.get(landed) ?? /* @__PURE__ */ new Set()).add(`${file2}:${line2}`));
     }
   }
-  return { at, looked: old.length > 0, left: old.filter(([, l], i) => i >= MAX_FILES || l.length > MAX_LINES).length };
+  const behind = (await fixes([...at.keys()])).map((fix2) => ({ fix: fix2, at: at.get(fix2.sha) })).sort((a, b) => b.fix.date.localeCompare(a.fix.date));
+  return { behind, looked: old.length > 0, left: old.filter(([, l], i) => i >= MAX_FILES || l.length > MAX_LINES).length };
 }
 
 // lib/mcp/local.ts
@@ -22913,11 +22947,13 @@ async function headOf(ctx) {
   if (!head) throw new Error("This repository has no commits yet");
   return head;
 }
-async function fixesOf(ctx) {
+async function historyOf(ctx) {
   const head = await headOf(ctx);
-  if (ctx.state.fixes?.head !== head) ctx.state.fixes = { head, found: (await findFixes(ctx.dir, head, (await ctx.recipe()).framework, { within: ctx.within })).found };
-  return ctx.state.fixes.found;
+  if (ctx.state.fixes?.head !== head) ctx.state.fixes = { head, ...await findFixes(ctx.dir, head, (await ctx.recipe()).framework, { within: ctx.within }) };
+  return ctx.state.fixes;
 }
+var fixesOf = async (ctx) => (await historyOf(ctx)).found;
+var SHALLOW = "Only part of this repository's history is here (a shallow clone), so older fixes can't be seen. `git fetch --unshallow` gets the rest.";
 var HELD = {
   through: "nothing: today's tests don't notice when it returns",
   lead: "nothing noticed when it was undone, and no test proves it was a bug",
@@ -22936,29 +22972,60 @@ async function lastDrill(ctx) {
   }
   return new Map((ctx.state.report?.results ?? []).map((r) => [r.fix.sha, r]));
 }
+async function drilledOn(ctx, head) {
+  const r = ctx.state.report;
+  if (!r || r.head === head) return "";
+  const n = await ctx.repo.ahead(r.head, head);
+  return `held_by comes from a drill on ${String(r.startedAt).slice(0, 10)}${n === null ? ", of a commit that isn't here any more" : `, ${n} ${n === 1 ? "commit" : "commits"} ago`}. A new drill may find something else.`;
+}
+var closedBy = (ctx, r) => r?.closed && fs6.existsSync(path9.join(ctx.dir, r.closed)) ? r.closed : null;
+var isGap = (ctx, r) => (r?.outcome === "through" || r?.outcome === "lead") && !closedBy(ctx, r);
 var reportFile = async (ctx) => path9.resolve(ctx.dir, await ctx.repo.gitPath("aftershock"), "drill.json");
-var FIX2 = external_exports.object({ id: external_exports.string(), date: external_exports.string(), title: external_exports.string(), files: external_exports.array(external_exports.string()), tests: external_exports.array(external_exports.string()), held_by: external_exports.string().nullable() });
-var seen = (c, d, files) => ({ id: id(c.sha), date: c.date, title: c.title, files: c.sources.slice(0, 8), tests: c.tests.filter((t) => files.has(t)).slice(0, 8), held_by: d.has(c.sha) ? HELD[d.get(c.sha).outcome] : null });
+var BRIEF = external_exports.object({ id: external_exports.string(), date: external_exports.string(), title: external_exports.string(), held_by: external_exports.string().optional().describe("What the last drill found would notice this bug") });
+var FIX2 = BRIEF.extend({ files: external_exports.array(external_exports.string()), tests: external_exports.array(external_exports.string()) });
+var brief = (ctx, c, d) => {
+  const r = d.get(c.sha);
+  const test = closedBy(ctx, r);
+  return { id: id(c.sha), date: c.date, title: c.title, ...r ? { held_by: test ? `the test proven for it since, ${test}` : HELD[r.outcome] } : {} };
+};
+var testsOf = (c, files) => c.tests.filter((t) => files.has(t));
 var line = (f) => `- ${f.id} ${f.date} ${f.title}${f.held_by ? ` [held by: ${f.held_by}]` : ""}`;
-async function touchedFixes(ctx, files) {
+async function touchedFixes(ctx, files, offset = 0) {
   const head = await headOf(ctx);
   const start = await ctx.repo.base();
   const base = start.sha ?? head;
   const diff = await ctx.repo.since(base);
   const named = files && await asInDiff(ctx, diff, files);
-  const [fixes, drilled, today] = [new Map((await fixesOf(ctx)).map((c) => [c.sha, c])), await lastDrill(ctx), await ctx.repo.files(head)];
-  const { at, looked, left } = await fixesBehind(ctx.repo, fixes, { base, head, diff, only: named && ((f) => named.old.has(f)) });
-  const touched = [...at].map(([sha2, where]) => ({ ...seen(fixes.get(sha2), drilled, today), in: [...where].slice(0, 6) })).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12);
+  const [{ framework }, drilled, today] = [await ctx.recipe(), await lastDrill(ctx), await ctx.repo.files(head)];
+  const { behind, looked, left } = await fixesBehind(ctx.repo, async (only) => (await findFixes(ctx.dir, head, framework, { within: ctx.within, only })).found, { base, head, diff, only: named && ((f) => named.old.has(f)) });
+  const touched = behind.slice(offset, offset + MOST_SHOWN).map(({ fix: fix2, at }) => ({ ...brief(ctx, fix2, drilled), tests: testsOf(fix2, today).slice(0, 5), in: ranges([...at]).slice(0, 3) }));
   const missed = [
+    looked && await ctx.repo.shallow() ? SHALLOW : "",
     start.tooMany ? `This branch has more than ${MOST_COMMITS} commits of its own, so only uncommitted changes were looked at.` : "",
     left ? `The change is very large, so ${left} ${left === 1 ? "file was" : "files were"} not looked at to the end.` : "",
     named?.unknown.length ? `Not part of this change: ${named.unknown.slice(0, 5).map((f) => JSON.stringify(f)).join(", ")}${named.unknown.length > 5 ? " and more" : ""}.` : ""
   ].filter(Boolean);
-  return { touched, looked, missed };
+  return { touched, total: behind.length, looked, missed, drilled: touched.some((t) => t.held_by) ? await drilledOn(ctx, head) : "" };
 }
-async function asInDiff(ctx, diff, files) {
+var MOST_SHOWN = 12;
+function ranges(at) {
+  const out = [];
+  for (const [file2, n] of at.map((x) => [x.slice(0, x.lastIndexOf(":")), Number(x.slice(x.lastIndexOf(":") + 1))]).sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1])) {
+    const last = out.at(-1);
+    if (last?.file === file2 && n <= last.to + 1) last.to = n;
+    else out.push({ file: file2, from: n, to: n });
+  }
+  const by = /* @__PURE__ */ new Map();
+  for (const r of out) by.set(r.file, [...by.get(r.file) ?? [], r]);
+  return [...by].map(([file2, l]) => `${file2}:${l.slice(0, 6).map((r) => r.to > r.from ? `${r.from}-${r.to}` : r.from).join(",")}${l.length > 6 ? " and more" : ""}`);
+}
+async function asGitNames(ctx) {
   const real = (p) => fs6.existsSync(p) ? fs6.realpathSync(p) : fs6.existsSync(path9.dirname(p)) ? path9.join(fs6.realpathSync(path9.dirname(p)), path9.basename(p)) : p;
   const top = real(await ctx.repo.top() ?? ctx.dir);
+  return (f) => (path9.isAbsolute(f) ? path9.relative(top, real(f)) : path9.posix.normalize(f)).replace(/\/+$/, "").replace(/^\.$/, "");
+}
+async function asInDiff(ctx, diff, files) {
+  const asGit = await asGitNames(ctx);
   const names = [...diff.matchAll(/^diff --git a\/(.+) b\/(.+)\n(?:(?!diff --git )(?!@@ ).*\n)*/gm)].map((m) => ({
     old: m[0].match(/^(?:--- a\/|rename from )(.+?)\t?$/m)?.[1] ?? m[1],
     now: m[0].match(/^(?:\+\+\+ b\/|rename to )(.+?)\t?$/m)?.[1] ?? m[2]
@@ -22966,8 +23033,8 @@ async function asInDiff(ctx, diff, files) {
   const old = /* @__PURE__ */ new Set();
   const unknown2 = [];
   for (const f of files) {
-    const at = path9.isAbsolute(f) ? path9.relative(top, real(f)) : path9.posix.normalize(f).replace(/\/$/, "");
-    const under2 = (n) => at === "" || at === "." || n === at || n.startsWith(`${at}/`);
+    const at = asGit(f);
+    const under2 = (n) => at === "" || n === at || n.startsWith(`${at}/`);
     const hit = names.filter((n) => under2(n.old) || under2(n.now));
     hit.forEach((n) => old.add(n.old));
     if (!hit.length) unknown2.push(f);
@@ -22976,41 +23043,43 @@ async function asInDiff(ctx, diff, files) {
 }
 var tool = (t) => t;
 var NEXT = external_exports.string().describe("What to do next");
+var STATUS = external_exports.enum(["running", "done", "failed", "stopped"]);
 var LOCAL_TOOLS = [
   tool({
     name: "check_change",
     title: "Which past bugs does this change touch?",
-    description: "Call this before you finish a change. It looks at your uncommitted changes and this branch's own commits, and says which of the lines you removed or edited were put there by past bug fixes, so you can keep what they do. Reads git only and takes seconds.",
-    input: external_exports.object({ files: external_exports.array(external_exports.string().max(500)).max(500).optional().describe("Only these files or folders. Leave out for everything you changed") }),
-    output: external_exports.object({ touched: external_exports.array(FIX2.extend({ in: external_exports.array(external_exports.string()).describe("Where, as file:line before your change") })), not_looked_at: external_exports.array(external_exports.string()).describe("What this check left out, and why"), next_step: NEXT }),
+    description: "Call this before you finish a change. It looks at your uncommitted changes and this branch's own commits, and says which of the lines you removed or edited were put there by past bug fixes, so you can keep what they do. Reads git only.",
+    input: external_exports.object({ files: external_exports.array(external_exports.string().max(500)).max(500).optional().describe("Only these files or folders. Leave out for everything you changed"), offset: external_exports.number().int().min(0).default(0) }),
+    output: external_exports.object({ total: external_exports.number().describe("How many past fixes in all; touched holds up to 12 of them, newest first"), touched: external_exports.array(BRIEF.extend({ tests: external_exports.array(external_exports.string()), in: external_exports.array(external_exports.string()).describe("Where, as file:lines before your change") })), not_looked_at: external_exports.array(external_exports.string()).describe("What this check left out, and why"), next_step: NEXT }),
     readOnly: true,
-    async run({ files }, ctx) {
-      const { touched, looked, missed } = await touchedFixes(ctx, files);
-      const partly = missed.length ? `
-${missed.join(" ")}` : "";
-      const next = touched.length ? "Read each with get_incident, make sure your change keeps what the fix did, and run the tests it names." : `${missed.length ? "Nothing found in the part that was looked at." : "Nothing to do."} This does not mean the change is safe, only that it touches no line of a known fix.`;
-      return { text: touched.length ? [`You changed lines that ${touched.length} past bug ${touched.length === 1 ? "fix" : "fixes"} put there. ${NOTE}`, ...touched.map((t) => `${line(t)}
+    async run({ files, offset }, ctx) {
+      const { touched, total, looked, missed, drilled } = await touchedFixes(ctx, files, offset);
+      const partly = [...missed, drilled].filter(Boolean).map((s) => `
+${s}`).join("");
+      const more = total - offset - touched.length;
+      const next = touched.length ? `Read each with get_incident, make sure your change keeps what the fix did, and run the tests it names.${more ? ` There are ${more} older ones: call this again with offset ${offset + touched.length}.` : ""}` : `${missed.length ? "Nothing found in the part that was looked at." : "Nothing to do."} This does not mean the change is safe, only that it touches no line of a known fix.`;
+      return { text: touched.length ? [`You changed lines that ${total} past bug ${total === 1 ? "fix" : "fixes"} put there.${more || offset ? ` ${offset ? `From number ${offset + 1}` : `The newest ${touched.length}`}:` : ""} ${NOTE}`, ...touched.map((t) => `${line(t)}
   at ${t.in.join(", ")}${t.tests.length ? `
-  tests: ${t.tests.join(", ")}` : ""}`), "", next].join("\n") + partly : `${looked ? "None of the lines you changed came from a known bug fix." : "No existing line has changed."} ${next}${partly}`, data: { touched, not_looked_at: missed, next_step: next } };
+  tests: ${t.tests.join(", ")}` : ""}`), "", next].join("\n") + partly : `${looked ? "None of the lines you changed came from a known bug fix." : "No existing line has changed."} ${next}${partly}`, note: touched.length ? [NOTE, drilled].filter(Boolean).join(" ") : void 0, data: { total, touched, not_looked_at: missed, next_step: next } };
     }
   }),
   tool({
     name: "search_incidents",
     title: "Search past bugs",
-    description: "Past bug fixes in this repository, by words in their title or by file, newest first. With gaps_only, the ones the last drill found that no test would notice.",
-    input: external_exports.object({ query: external_exports.string().max(200).optional().describe("Words that must all be in the title"), path: external_exports.string().max(500).optional().describe("A file, or a folder it is in"), gaps_only: external_exports.boolean().optional(), limit: external_exports.number().int().min(1).max(50).default(15), offset: external_exports.number().int().min(0).default(0) }),
-    output: external_exports.object({ total: external_exports.number(), fixes: external_exports.array(FIX2), next_step: NEXT }),
+    description: "Past bug fixes in this repository, by words or by file, newest first. With gaps_only, the ones the last drill found that no test would notice.",
+    input: external_exports.object({ query: external_exports.string().max(200).optional().describe("Words from the fix's title, or a pull request such as #123"), path: external_exports.string().max(500).optional().describe("A file, or a folder it is in"), gaps_only: external_exports.boolean().optional(), limit: external_exports.number().int().min(1).max(50).default(15), offset: external_exports.number().int().min(0).default(0) }),
+    output: external_exports.object({ total: external_exports.number(), fixes: external_exports.array(BRIEF), next_step: NEXT }),
     readOnly: true,
     async run({ query, path: under2, gaps_only, limit, offset }, ctx) {
-      const [drilled, today] = [await lastDrill(ctx), await ctx.repo.files(await headOf(ctx))];
+      const [drilled, history, asGit] = [await lastDrill(ctx), await historyOf(ctx), await asGitNames(ctx)];
       if (gaps_only && !ctx.state.report) return problem('No drill has been run here yet. Start one with start_run {"kind": "drill"}, which needs Docker and takes minutes.');
-      const words2 = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      const folder = under2?.replace(/^\.\//, "").replace(/\/+$/, "");
-      const all = (await fixesOf(ctx)).filter((c) => words2.every((w) => c.title.toLowerCase().includes(w)) && (!folder || c.sources.some((f) => f === folder || f.startsWith(`${folder}/`))) && (!gaps_only || ["through", "lead"].includes(drilled.get(c.sha)?.outcome ?? ""))).sort((a, b) => b.date.localeCompare(a.date));
-      const fixes = all.slice(offset, offset + limit).map((c) => seen(c, drilled, today));
+      const folder = under2 && asGit(under2);
+      const { found: all, some } = searchFixes(history.found.filter((c) => (!folder || c.sources.some((f) => f === folder || f.startsWith(`${folder}/`))) && (!gaps_only || isGap(ctx, drilled.get(c.sha)))), query ?? "");
+      const fixes = all.slice(offset, offset + limit).map((c) => brief(ctx, c, drilled));
       const more = all.length > offset + limit;
-      const next = more ? `There are more: call again with offset ${offset + limit}.` : fixes.length ? "Use get_incident with an id for the whole story." : "Try fewer words, or another path.";
-      return { text: [`${all.length} past ${all.length === 1 ? "fix" : "fixes"}. ${fixes.length ? NOTE : ""}`, ...fixes.map(line), next].join("\n"), data: { total: all.length, fixes, next_step: next } };
+      const next = more ? `There are more: call again with offset ${offset + limit}.` : fixes.length ? "Use get_incident with an id for the whole story." : `${gaps_only ? "No gap" : "No past fix"} matches, among the last ${history.searched} commits. ${folder && !(await ctx.repo.files(history.head)).has(folder) && ![...await ctx.repo.files(history.head)].some((f) => f.startsWith(`${folder}/`)) ? `There is no ${JSON.stringify(folder)} in the last commit.` : "Leave out query or path to see them all."}`;
+      const about = [some ? "None has all of those words, so these have some of them." : "", fixes.some((f) => f.held_by) ? await drilledOn(ctx, history.head) : "", history.shallow ? SHALLOW : ""].filter(Boolean);
+      return { text: [`${all.length} past ${all.length === 1 ? "fix" : "fixes"}. ${fixes.length ? NOTE : ""}`, ...about, ...fixes.map(line), next].join("\n"), note: [...fixes.length ? [NOTE] : [], ...about].join(" ") || void 0, data: { total: all.length, fixes, next_step: next } };
     }
   }),
   tool({
@@ -23024,12 +23093,13 @@ ${missed.join(" ")}` : "";
       const head = await headOf(ctx);
       const c = await candidate(ctx, ref);
       if (typeof c === "string") return problem(c);
-      const fix2 = seen(c, await lastDrill(ctx), await ctx.repo.files(head));
+      const fix2 = { ...brief(ctx, c, await lastDrill(ctx)), files: c.sources.slice(0, 20), tests: testsOf(c, await ctx.repo.files(head)).slice(0, 20) };
+      const note = [NOTE, fix2.held_by ? await drilledOn(ctx, head) : ""].filter(Boolean).join(" ");
       const message = (await ctx.repo.message(c.sha)).slice(0, 2e3);
       if (!for_test) {
         const diff2 = clip(await ctx.repo.diffOf(c.parent, c.sha, [...c.sources, ...c.others]), 8e3);
         const next2 = "If your change touches this code, keep what this fix does. With for_test you get what a new test for it needs.";
-        return { text: [NOTE, line(fix2), message, fix2.tests.length ? `Tests that came with it: ${fix2.tests.join(", ")}` : "No test came with it.", "", diff2, "", next2].filter((l) => l !== null).join("\n"), data: { fix: fix2, message, diff: diff2, test: null, next_step: next2 } };
+        return { note, text: [note, line(fix2), message, fix2.tests.length ? `Tests that came with it: ${fix2.tests.join(", ")}` : "No test came with it.", "", diff2, "", next2].filter((l) => l !== null).join("\n"), data: { fix: fix2, message, diff: diff2, test: null, next_step: next2 } };
       }
       const undone = await undoFix(ctx.repo, head, await ctx.repo.files(head), c);
       if (!undone.ok) return problem(`This fix can't be undone in today's code: ${undone.reason}. A test for it can't be proven.`);
@@ -23039,7 +23109,7 @@ ${missed.join(" ")}` : "";
       const test = { save_as: b.path, rules: RULES, examples: b.examples.map((e) => e.path) };
       const next = `First decide whether this was a bug someone would notice. If it only changed wording, types or tidiness, stop here. Otherwise write one test, save it at the path in test.save_as, and call start_run with kind "prove", fix "${id(c.sha)}" and that path as test.`;
       const diff = clip(b.diff, 12e3);
-      return { text: [NOTE, line(fix2), message, "", `The change from the code without the fix to today's code:
+      return { note, text: [note, line(fix2), message, "", `The change from the code without the fix to today's code:
 ${diff}`, "", `test.save_as: ${JSON.stringify(b.path)}`, ...RULES.map((r) => `- ${r}`), `Follow the style of: ${list(test.examples, "no similar test found")}`, "", next].join("\n"), data: { fix: fix2, message, diff, test, next_step: next } };
     }
   }),
@@ -23048,22 +23118,26 @@ ${diff}`, "", `test.save_as: ${JSON.stringify(b.path)}`, ...RULES.map((r) => `- 
     title: "Run a drill, or prove a test",
     description: `Starts work that takes minutes, in Docker. The network is on only while dependencies install. It uses the last commit, plus the test you name. kind "drill" brings back past bugs one at a time and sees which ones no test notices. kind "prove" checks a test you wrote for one past fix: it must fail with the fix undone and pass on today's code. Follow it with get_run.`,
     input: external_exports.object({ kind: external_exports.enum(["drill", "prove"]), fix: external_exports.string().min(7).max(40).optional().describe("prove: the fix's commit id"), test: external_exports.string().max(500).optional().describe("prove: the test file you saved, from the top of the repository"), limit: external_exports.number().int().min(1).max(100).default(10).describe("drill: how many past fixes to try") }),
-    output: external_exports.object({ run: external_exports.string(), next_step: NEXT }),
+    // The rest is there when a client follows the run as a task, and so gets the result itself.
+    output: external_exports.object({ run: external_exports.string(), next_step: NEXT, status: STATUS.optional(), summary: external_exports.string().optional(), proven: external_exports.boolean().nullish(), gaps: external_exports.array(BRIEF).optional() }),
     readOnly: false,
     async run({ kind, fix: fix2, test, limit }, ctx) {
       const busy = ctx.state.runs.find((r) => !r.done);
-      if (busy) return problem(`Run ${busy.id} is still going. Wait for it with get_run {"run": "${busy.id}"}.`);
+      if (busy) return problem(busy.stopped ? `Run ${busy.id} is still being stopped. Try again in a few seconds.` : `Run ${busy.id} is still going. Wait for it with get_run {"run": "${busy.id}"}, or end it with stop_run.`);
       if (kind === "prove" && (!fix2 || !test)) return problem('kind "prove" needs both fix and test.');
-      const run = { id: `${kind}-${++ctx.state.count}`, kind, started: Date.now(), log: [], done: false };
+      const run = { id: `${kind}-${++ctx.state.count}`, kind, started: Date.now(), log: [], changed: Date.now(), done: false, task: randomUUID2() };
       ctx.state.runs.push(run);
-      const job = await (kind === "drill" ? drillJob(ctx, limit) : proveJob(ctx, fix2, test)).catch((err) => err instanceof Error ? err.message : String(err));
+      const job = await (async () => await ctx.notReady?.() ?? (kind === "drill" ? drillJob(ctx, limit, () => Boolean(run.stopped)) : proveJob(ctx, fix2, test)))().catch((err) => err instanceof Error ? err.message : String(err));
       if (typeof job === "string") {
         ctx.state.runs.splice(ctx.state.runs.indexOf(run), 1);
         return problem(job);
       }
-      void job((s) => void run.log.push(s)).catch((err) => problem(err instanceof Error ? err.message : String(err))).then((result) => Object.assign(run, { result, done: true }));
+      void job((s) => {
+        run.log.push(s);
+        run.changed = Date.now();
+      }).catch((err) => problem(err instanceof Error ? err.message : String(err))).then((result) => Object.assign(run, { result, done: true, changed: Date.now() }));
       const next = `Call get_run with {"run": "${run.id}"}. The first run installs the project and can take several minutes; later ones are faster.`;
-      return { text: `Started ${run.id}. ${next}`, data: { run: run.id, next_step: next } };
+      return { text: `Started ${run.id}. ${next}`, data: { run: run.id, next_step: next }, task: taskOf(ctx, run) };
     }
   }),
   tool({
@@ -23071,24 +23145,61 @@ ${diff}`, "", `test.save_as: ${JSON.stringify(b.path)}`, ...RULES.map((r) => `- 
     title: "How a run is going",
     description: "Progress or the result of a run. It waits up to wait_seconds for the run to finish, so you don't need to sleep in between.",
     input: external_exports.object({ run: external_exports.string().max(40), wait_seconds: external_exports.number().int().min(0).max(50).default(45) }),
-    output: external_exports.object({ run: external_exports.string(), status: external_exports.enum(["running", "done", "failed"]), summary: external_exports.string(), proven: external_exports.boolean().nullable(), gaps: external_exports.array(FIX2), next_step: NEXT }),
+    output: external_exports.object({ run: external_exports.string(), status: STATUS, summary: external_exports.string(), proven: external_exports.boolean().nullable(), gaps: external_exports.array(BRIEF), next_step: NEXT }),
     readOnly: true,
     async run({ run: name, wait_seconds }, ctx) {
       const run = ctx.state.runs.find((r) => r.id === name);
       if (!run) return problem(`There is no run ${name}. ${ctx.state.runs.length ? `Runs: ${ctx.state.runs.map((r) => r.id).join(", ")}` : "Start one with start_run."}`);
       const until = Date.now() + wait_seconds * 1e3;
       while (!run.done && Date.now() < until) await new Promise((r) => setTimeout(r, 250));
-      if (run.done && run.result) return run.result.isError ? { text: `The run failed. ${OUTPUT}
-${run.result.text}
-
-${FAILED}`, data: { run: run.id, status: "failed", summary: run.result.text, proven: null, gaps: [], next_step: FAILED } } : { text: run.result.text, data: { run: run.id, status: "done", proven: null, gaps: [], ...run.result.data } };
+      if (run.stopped || run.done && run.result) return ended(run);
       const summary = list(run.log.slice(-4), "Getting ready");
       const next = `Still going after ${Math.round((Date.now() - run.started) / 1e3)} seconds. Call get_run again.`;
       return { text: `${summary}
 ${next}`, data: { run: run.id, status: "running", summary, proven: null, gaps: [], next_step: next } };
     }
+  }),
+  tool({
+    name: "stop_run",
+    title: "Stop a run",
+    description: "Ends a run that is still going and removes its containers. A stopped drill keeps no results. Use it when the user asks for it, or when the run was a mistake.",
+    input: external_exports.object({ run: external_exports.string().max(40) }),
+    output: external_exports.object({ run: external_exports.string(), next_step: NEXT }),
+    readOnly: false,
+    async run({ run: name }, ctx) {
+      const run = ctx.state.runs.find((r) => r.id === name);
+      if (!run) return problem(`There is no run ${name}.`);
+      const over = run.done;
+      if (!over) stop(ctx, run);
+      const next = over ? "It had already ended. get_run has its result." : "It has been stopped. Another run can start in a few seconds.";
+      return { text: next, data: { run: run.id, next_step: next } };
+    }
   })
 ];
+function ended(run) {
+  const base = { run: run.id, proven: null, gaps: [] };
+  if (run.stopped) return { text: "This run was stopped, so it has no result.", data: { ...base, status: "stopped", summary: "It was stopped.", next_step: "Start another run if one is still wanted." } };
+  const r = run.result;
+  return r.isError ? { text: `The run failed. ${OUTPUT}
+${r.text}
+
+${FAILED}`, note: OUTPUT, data: { ...base, status: "failed", summary: r.text, next_step: FAILED } } : { text: r.text, note: r.note, data: { ...base, status: "done", ...r.data } };
+}
+function stop(ctx, run) {
+  Object.assign(run, { stopped: true, changed: Date.now() });
+  cleanUp();
+  ctx.state.installed = void 0;
+}
+var taskOf = (ctx, run) => ({
+  id: run.task,
+  started: run.started,
+  state: () => ({ status: run.stopped ? "cancelled" : run.done ? "completed" : "working", message: run.stopped ? "Stopped" : run.done ? "Finished" : (run.log.at(-1) ?? "Getting ready").trim(), changed: run.changed, ...run.done && !run.stopped ? { result: ended(run) } : {} }),
+  stop: () => void (run.done || stop(ctx, run))
+});
+var findTask = (ctx) => (taskId) => {
+  const run = ctx.state.runs.find((r) => r.task === taskId);
+  return run && taskOf(ctx, run);
+};
 var RULES = [
   "One short test in one new file. Don't change any existing file.",
   "Run the code and check what it does, through the most public code that reaches the bug.",
@@ -23111,22 +23222,26 @@ async function candidate(ctx, ref) {
   const { title } = titleOf(await ctx.repo.subject(sha2), await ctx.repo.message(sha2));
   return { sha: sha2, parent, title, date: (await ctx.repo.date(sha2)).toISOString().slice(0, 10), sources: changed.filter((f) => isSourcePath(framework, f)), tests: changed.filter(isTest), others: otherFiles(framework, changed), score: 0 };
 }
-async function drillJob(ctx, limit) {
+async function drillJob(ctx, limit, stopped) {
   const head = await headOf(ctx);
   const recipe = await ctx.recipe();
   return async (say) => {
-    const report = await drill({ dir: ctx.dir, name: path9.basename(ctx.dir), repo: ctx.repo, head, recipe, workdir: ctx.within, limit, parallel: 2, trace: false, say, open: ctx.open(head) });
+    const report = await drill({ dir: ctx.dir, name: path9.basename(ctx.dir), repo: ctx.repo, head, recipe, workdir: ctx.within, limit, parallel: 2, trace: false, say, stopped, open: ctx.open(head) });
+    if (stopped()) return problem("Stopped");
     if (report.invalid) return problem(headline(report));
-    ctx.state.report = report;
-    const file2 = await reportFile(ctx);
-    fs6.mkdirSync(path9.dirname(file2), { recursive: true });
-    fs6.writeFileSync(file2, JSON.stringify(report));
-    const [drilled, today, all] = [await lastDrill(ctx), await ctx.repo.files(head), new Map((await fixesOf(ctx)).map((c) => [c.sha, c]))];
-    const gaps = report.results.filter((r) => r.outcome === "through" || r.outcome === "lead").flatMap((r) => all.has(r.fix.sha) ? [seen(all.get(r.fix.sha), drilled, today)] : []);
+    await keep(ctx, report);
+    const [drilled, all] = [await lastDrill(ctx), new Map((await fixesOf(ctx)).map((c) => [c.sha, c]))];
+    const gaps = report.results.filter((r) => isGap(ctx, r)).flatMap((r) => all.has(r.fix.sha) ? [brief(ctx, all.get(r.fix.sha), drilled)] : []);
     const summary = headline(report);
     const next = gaps.length ? "Many of these only changed wording, types or tidiness. Look at each with get_incident and for_test, and write a test only where a user would notice the bug." : "No gaps found among these. A larger limit looks further back.";
-    return { text: [summary, ...gaps.length ? ["", NOTE, ...gaps.map(line)] : [], "", next].join("\n"), data: { summary, proven: null, gaps, next_step: next } };
+    return { note: gaps.length ? NOTE : void 0, text: [summary, ...gaps.length ? ["", NOTE, ...gaps.map(line)] : [], "", next].join("\n"), data: { summary, proven: null, gaps, next_step: next } };
   };
+}
+async function keep(ctx, report) {
+  ctx.state.report = report;
+  const file2 = await reportFile(ctx);
+  fs6.mkdirSync(path9.dirname(file2), { recursive: true });
+  fs6.writeFileSync(file2, JSON.stringify(report));
 }
 async function proveJob(ctx, ref, file2) {
   const c = await candidate(ctx, ref);
@@ -23147,20 +23262,22 @@ async function proveJob(ctx, ref, file2) {
   return async (say) => {
     const at = await installed(ctx, head, files, say);
     const o = { ws: at.ws, repo: ctx.repo, head, fix: c, undone: undone.changes, runs: 3, baseline: at.baseline };
-    const brief = await readBrief(ctx.repo, head, recipe.framework, c, undone.changes, { within: ctx.within, ran: at.baseline.files });
+    const about = await readBrief(ctx.repo, head, recipe.framework, c, undone.changes, { within: ctx.within, ran: at.baseline.files });
     say("Bringing the bug back and running your test\u2026");
-    const example = brief.examples[0]?.path ?? "";
+    const example = about.examples[0]?.path ?? "";
     if (!at.noise.has(example)) at.noise.set(example, await readNoise(at.ws, example || void 0));
-    const r = await checkTest({ framework: recipe.framework, path: inside4, code, diff: brief.diff, sources: brief.sources.map((s) => s.path) }, o, at.noise.get(example));
+    const r = await checkTest({ framework: recipe.framework, path: inside4, code, diff: about.diff, sources: about.sources.map((s) => s.path) }, o, at.noise.get(example));
     if (r.proven) {
+      const drilled = (await lastDrill(ctx)).get(c.sha);
+      if (drilled && ctx.state.report) await keep(ctx, { ...ctx.state.report, results: ctx.state.report.results.map((x) => x === drilled ? { ...x, closed: inside4 } : x) });
       const already = await alreadyCaught(o);
       const next2 = already ? "Another test already catches this bug, so this one may not be needed." : "Keep the test. Don't change it without proving it again.";
       const summary = `${r.reason} It also does its job inside the whole test run.${already ? ` ${OUTPUT} Already caught by: ${already.slice(0, 200)}` : ""}`;
-      return { text: `PROVEN. ${summary}
+      return { note: already ? OUTPUT : void 0, text: `PROVEN. ${summary}
 ${next2}`, data: { summary, proven: true, gaps: [], next_step: next2 } };
     }
     const next = `Correct your test and start the same run again.${buildsFirst(recipe) ? " The project was built once, before the fix was undone: import the source files, not the built ones." : ""}`;
-    return { text: `NOT PROVEN. ${OUTPUT}
+    return { note: OUTPUT, text: `NOT PROVEN. ${OUTPUT}
 ${r.why}
 
 ${next}`, data: { summary: r.why.slice(0, 6e3), proven: false, gaps: [], next_step: next } };
@@ -23191,7 +23308,15 @@ var STATELESS = "2026-07-28";
 var PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 var VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
 var SERVER_KEY = "io.modelcontextprotocol/serverInfo";
+var CLIENT_KEY = "io.modelcontextprotocol/clientCapabilities";
+var TASKS = "io.modelcontextprotocol/tasks";
 var rpcError = (id2, code, message, data) => ({ jsonrpc: "2.0", id: id2, error: { code, message, ...data === void 0 ? {} : { data } } });
+var content = (r, withData) => ({ content: [{ type: "text", text: r.text }], ...withData ? { structuredContent: { ...r.note ? { note: r.note } : {}, ...r.data } } : {}, isError: Boolean(r.isError) });
+function taskView(t) {
+  const s = t.state();
+  return { taskId: t.id, status: s.status, statusMessage: s.message, createdAt: new Date(t.started).toISOString(), lastUpdatedAt: new Date(s.changed).toISOString(), ttlMs: null, pollIntervalMs: 5e3, ...s.status === "completed" && s.result ? { result: { resultType: "complete", ...content(s.result, !s.result.isError) } } : {} };
+}
+var noted = (s) => s.extend({ note: external_exports.string().optional().describe("How to read the rest") });
 var schema = (s) => external_exports.toJSONSchema(s, { io: "input" });
 async function handle(raw, tools, ctx, info, mayWrite) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return rpcError(null, -32600, "Send one JSON-RPC 2.0 request object");
@@ -23209,7 +23334,8 @@ async function handle(raw, tools, ctx, info, mayWrite) {
     id: id2,
     result: stateless ? { resultType: "complete", ...result, ...cached2 ? { ttlMs: 3e5, cacheScope: "private" } : {}, _meta: { [SERVER_KEY]: serverInfo } } : result
   });
-  const capabilities = { tools: { listChanged: false } };
+  const knowsTasks = stateless && TASKS in (params._meta?.[CLIENT_KEY]?.extensions ?? {});
+  const capabilities = { tools: { listChanged: false }, ...stateless && info.task ? { extensions: { [TASKS]: {} } } : {} };
   const offered = tools.filter((t) => !t.write || mayWrite);
   switch (m.method) {
     case "server/discover":
@@ -23222,7 +23348,7 @@ async function handle(raw, tools, ctx, info, mayWrite) {
       return ok({});
     case "tools/list":
       return ok({
-        tools: offered.filter((t) => !t.retired).map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: schema(t.input), ...t.output ? { outputSchema: schema(t.output) } : {}, annotations: { title: t.title, readOnlyHint: t.readOnly, destructiveHint: false, openWorldHint: false } }))
+        tools: offered.filter((t) => !t.retired).map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: schema(t.input), ...t.output ? { outputSchema: schema(noted(t.output)) } : {}, annotations: { title: t.title, readOnlyHint: t.readOnly, destructiveHint: false, openWorldHint: false } }))
       }, true);
     case "tools/call": {
       const t = offered.find((x) => x.name === params.name) ?? tools.find((x) => x.name === params.name);
@@ -23234,10 +23360,21 @@ async function handle(raw, tools, ctx, info, mayWrite) {
       }
       try {
         const r = await t.run(parsed.data, ctx);
-        return ok({ content: [{ type: "text", text: r.text }], ...r.isError && t.output ? {} : { structuredContent: r.data }, isError: Boolean(r.isError) });
+        if (r.task && knowsTasks) return ok({ ...taskView(r.task), resultType: "task" });
+        return ok(content(r, !(r.isError && t.output)));
       } catch (e) {
         return ok({ content: [{ type: "text", text: `${t.name} failed: ${e instanceof Error ? e.message : String(e)}` }], isError: true });
       }
+    }
+    case "tasks/get":
+    case "tasks/update":
+    case "tasks/cancel": {
+      if (!info.task) return rpcError(id2, -32601, `Method not found: ${m.method}`);
+      if (!knowsTasks) return rpcError(id2, -32021, "Missing required client capability", { requiredCapabilities: { extensions: { [TASKS]: {} } } });
+      const t = info.task(String(params.taskId));
+      if (!t) return rpcError(id2, -32602, `There is no task ${String(params.taskId)}. Tasks end with the server that started them.`);
+      if (m.method === "tasks/cancel") t.stop();
+      return ok(m.method === "tasks/get" ? taskView(t) : {});
     }
     default:
       return rpcError(id2, -32601, `Method not found: ${m.method}`);
@@ -23392,6 +23529,7 @@ var package_default = {
   },
   scripts: {
     dev: "next dev --hostname 127.0.0.1",
+    prebuild: "npm run build:cli && node scripts/download.mjs",
     build: "next build",
     start: "next start --hostname 127.0.0.1",
     typecheck: "tsc --noEmit",
@@ -23482,7 +23620,7 @@ async function runMcp(a, input2 = process.stdin, write = (l) => void process.std
       reply(rpcError(null, -32700, "Parse error"));
       continue;
     }
-    const work = handle(message, LOCAL_TOOLS, ctx, { version: VERSION, instructions: INSTRUCTIONS }, true).then((r) => void (r && reply(r)));
+    const work = handle(message, LOCAL_TOOLS, ctx, { version: VERSION, instructions: INSTRUCTIONS, task: findTask(ctx) }, true).then((r) => void (r && reply(r)));
     inFlight.add(work);
     void work.finally(() => inFlight.delete(work));
   }
@@ -23491,14 +23629,28 @@ async function runMcp(a, input2 = process.stdin, write = (l) => void process.std
   cleanUp();
   return 0;
 }
+var NO_DOCKER = "Docker isn't running, so nothing was started. Runs happen inside it, with no network, so that they can't touch this machine. Ask the user to start it.";
+var PROJECT = ["package.json", "pyproject.toml", "setup.py", "setup.cfg", "pytest.ini", "tox.ini"];
+function locate(start, given) {
+  let top, prefix;
+  try {
+    [top, prefix] = execFileSync("git", ["-C", start, "rev-parse", "--show-toplevel", "--show-prefix"], { encoding: "utf8", env: cleanEnv(), stdio: ["ignore", "pipe", "ignore"] }).split("\n");
+  } catch {
+    return { dir: start, within: given };
+  }
+  prefix = prefix.replace(/\/$/, "");
+  if (!prefix) return { dir: start, within: given };
+  if (given) return { dir: top, within: path11.posix.join(prefix, given) };
+  for (let at = prefix; at !== "."; at = path11.posix.dirname(at)) if (PROJECT.some((f) => fs8.existsSync(path11.join(top, at, f)))) return { dir: top, within: at };
+  return { dir: top };
+}
 function localContext(a) {
-  const dir = path11.resolve(a.repo);
+  const { dir, within } = locate(path11.resolve(a.repo), a.dir);
   const repo = new RepoReader(dir);
   let recipe;
   const read = async () => {
     if (await repo.resolve("HEAD") === null) throw new Error(`${dir} is not a git repository with commits. Start the server with --repo <path>.`);
-    if (await repo.prefix()) throw new Error("Start the server from the top of the repository, with --dir for one folder of it.");
-    const r = await recipeFor(dir, repo, await repo.resolve("HEAD"), a, true);
+    const r = await recipeFor(dir, repo, await repo.resolve("HEAD"), { ...a, dir: within }, true);
     if (r.unsupported || !frameworkDef(r.framework).suite) throw new Error(`Aftershock can only drill pytest, Vitest and Jest so far. This repository tests with ${r.unsupported ?? frameworkDef(r.framework).label}.`);
     return r;
   };
@@ -23509,19 +23661,21 @@ function localContext(a) {
   return {
     dir,
     repo,
-    within: a.dir,
+    within,
     recipe: once3,
     state: newState(),
+    notReady: async () => (await exec("docker", ["info"], { timeoutMs: 2e4 })).code === 0 ? null : NO_DOCKER,
     open: (head) => async (sha2) => {
-      if ((await exec("docker", ["info"], { timeoutMs: 2e4 })).code !== 0) return { error: "Docker isn't running. Runs happen inside it, with no network, so that they can't touch this machine. Ask the user to start it." };
-      return installer({ dir, repo, head, recipe: await once3(), workdir: a.dir })(sha2);
+      if ((await exec("docker", ["info"], { timeoutMs: 2e4 })).code !== 0) return { error: NO_DOCKER };
+      return installer({ dir, repo, head, recipe: await once3(), workdir: within })(sha2);
     }
   };
 }
 
 // cli/mcpServer.ts
 async function main(argv) {
-  const a = parseArgs(["mcp", ...argv]);
+  const project = process.env.CLAUDE_PROJECT_DIR;
+  const a = parseArgs(["mcp", ...project && !argv.includes("--repo") ? ["--repo", project] : [], ...argv]);
   return a.command === "mcp" ? runMcp(a) : 2;
 }
 main(process.argv.slice(2)).then((code) => process.exit(code), (err) => {

@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { GET_CLI } from "@/lib/cliDownload";
 import { Check, Cross } from "@/components/ui/icons";
 import { CodeBlock } from "@/components/ui/CodeBlock";
 import { BENCH as B, GAPS, PROJECTS, SKIPPED, fixUrl, n, raw, repoUrl } from "@/components/site/bench";
@@ -8,6 +10,7 @@ import { Band, C, MoreLink, PageHero, SectionHead } from "@/components/site/Sect
 export const metadata: Metadata = { title: "Results", description: `We undid ${B.undone} past bug fixes in ${B.projects} public projects to see what would notice. Every result is here, with what failed and how to run it again.`, alternates: { canonical: "/bench" } };
 
 const link = "text-signal";
+const NAME = "inline-flex min-h-6 items-center text-fg underline decoration-border-strong underline-offset-4 hover:decoration-fg";
 const x = (s: string) => s.split(/(`[^`]+`)/).map((p, i) => (p.startsWith("`") ? <C key={i}>{p.slice(1, -1)}</C> : p));
 
 // The pass marks were written down before the runs (bench/README.md). The results are counted from the data.
@@ -102,7 +105,7 @@ export default function Bench() {
       </Band>
 
       <Band id="projects" labelledBy="projects-h">
-        <SectionHead id="projects-h" size="display" title="Project by project" lede="No new fix was started after 20 minutes, so projects with slow tests got through fewer." />
+        <SectionHead id="projects-h" size="display" title="Project by project" lede="Open a project to see its whole drill: every old bug we brought back, and what noticed. No new fix was started after 20 minutes, so projects with slow tests got through fewer." />
         <div className="relative overflow-x-auto rounded-card border border-border bg-s1" tabIndex={0} role="region" aria-label="Results for each project">
           <table className="w-full min-w-[760px] border-collapse text-left text-ui tabular-nums">
             <thead>
@@ -115,7 +118,7 @@ export default function Bench() {
               {PROJECTS.map((p) => (
                 <tr key={p.name} className="border-t border-border-soft first:border-t-0">
                   <th scope="row" className="px-5 py-3 font-medium text-fg">
-                    <a href={repoUrl(p.name)} rel="noopener" className="inline-flex min-h-6 items-center text-fg underline decoration-border-strong underline-offset-4 hover:decoration-fg">{p.name}</a>
+                    {p.ran ? <Link href={`/bench/${p.name}`} className={NAME}>{p.name}</Link> : <a href={repoUrl(p.name)} rel="noopener" className={NAME}>{p.name}</a>}
                     <span className="block text-caption font-normal text-fg-3">{p.kind}</span>
                   </th>
                   {p.ran ? (
@@ -154,12 +157,11 @@ export default function Bench() {
             <CodeBlock file="one project, as we ran it" code={`git clone https://github.com/marshmallow-code/marshmallow.git
 git -C marshmallow checkout 91094c2c2ce05ac4a1a3f8d4748843e6c928d3a4
 
-# from a clone of Aftershock, after npm install
-npm run build:cli
-node dist/aftershock.mjs drill --repo ../marshmallow \\
+${GET_CLI}
+node ~/aftershock.mjs drill --repo marshmallow \\
   --limit 20 --parallel 3 --minutes 20 --json report.json`} />
             <CodeBlock file="one gap" code={`# needs ANTHROPIC_API_KEY, and asks before it sends anything
-node dist/aftershock.mjs close --repo ../marshmallow --fix 5429f0d4`} />
+node ~/aftershock.mjs close --repo marshmallow --fix 5429f0d4`} />
             <p className="m-0 max-w-[64ch] text-body text-fg-2">
               The command line does what our own scripts did. Those, with the cards the judges read and what they answered, are in <a className={link} href="https://github.com/MaanavKrishna/Aftershock/tree/main/bench/tools" rel="noopener">bench/tools</a> and <a className={link} href="https://github.com/MaanavKrishna/Aftershock/tree/main/bench/judging" rel="noopener">bench/judging</a>. A model may write a different test than ours did.
             </p>

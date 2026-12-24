@@ -14,11 +14,11 @@ describe("insightsFrom", () => {
       { status: "unproven", createdAt: d(2), provenAt: null, watchedFiles: ["app/pay.py"] },
     ],
     checks: [
-      { verdict: "recur", overridden: false, createdAt: d(5) },
-      { verdict: "recur", overridden: true, createdAt: d(4) },
-      { verdict: "safe", overridden: false, createdAt: d(4) },
-      { verdict: "skipped", overridden: false, createdAt: d(1) },
-      { verdict: "inconclusive", overridden: false, createdAt: d(1) },
+      { pr: "a#1", verdict: "recur", blocked: true, overridden: false, createdAt: d(5) },
+      { pr: "a#2", verdict: "recur", blocked: true, overridden: true, createdAt: d(4) },
+      { pr: "a#1", verdict: "safe", blocked: false, overridden: false, createdAt: d(4) },
+      { pr: "a#3", verdict: "skipped", blocked: false, overridden: false, createdAt: d(1) },
+      { pr: "a#4", verdict: "inconclusive", blocked: false, overridden: false, createdAt: d(1) },
     ],
     tests: [
       { health: "healthy", guardStatus: "guarding", strength: 80 },
@@ -35,6 +35,16 @@ describe("insightsFrom", () => {
     expect(i.checks).toEqual({ total: 5, recur: 2, safe: 1, inconclusive: 1, skipped: 1 });
     expect(i.tests).toEqual({ total: 2, healthy: 1, flaky: 1, failing: 0, guarding: 1, weak: 1, drifted: 0, avgStrength: 60 });
     expect(i.faultLines[0]).toEqual({ file: "app/cart.py", count: 2 });
+  });
+  test("only pull requests a check really stopped count as blocked, once each", () => {
+    const c = (pr: string, blocked: boolean | null, overridden = false) => ({ pr, verdict: "recur", blocked, overridden, createdAt: d(1) });
+    const i = insightsFrom({ ...data, checks: [c("a#1", true), c("a#1", true), c("b#1", true), c("a#2", false), c("a#3", true, true), c("a#4", null), c("a#4", null)] });
+    expect(i).toMatchObject({ recurrencesBlocked: 2, overridden: 1, blockingUnknown: 1, checks: { recur: 7 } });
+    expect(i.weeks.at(-1)!.blocked).toBe(2);
+  });
+  test("a file behind one incident is not a fault line", () => {
+    const one = { status: "proven", createdAt: d(1), provenAt: null };
+    expect(insightsFrom({ ...data, incidents: [{ ...one, watchedFiles: ["a.py", "b.py"] }, { ...one, watchedFiles: ["b.py"] }] }).faultLines).toEqual([{ file: "b.py", count: 2 }]);
   });
   test("eight weekly buckets, oldest first, ending this week", () => {
     const i = insightsFrom(data);

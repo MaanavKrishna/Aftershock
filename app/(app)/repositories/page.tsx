@@ -1,3 +1,4 @@
+import { AT_THE_LIMIT } from "@/lib/runner/select";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { currentScope } from "@/lib/auth/scope";
@@ -146,7 +147,7 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
                   </ul>
                 </div>
               )}
-              <p className="m-0 rounded-control bg-s2 px-3.5 py-3 text-callout text-fg-2">At the limit, pull request checks move to GitHub Actions for repositories that have the workflow installed. Time travel waits until the reset.</p>
+              <p className="m-0 rounded-control bg-s2 px-3.5 py-3 text-callout text-fg-2">{AT_THE_LIMIT} Time travel waits too.</p>
             </CardBody>
           </Card>
 

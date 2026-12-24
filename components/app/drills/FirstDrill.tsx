@@ -1,6 +1,8 @@
+import { GET_CLI } from "@/lib/cliDownload";
 import { Command } from "./Command";
 
-const REPO = "https://github.com/MaanavKrishna/Aftershock";
+/** Measured on 20 public projects (bench/). */
+export const DRILL_TIME = "It takes 1 to 30 minutes, depending on your project. Add --minutes 10 to start no new bug after ten.";
 
 /** The two commands for a first drill. `url`: this server, so that the second one can be pasted as it is. */
 export function FirstDrill({ url }: { url: string }) {
@@ -8,13 +10,12 @@ export function FirstDrill({ url }: { url: string }) {
     <ol className="m-0 flex list-none flex-col gap-4 p-0 text-left">
       <li className="flex min-w-0 flex-col gap-1.5">
         <span className="text-callout text-fg-2">
-          1. In a clone of{" "}
-          <a href={REPO} rel="noopener" className="font-medium text-signal underline underline-offset-2">
-            Aftershock
+          1. Download the command line. It is one file, and needs Docker and Node.js 20.{" "}
+          <a href="/docs" target="_blank" className="font-medium text-signal underline underline-offset-2">
+            First drill guide<span className="sr-only"> (opens a new tab)</span>
           </a>
-          , install the command line. It isn’t on npm yet.
         </span>
-        <Command text="npm ci && npm run build:cli && npm link" />
+        <Command text={GET_CLI} />
       </li>
       <li className="flex min-w-0 flex-col gap-1.5">
         <span className="text-callout text-fg-2">
@@ -24,7 +25,7 @@ export function FirstDrill({ url }: { url: string }) {
           </a>
           .
         </span>
-        <Command text={`AFTERSHOCK_URL=${url} AFTERSHOCK_TOKEN=as_live_… aftershock drill --upload`} />
+        <Command text={`AFTERSHOCK_URL=${url} AFTERSHOCK_TOKEN=as_live_… node ~/aftershock.mjs drill --upload`} />
       </li>
     </ol>
   );

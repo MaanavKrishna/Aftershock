@@ -66,11 +66,11 @@ export default async function Incidents({ searchParams }: { searchParams: Promis
           <Table label="Incidents">
             <THead>
               <tr>
-                <Th className="w-24">ID</Th>
+                <Th className="w-24 max-sm:hidden">ID</Th>
                 <Th>Incident</Th>
                 <Th className="max-md:hidden">Source</Th>
                 <Th className="max-sm:hidden">Proof</Th>
-                <Th>Status</Th>
+                <Th className="max-sm:hidden">Status</Th>
                 <Th className="text-right max-md:hidden">Updated</Th>
               </tr>
             </THead>
@@ -80,12 +80,19 @@ export default async function Incidents({ searchParams }: { searchParams: Promis
                 const cells: Cell[] = run ? [...toCells(run.beforeResults, 3), ...toCells(run.fixResults, 3)] : Array(6).fill("none");
                 return (
                   <Tr key={i.id} className="relative">
-                    <Td className="whitespace-nowrap font-mono text-callout text-fg-3">{incidentKey(ws?.incidentPrefix ?? "INC", i.number)}</Td>
-                    <Td className="max-w-0 w-full min-w-48">
+                    <Td className="whitespace-nowrap max-sm:hidden font-mono text-callout text-fg-3">{incidentKey(ws?.incidentPrefix ?? "INC", i.number)}</Td>
+                    <Td className="max-w-0 w-full">
                       <Link href={href} className="flex flex-col py-1 no-underline after:absolute after:inset-0 after:content-['']">
                         <span className="truncate font-medium text-fg">{i.title}</span>
-                        <span className="truncate text-caption text-fg-3">{repo?.name ?? "no repository"}</span>
+                        <span className="truncate text-caption text-fg-3">
+                          <span className="font-mono sm:hidden">{incidentKey(ws?.incidentPrefix ?? "INC", i.number)} · </span>
+                          {repo?.name ?? "no repository"}
+                        </span>
                       </Link>
+                      {/* Too narrow for a column of its own on a phone. */}
+                      <span className="flex pb-1 sm:hidden">
+                        <StatusPill status={i.status} testId="incident-status-phone" />
+                      </span>
                     </Td>
                     <Td className="whitespace-nowrap text-callout max-md:hidden">
                       <span className="inline-flex items-center gap-2">
@@ -107,7 +114,7 @@ export default async function Incidents({ searchParams }: { searchParams: Promis
                         <Strip cells={cells.slice(3)} width={40} height={8} label={run ? `On the fix: ${run.fixResults.map((r) => r.outcome).join(", ") || "not run"}` : "Not run"} />
                       </span>
                     </Td>
-                    <Td>
+                    <Td className="max-sm:hidden">
                       <StatusPill status={i.status} />
                     </Td>
                     <Td className="whitespace-nowrap text-right text-callout text-fg-3 max-md:hidden">{timeAgo(i.updatedAt)}</Td>
@@ -118,7 +125,7 @@ export default async function Incidents({ searchParams }: { searchParams: Promis
           </Table>
         )}
         <Pager path="/incidents" params={{ status, source, limit: sp.limit }} cursor={sp.cursor} nextCursor={nextCursor} label="Incident pages" />
-        <p className="m-0 text-caption text-fg-3">Proof shows three runs before the fix (they must fail) and three on the fix (they must pass).</p>
+        <p className="m-0 text-caption text-fg-3 max-sm:hidden">Proof shows three runs before the fix (they must fail) and three on the fix (they must pass).</p>
       </Main>
     </>
   );

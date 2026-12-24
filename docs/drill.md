@@ -6,7 +6,7 @@ aftershock drill
 
 The Drill finds bugs your repository has already fixed, brings each one back into today's code, and shows what notices. It needs Docker and a full clone. It needs no account and no AI key.
 
-> `aftershock` is not on npm yet, so don't install it from there. From a clone of this repository, run `npm install && npm run build:cli`, and then `node dist/aftershock.mjs drill --repo <path>`.
+New here? [Your first drill](start.md) has the download, what you need and how long it takes. `aftershock` below stands for `node ~/aftershock.mjs`.
 
 ## What it does
 

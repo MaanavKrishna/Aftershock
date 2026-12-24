@@ -16,7 +16,8 @@ test("Monday's digest summarises the last 7 days for workspaces that subscribed"
   const [t] = await db.insert(s.notificationTargets).values({ workspaceId: ws.id, kind: "webhook", name: "ops", urlCiphertext: encrypt("https://ops.example.com/h"), events: ["digest.weekly"] }).returning();
   const [repo] = await db.insert(s.repositories).values({ workspaceId: ws.id, fullName: `${login}/r`, name: "r", cloneUrl: "x", framework: "pytest", installCmd: "x" }).returning();
   await db.insert(s.incidents).values({ workspaceId: ws.id, repoId: repo.id, number: 1, title: "t", source: "form", status: "proven" });
-  await db.insert(s.prChecks).values({ workspaceId: ws.id, repoId: repo.id, prNumber: 3, title: "t", headSha: "a", baseSha: "b", status: "done", verdict: "recur" });
+  await db.insert(s.prChecks).values({ workspaceId: ws.id, repoId: repo.id, prNumber: 3, title: "t", headSha: "a", baseSha: "b", status: "done", verdict: "recur", blocked: true });
+  await db.insert(s.prChecks).values({ workspaceId: ws.id, repoId: repo.id, prNumber: 4, title: "only a warning", headSha: "a", baseSha: "b", status: "done", verdict: "recur", blocked: false });
   // The coming Monday (UTC): the rows created just now fall inside the week it summarises.
   const next = new Date();
   next.setUTCHours(0, 0, 0, 0);

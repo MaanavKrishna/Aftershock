@@ -197,6 +197,8 @@ export const prChecks = pgTable("pr_checks", {
   checkRunId: bigint("check_run_id", { mode: "number" }),
   commentId: bigint("comment_id", { mode: "number" }),
   overridden: boolean("overridden").notNull().default(false),
+  /** Whether GitHub was told to fail this check. Null while it runs, and on checks from before v0.3, which didn't record it. */
+  blocked: boolean("blocked"),
   /** Past bug fixes whose lines this change removes or edits, found by the CLI in git. For information: never part of the verdict. */
   pastFixes: jsonb("past_fixes").$type<import("@/lib/history/touched").PastFix[]>().notNull().default([]),
   createdAt: created(),

@@ -1,31 +1,32 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { finishOnboarding } from "../actions/workspace";
 import { Button, buttonClass } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Feedback";
 import { TextField } from "@/components/ui/Field";
-import { FirstDrill } from "@/components/app/drills/FirstDrill";
+import { DRILL_TIME, FirstDrill } from "@/components/app/drills/FirstDrill";
 import { Check, Shield } from "@/components/ui/icons";
 
 type Repo = { id: string; name: string; meta: string; framework: string; supported: boolean; install: string };
 const STEPS = [
-  ["repos", "Repositories", "Where incidents live"],
-  ["runner", "Runner", "Sandbox or your Actions"],
+  ["repos", "Repositories", "The code to watch"],
+  ["drill", "First drill", "Which old bugs could return"],
+  ["runner", "Runner", "Where checks run"],
   ["model", "Model", "Who drafts the tests"],
-  ["incident", "First incident", "Import and prove one"],
-  ["drill", "First drill", "Optional"],
+  ["incident", "First incident", "For the bugs still to come"],
 ] as const;
+const LAST = STEPS.length - 1;
 
 /** A selectable card: a signal ring marks the choice (it is interactive, not a verdict). */
 const option = (on: boolean) =>
   `flex w-full cursor-pointer rounded-card border bg-s1 text-left text-fg transition-[border-color,box-shadow,background-color] duration-150 ease-fl ${on ? "border-signal ring-1 ring-signal" : "border-border hover:border-border-strong hover:bg-s2"}`;
 
-function StepHead({ level, title, sub }: { level: 1 | 2; title: string; sub: ReactNode }) {
-  const H = level === 1 ? "h1" : "h2";
+/** Only the open step is on the page, so its title is the page's. */
+function StepHead({ title, sub }: { title: string; sub: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <H className="m-0 text-title-1 font-semibold text-fg">{title}</H>
+      <h1 tabIndex={-1} className="m-0 text-title-1 font-semibold text-fg outline-none">{title}</h1>
       <p className="m-0 text-ui text-fg-3">{sub}</p>
     </div>
   );
@@ -36,9 +37,21 @@ export function Wizard({ repos, installUrl, serverModel, url }: { repos: Repo[];
   const [step, setStep] = useState(0);
   const [runner, setRunner] = useState<"sandbox" | "actions">("sandbox");
   const [provider, setProvider] = useState<"claude" | "muse" | "gateway" | "custom">(serverModel ?? "claude");
+  const panels = useRef<HTMLElement>(null);
+  const go = (to: number) => {
+    setStep(to);
+    // The last step has another button, so focus would be lost there, and a second Enter could finish by accident.
+    if (to === LAST) requestAnimationFrame(() => panels.current?.querySelector<HTMLElement>(`[data-step="${to}"] h1`)?.focus());
+  };
+  /** Only the last step may send the form. Enter in a field goes on to the next one. */
+  const onSubmit = (e: FormEvent) => {
+    if (step === LAST) return;
+    e.preventDefault();
+    go(step + 1);
+  };
   const panel = (i: number) => (step === i ? "flex animate-[fl-in_240ms_var(--ease-fl)] flex-col gap-6 p-8 max-sm:p-5" : "hidden");
   return (
-    <form action={finishOnboarding} className="grid items-start gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10">
+    <form action={finishOnboarding} onSubmit={onSubmit} className="grid items-start gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10">
       <ol aria-label="Setup steps" className="m-0 grid list-none grid-cols-5 gap-1 p-0 lg:flex lg:flex-col">
         {STEPS.map(([id, label, sub], i) => {
           const done = i < step;
@@ -47,7 +60,7 @@ export function Wizard({ repos, installUrl, serverModel, url }: { repos: Repo[];
             <li key={id}>
               <button
                 type="button"
-                onClick={() => setStep(i)}
+                onClick={() => go(i)}
                 aria-current={now ? "step" : undefined}
                 className={`flex w-full cursor-pointer flex-col items-center gap-2 rounded-control border-0 px-2 py-2.5 text-center transition-colors duration-150 lg:flex-row lg:gap-3 lg:px-3 lg:text-left ${now ? "bg-s1 shadow-e1 ring-1 ring-border" : "bg-transparent hover:bg-s2"}`}
               >
@@ -67,10 +80,11 @@ export function Wizard({ repos, installUrl, serverModel, url }: { repos: Repo[];
         })}
       </ol>
 
-      <section aria-label="Setup" className="flex min-w-0 flex-col overflow-hidden rounded-stage border border-border bg-s1 shadow-e1">
+      <section ref={panels} aria-label="Setup" className="flex min-w-0 flex-col overflow-hidden rounded-stage border border-border bg-s1 shadow-e1">
         <div className="flex items-center gap-3 border-b border-border-soft px-8 py-3 max-sm:px-5">
-          <span className="text-caption tabular-nums text-fg-3">
+          <span role="status" className="text-caption tabular-nums text-fg-3">
             Step {step + 1} of {STEPS.length}
+            <span className="sr-only">: {STEPS[step][1]}</span>
           </span>
           <span role="progressbar" aria-label="Setup progress" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1} className="h-1 flex-1 overflow-hidden rounded-full bg-s2">
             <span className="block h-full rounded-full bg-fg transition-[width] duration-300 ease-fl" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
@@ -79,8 +93,8 @@ export function Wizard({ repos, installUrl, serverModel, url }: { repos: Repo[];
         <input type="hidden" name="runner" value={runner} />
         <input type="hidden" name="provider" value={provider} />
 
-        <div className={panel(0)}>
-          <StepHead level={1} title="Choose repositories" sub="Pick where Aftershock should remember incidents. You can change this later." />
+        <div data-step="0" className={panel(0)}>
+          <StepHead title="Choose repositories" sub="Pick the code whose bugs Aftershock should remember. You can change this later." />
           {repos.length === 0 ? (
             <p className="m-0 rounded-card border border-dashed border-border-strong p-5 text-ui text-fg-3">
               No repositories yet.{" "}
@@ -119,12 +133,18 @@ export function Wizard({ repos, installUrl, serverModel, url }: { repos: Repo[];
           </div>
         </div>
 
-        <div className={panel(1)}>
-          <StepHead level={2} title="Where should checks run?" sub="Time travel always uses the sandbox. Pull request checks can run there or on your runners." />
+        <div data-step="1" className={panel(1)}>
+          <StepHead title="Run your first drill" sub="A drill brings your past bugs back into today’s code, one at a time, and shows which ones nothing would notice. Skip it if you like: you can run one any time." />
+          <FirstDrill url={url} />
+          <p className="m-0 text-callout text-fg-3">It runs on your machine, in Docker. {DRILL_TIME} The result appears under Drills. Your code isn’t uploaded.</p>
+        </div>
+
+        <div data-step="2" className={panel(2)}>
+          <StepHead title="Where should checks run?" sub="Time travel always uses the sandbox. Pull request checks can run there or on your runners." />
           <div className="grid gap-3 sm:grid-cols-2">
             {(
               [
-                ["sandbox", "Aftershock sandbox", "No setup", "Fresh microVM per run, no secrets. Uses your sandbox CPU-hours; checks pause if they run out."],
+                ["sandbox", "Aftershock sandbox", "No setup", "Fresh microVM per run, no secrets. Uses your sandbox hours. Without any left, checks end as Inconclusive."],
                 ["actions", "Your GitHub Actions", "Unlimited", "Add one workflow file. Runs on your runners with your services; results report to the same check."],
               ] as const
             ).map(([id, name, tag, text]) => (
@@ -153,8 +173,8 @@ export function Wizard({ repos, installUrl, serverModel, url }: { repos: Repo[];
           )}
         </div>
 
-        <div className={panel(2)}>
-          <StepHead level={2} title="Pick the model that drafts tests" sub="It only drafts. Time travel decides." />
+        <div data-step="3" className={panel(3)}>
+          <StepHead title="Pick the model that drafts tests" sub="It only drafts. Time travel decides." />
           <div role="radiogroup" aria-label="Model provider" className="flex flex-col gap-2">
             {(
               [
@@ -186,23 +206,16 @@ export function Wizard({ repos, installUrl, serverModel, url }: { repos: Repo[];
           )}
         </div>
 
-        <div className={panel(3)}>
+        <div data-step="4" className={panel(4)}>
           <StepHead
-            level={2}
             title="Import your first incident"
             sub={
               <>
-                Finish setup to see closed issues labelled <span className="rounded-chip border border-border bg-s2 px-1.5 font-mono text-callout text-fg">incident</span> with a linked fix. Pick one and watch it time travel.
+                For the next bug in production. Finish setup to see closed issues labelled <span className="rounded-chip border border-border bg-s2 px-1.5 font-mono text-callout text-fg">incident</span> with a linked fix. Pick one and watch it time travel.
               </>
             }
           />
           <p className="m-0 text-callout text-fg-3">No labelled issues? You can also paste a postmortem or fill a form on the next page.</p>
-        </div>
-
-        <div className={panel(4)}>
-          <StepHead level={2} title="Run your first drill" sub="Optional, and you can do it any time. A drill brings your past bugs back into today’s code, one at a time, and shows which ones nothing would notice." />
-          <FirstDrill url={url} />
-          <p className="m-0 text-callout text-fg-3">It runs on your machine, in Docker, and takes minutes. The result appears under Drills. Your code isn’t uploaded.</p>
         </div>
 
         <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border-soft bg-s2 px-8 py-4 max-sm:px-5">
@@ -211,14 +224,15 @@ export function Wizard({ repos, installUrl, serverModel, url }: { repos: Repo[];
               Skip for now
             </Link>
           ) : (
-            <Button variant="secondary" onClick={() => setStep(step - 1)}>
+            <Button variant="secondary" onClick={() => go(step - 1)}>
               Back
             </Button>
           )}
-          {step < STEPS.length - 1 ? (
-            <Button onClick={() => setStep(step + 1)}>Continue</Button>
+          {/* Two buttons, not one that changes its type while it is being pressed: that sent the form a step early. */}
+          {step < LAST ? (
+            <Button key="continue" onClick={() => go(step + 1)}>Continue</Button>
           ) : (
-            <Button type="submit">Finish and import</Button>
+            <Button key="finish" type="submit">Finish and import</Button>
           )}
         </div>
       </section>

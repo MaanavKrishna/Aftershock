@@ -57,10 +57,7 @@ Webhooks: `/api/webhooks/github` (each delivery id is handled once; repeats answ
 
 ## Command line
 
-```bash
-npm run build:cli
-node dist/aftershock.mjs <command>
-```
+It is [one file to download](start.md). `aftershock <command> --help` lists every option.
 
 | Command | |
 |---|---|

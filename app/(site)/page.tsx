@@ -95,7 +95,7 @@ export default function Home() {
       </Band>
 
       <Band id="results" tone="s1" labelledBy="results-h">
-        <SectionHead id="results-h" size="display" title={<>We undid {BENCH.undone} old fixes in public projects.</>} lede={<>Of {BENCH.projects} projects, {BENCH.ran} ran. Something noticed {BENCH.noticed} of the bugs, and for {BENCH.ownTest} of those it was only the test written for that very bug.</>} />
+        <SectionHead id="results-h" size="display" title={<>We undid {BENCH.undone} old fixes in public projects.</>} lede={<>Of {BENCH.projects} projects, {BENCH.ran} ran. Something noticed {BENCH.noticed} of the bugs, and for {BENCH.ownTest} of those it was only the test written for that very bug. Half of the places went to fixes that came with a test, so this isn’t a rate for all bugs.</>} />
         <FixChart />
         <div className="mt-12 grid gap-10 md:grid-cols-2 lg:gap-16">
           <div className="flex flex-col gap-3">
@@ -171,7 +171,7 @@ claude plugin install aftershock@aftershock`} />
           <div className="flex flex-col gap-4">
             <h2 id="cta-h" className="m-0 text-balance text-display-2 font-semibold text-fg">See which of your old bugs would come back quietly.</h2>
             <p className="m-0 max-w-[48ch] text-lede text-fg-2">You need Docker and a full clone of a project that tests with pytest, Vitest or Jest.</p>
-            <MoreLink href="/docs/drill">Read the Drill guide</MoreLink>
+            <MoreLink href="/docs">What you need, and how long it takes</MoreLink>
           </div>
           <TryIt className="bg-canvas" />
         </Container>

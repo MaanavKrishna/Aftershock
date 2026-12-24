@@ -12,7 +12,7 @@ export type Args =
   | { command: "close"; repo: string; dir?: string; framework?: Framework; install?: string; from?: string; fix?: string; limit: number; runs: number; yes: boolean; upload: boolean }
   | { command: "mcp"; repo: string; dir?: string; framework?: Framework; install?: string };
 
-const FLAGS: Record<string, string[]> = {
+export const FLAGS: Record<string, string[]> = {
   prove: ["--today", "--dir", "--fix", "--test", "--repo", "--framework", "--install", "--runs"],
   check: ["--head", "--repo", "--tests", "--framework", "--install", "--runs", "--in-place", "--pr", "--report"],
   verify: [],

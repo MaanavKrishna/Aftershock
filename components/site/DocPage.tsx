@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CopyCode } from "./CopyCode";
 import { DOCS, docHref, renderDoc, type DocPage } from "@/lib/docs";
 import { ArrowRight } from "@/components/ui/icons";
 
@@ -14,6 +15,7 @@ export async function DocView({ page }: { page: DocPage }) {
         <p className="m-0 mb-3 font-mono text-caption uppercase text-fg-3">{page.group}</p>
         <h1 className="m-0 mb-8 text-balance text-title-1 font-semibold text-fg md:text-display-2">{page.title}</h1>
         <div className="prose" dangerouslySetInnerHTML={{ __html: html }} />
+        <CopyCode key={page.slug} />
         <nav aria-label="Previous and next" className="mt-16 grid gap-3 sm:grid-cols-2">
           {prev ? (
             <Link href={docHref(prev.slug)} className="group flex flex-col gap-1 rounded-card border border-border bg-s1 p-4 no-underline transition-colors duration-150 hover:border-border-strong">

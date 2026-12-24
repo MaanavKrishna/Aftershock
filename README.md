@@ -30,12 +30,15 @@ You need Docker and a full clone of a project that tests with pytest, Vitest or
 Jest. No account and no key.
 
 ```bash
-git clone https://github.com/MaanavKrishna/Aftershock.git
-cd Aftershock && npm install && npm run build:cli
-node dist/aftershock.mjs drill --repo ../your-project
+curl -fsSL https://aftershock-mk.vercel.app/aftershock.mjs -o ~/aftershock.mjs
+cd your-project
+node ~/aftershock.mjs drill
 ```
 
-It isn't on npm yet. Below, `aftershock` stands for `node dist/aftershock.mjs`.
+That is one file, built from this repository. It isn't on npm yet. Below,
+`aftershock` stands for `node ~/aftershock.mjs`. Projects with quick tests are
+done within minutes, and slow ones take up to half an hour. For a first look,
+add `--limit 5`.
 
 This is what it printed for marshmallow:
 

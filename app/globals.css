@@ -296,6 +296,32 @@ code,
 .prose td code {
   white-space: nowrap;
 }
+.prose .code {
+  position: relative;
+}
+.prose .code pre {
+  padding-inline-end: 4.5rem;
+}
+.prose .code pre:has(.language-bash) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.prose .code [data-copy] {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-end: 0.5rem;
+  min-height: 1.75rem;
+  padding-inline: 0.5rem;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--radius-chip);
+  background: var(--fl-s1);
+  color: var(--fl-fg-2);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.prose .code [data-copy]:hover {
+  color: var(--fl-fg);
+}
 .prose > * + * {
   margin-top: 1.1em;
 }
@@ -521,7 +547,7 @@ code,
   padding: 1px;
   border-radius: calc(var(--radius-control) + 1px);
   background: conic-gradient(from var(--fl-angle), var(--fl-border-strong) 0deg, var(--fl-border-strong) 220deg, var(--fl-signal) 290deg, var(--fl-proven) 320deg, var(--fl-border-strong) 360deg);
-  animation: fl-turn 4s linear infinite;
+  animation: fl-turn 4s linear 1;
   animation-play-state: paused;
   &[data-inview] {
     animation-play-state: running;

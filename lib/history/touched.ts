@@ -9,17 +9,21 @@ export type PastFix = { sha: string; date: string; title: string; files: string[
 const MAX_FILES = 300;
 const MAX_LINES = 2_000;
 
-/** Which of these fixes last wrote the lines that a diff from `base` removes or edits, and where, as file:line before the change. `left` counts files not looked at to the end. */
-export async function fixesBehind(repo: RepoReader, fixes: Map<string, Candidate>, o: { base: string; head: string; diff: string; only?: (file: string) => boolean }): Promise<{ at: Map<string, Set<string>>; looked: boolean; left: number }> {
+/**
+ * Which past bug fixes last wrote the lines that a diff from `base` removes or edits, and where, as file:line before the change.
+ * Only the commits behind those lines are looked at, so it is quick however long the history. `left` counts files not looked at to the end.
+ */
+export async function fixesBehind(repo: RepoReader, fixes: (shas: string[]) => Promise<Candidate[]>, o: { base: string; head: string; diff: string; only?: (file: string) => boolean }): Promise<{ behind: { fix: Candidate; at: Set<string> }[]; looked: boolean; left: number }> {
   const old = [...linesBeforeFix(o.diff)].filter(([f]) => !o.only || o.only(f));
   const at = new Map<string, Set<string>>();
   for (const [file, lines] of old.slice(0, MAX_FILES)) {
     for (const { sha, line } of await repo.blameLines(o.base, file, lines.slice(0, MAX_LINES))) {
-      const landed = fixes.has(sha) ? sha : await repo.landed(sha, o.head);
-      if (landed && fixes.has(landed)) at.set(landed, (at.get(landed) ?? new Set()).add(`${file}:${line}`));
+      const landed = await repo.landed(sha, o.head);
+      if (landed) at.set(landed, (at.get(landed) ?? new Set()).add(`${file}:${line}`));
     }
   }
-  return { at, looked: old.length > 0, left: old.filter(([, l], i) => i >= MAX_FILES || l.length > MAX_LINES).length };
+  const behind = (await fixes([...at.keys()])).map((fix) => ({ fix, at: at.get(fix.sha)! })).sort((a, b) => b.fix.date.localeCompare(a.fix.date));
+  return { behind, looked: old.length > 0, left: old.filter(([, l], i) => i >= MAX_FILES || l.length > MAX_LINES).length };
 }
 
 /** Where the change starts. In GitHub Actions the checkout is a merge commit, and its first parent is the base. */
@@ -41,9 +45,8 @@ export async function pastFixesUnder(dir: string, o: { framework: Framework; hea
   const base = head && (await startOf(repo, head, o));
   const nothing = shallow ? { fixes: [], hint: "To also see which past bug fixes a pull request touches, check out the whole history (fetch-depth: 0 in actions/checkout)." } : { fixes: [] };
   if (!head || !base || base === head) return nothing;
-  const known = new Map((await findFixes(top, base, o.framework, { within: below || undefined })).found.map((c) => [c.sha, c]));
   const matters = (f: string) => (!below || f.startsWith(`${below}/`)) && (isSourcePath(o.framework, f) || otherFiles(o.framework, [f]).length > 0);
-  const { at } = await fixesBehind(repo, known, { base, head: base, diff: await repo.diff(base, head), only: matters });
-  const fixes = [...at].map(([sha, where]): PastFix => ({ sha, date: known.get(sha)!.date, title: known.get(sha)!.title, files: [...new Set([...where].map((w) => w.replace(/:\d+$/, "")))] }));
-  return fixes.length ? { fixes: fixes.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10) } : nothing;
+  const { behind } = await fixesBehind(repo, async (only) => (await findFixes(top, base, o.framework, { within: below || undefined, only })).found, { base, head: base, diff: await repo.diff(base, head), only: matters });
+  const fixes = behind.map(({ fix, at }): PastFix => ({ sha: fix.sha, date: fix.date, title: fix.title, files: [...new Set([...at].map((w) => w.replace(/:\d+$/, "")))] }));
+  return fixes.length ? { fixes: fixes.slice(0, 10) } : nothing;
 }

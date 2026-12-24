@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.MaanavKrishna/aftershock",
+  "title": "Aftershock",
+  "description": "Your team's past production incidents, and the proven tests that keep them from coming back.",
+  "version": "0.3.0",
+  "websiteUrl": "https://aftershock-mk.vercel.app/agents",
+  "repository": { "url": "https://github.com/MaanavKrishna/Aftershock", "source": "github" },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://aftershock-mk.vercel.app/api/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer and a read only API token, from Settings, API tokens in Aftershock",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

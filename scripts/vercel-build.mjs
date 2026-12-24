@@ -12,4 +12,4 @@ if (process.env.DATABASE_URL && !production) {
 } else {
   console.warn("DATABASE_URL is not set: skipping migrations. Add a Neon database before using the app.");
 }
-run("next build");
+run("npm run build"); // also puts the command line on the site (scripts/download.mjs)

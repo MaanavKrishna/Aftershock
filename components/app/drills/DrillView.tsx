@@ -5,6 +5,7 @@ import type { DrillDetail } from "@/lib/db/queries/scope";
 import { arrange, summaryOf } from "@/lib/domain/drill";
 import { duration } from "@/lib/format";
 import { DrillTable } from "./DrillTable";
+import { GapFocus } from "./GapFocus";
 import { GapList } from "./GapList";
 import { TremorChart } from "./TremorChart";
 
@@ -28,11 +29,12 @@ export function DrillView({ data, aside }: { data: DrillDetail; aside?: ReactNod
   const f = drill.facts;
   return (
     <div className="flex flex-col gap-8">
+      <GapFocus drill={drill.id} gaps={gaps.map((g) => ({ sha: g.fixSha, title: g.title }))} />
       {rows.length > 0 && (
         <Card>
           <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1.5 border-b border-border-soft px-3 py-3.5 sm:px-5">
             <p className="m-0 min-w-0 flex-[1_1_20rem] text-callout text-fg-2">{summaryOf(rows)}</p>
-            <a href="#all" className="text-callout font-medium text-signal underline underline-offset-2">
+            <a href="#all" className="inline-flex min-h-6 items-center text-callout font-medium text-signal underline underline-offset-2">
               Read it as a table
             </a>
           </div>

@@ -8,6 +8,8 @@ import { clampLimit, decodeCursor, encodeCursor, toPage, type Page } from "./pag
 
 /** One drill with how many past fixes it undid, and how many of those are gaps still open. */
 export type DrillListRow = { drill: s.DrillRow; repo: s.RepositoryRow; total: number; gaps: number };
+/** Old bugs nothing noticed in the newest drill of a repository, or of one folder of it. `proven`: how many are known to be real bugs. */
+export type OpenGaps = { drillId: string; repoName: string; dir: string; gaps: number; proven: number };
 export type DrillDetail = { drill: s.DrillRow; repo: s.RepositoryRow; results: (s.DrillResultRow & { stateByName: string | null })[] };
 
 export function drillQueries(workspaceId: string) {
@@ -78,6 +80,24 @@ export function drillQueries(workspaceId: string) {
         await tx.update(s.drillResults).set({ state: to.state, stateReason: to.state === "dismissed" ? to.reason.slice(0, 600) : null, stateFrom: "person", stateBy: userId, stateAt: new Date() }).where(and(myResults, eq(s.drillResults.repoId, r.repoId), eq(s.drillResults.fixSha, r.fixSha)));
         return true;
       });
+    },
+
+    /** Open gaps by repository, most first. The same rule as `groupOf`, on the newest drill only: an older one may be out of date. */
+    async openGaps(): Promise<OpenGaps[]> {
+      const db = await getDb();
+      const newest = db.selectDistinctOn([s.drills.repoId, s.drills.dir], { id: s.drills.id, repoId: s.drills.repoId, dir: s.drills.dir, startedAt: s.drills.startedAt }).from(s.drills).where(mine).orderBy(s.drills.repoId, s.drills.dir, desc(s.drills.startedAt), desc(s.drills.id)).as("newest");
+      const rows = await db
+        .select({ drillId: newest.id, repoName: s.repositories.name, dir: newest.dir, startedAt: newest.startedAt, outcome: s.drillResults.outcome, state: s.drillResults.state, stateAt: s.drillResults.stateAt })
+        .from(newest)
+        .innerJoin(s.repositories, and(eq(s.repositories.id, newest.repoId), isNull(s.repositories.archivedAt)))
+        .innerJoin(s.drillResults, eq(s.drillResults.drillId, newest.id))
+        .where(inArray(s.drillResults.outcome, ["through", "lead"]));
+      const by = new Map<string, OpenGaps>();
+      for (const r of rows.filter((x) => groupOf(x, x.startedAt) === "gap")) {
+        const g = by.get(r.drillId) ?? { drillId: r.drillId, repoName: r.repoName, dir: r.dir, gaps: 0, proven: 0 };
+        by.set(r.drillId, { ...g, gaps: g.gaps + 1, proven: g.proven + (r.outcome === "through" ? 1 : 0) });
+      }
+      return [...by.values()].sort((a, b) => b.gaps - a.gaps || a.repoName.localeCompare(b.repoName) || a.dir.localeCompare(b.dir));
     },
 
     /** One page of drills, newest first. `limit` is 1–200 (default 20). */

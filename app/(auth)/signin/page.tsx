@@ -32,7 +32,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
           <div className="flex flex-col gap-4">
             <LogoMark size={36} accent />
             <div className="flex flex-col gap-2">
-              <h1 className="m-0 text-balance text-title-2 font-semibold text-fg">Your last incident is waiting to become a test.</h1>
+              <h1 className="m-0 text-balance text-title-2 font-semibold text-fg">See which old bugs could come back.</h1>
               <p className="m-0 text-ui text-fg-2">Sign in with GitHub. Your workspace is your GitHub organisation, so there is no new password.</p>
             </div>
           </div>

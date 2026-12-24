@@ -1,5 +1,6 @@
 "use client";
 import { useActionState } from "react";
+import Link from "next/link";
 import { askAction, type AskState } from "@/app/(app)/insights/askAction";
 import { inputClass } from "@/components/ui/Field";
 import { buttonClass } from "@/components/ui/Button";
@@ -39,6 +40,11 @@ export function AskPanel() {
                 </li>
               ))}
             </ul>
+          )}
+          {state.result.drills && (
+            <Link href="/drills" className={buttonClass("secondary", "sm", "self-start")}>
+              Open Drills
+            </Link>
           )}
           <span className="text-caption text-fg-3">Answers come only from your incidents and always cite them.</span>
         </div>

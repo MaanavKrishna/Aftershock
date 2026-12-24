@@ -162,7 +162,7 @@ aftershock close --from report.json`} />
             <p className="m-0 max-w-[54ch] text-body text-fg-2">From then on it runs on every pull request that touches the same code. If the bug comes back, the check says so before the merge.</p>
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
               <ButtonLink href="/signin" size="lg">Install on GitHub</ButtonLink>
-              <MoreLink href="/docs">Quickstart</MoreLink>
+              <MoreLink href="/docs/quickstart">Set it up</MoreLink>
             </div>
           </div>
           <div className="flex min-w-0 flex-col gap-3">
