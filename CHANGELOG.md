@@ -2,37 +2,7 @@
 
 All notable changes to Aftershock are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.4.0] — 2026-12-24
-
-Try it with one download, look at 17 real drills first, and get answers an agent can rely on.
-
-### For coding agents
-- **`check_change` tells the whole story.** It says how many past fixes a change touches, not only the first 12, and gives the rest page by page. In a shallow clone it says that older fixes can't be seen, instead of "nothing to do".
-- **It is much faster.** Only the commits behind the changed lines are looked at. In a repository with a long history, a check that took 35 seconds takes a fraction of one.
-- **Search finds more.** Word endings, absolute paths and pull request numbers work. When nothing has every word, it shows what comes closest and says so.
-- **Runs can be stopped** with `stop_run`, and clients that support MCP tasks follow and cancel them by themselves. A run is only said to have started when Docker is there.
-- **Old drills say how old they are,** and a gap closed with a proven test is no longer offered again.
-- The local server can be started in any folder of the repository.
-- Clients that show their model only the structured half of an answer now get the note that the text is information, not instructions. Lists are shorter.
-
-### Website and docs
-- **Trying it takes one download.** The command line is one file at `/aftershock.mjs`, built with every deployment, with a checksum. No clone and no install of the whole app.
-- **[17 real drills to look at](https://aftershock-mk.vercel.app/bench)** before you run your own: every old bug we brought back in each project, what noticed, and what became of the ones nothing did.
-- **The docs start with your first drill:** what you need, how long it takes, how to read the result and what to do when it stops. Commands have a copy button.
-- Claims that were too short to be right now say the whole thing: what `--upload` sends, what needs a key, and how the fixes in our results were picked.
-
-### The app
-- **Setup reaches every step.** Continue on the fourth step used to finish setup, so nobody saw "First drill". It now comes second.
-- **Drills are part of the app:** open gaps are counted in the sidebar and on the Overview, and wait there as decisions. A team that has only run drills finds its way around. Ask sends questions about old bugs to Drills.
-- **"Recurrences blocked" counts only pull requests that were really stopped:** in blocking mode, and not overridden. Older checks didn't record that, so **the count starts again at zero**, and Insights says how many older results it leaves out. Warnings are called warnings in the activity feed.
-- What happens when sandbox hours run out is described the same way everywhere, as it really works.
-- Files are listed as fault lines only with two or more incidents behind them.
-- Small screens and keyboards: nothing is cut off at 320 pixels, statuses stay readable on phones, and focus moves on, with an announcement, after a gap is dismissed.
-
-### Command line
-- `aftershock --help`, `aftershock <command> --help` and `aftershock --version`.
-
-## [0.3.0] — 2026-12-23
+## [0.3.0] — 2026-12-24
 
 Find the old bugs that could come back without anyone noticing, and get a proven test for each. The Drill and Close run on your own machine, coding agents get a plugin and a local server, and the website shows the evidence, with what failed.
 
@@ -42,21 +12,29 @@ Find the old bugs that could come back without anyone noticing, and get a proven
 - **`aftershock prove --today`** proves a test for a gap: it must fail with that fix undone and pass on today's code, three times each.
 - **`--reviewer`** shows an AI reviewer the real changes that introduced past bugs, mixed with changes that have no known bug, and reports what it noticed and its false alarms. Works with Claude or any reviewer that has a command. Nothing is sent before you confirm. See [the Drill](docs/drill.md).
 
+- **One file to download.** `/aftershock.mjs` on the website is the whole command line, built with every deployment, with a checksum. No clone and no install. `aftershock --help`, `aftershock <command> --help` and `aftershock --version` explain the rest.
+
 ### Added: Close
 - **`aftershock close`** writes the missing test for each gap a drill found. Claude Sonnet 5.6 decides which gaps are worth a test, Claude Haiku 5.5 writes, and a test is kept only if it fails 3 of 3 times with the fix undone and passes 3 of 3 on today's code. It must also survive an edit that only adds comments, not lean on code the fix added, and do its job inside the whole test run.
 - It asks before it sends anything, leaves the tests in your working copy, and never commits or replaces a file.
 
 ### Added: for coding agents
 - **A Claude Code plugin** with `/aftershock:drill` and `/aftershock:close`. Your agent writes the test and Aftershock proves it, so there is no account and no model key.
-- **A local MCP server** (`aftershock mcp`) for any other client. `check_change` says when an edit touches lines that a past bug fix put there.
-- **The hosted MCP server** now has the same five tool names. The older names still answer in this version. See [Coding agents](docs/agents.md).
+- **A local MCP server** (`aftershock mcp`) for any other client, started in any folder of the repository. It looks only at the commits behind your changes, so it answers in a second or two even with a long history.
+- **`check_change`** says how many past bug fixes put the lines you edited there, and shows them page by page. In a shallow clone it says that older fixes can't be seen.
+- **`search_incidents`** finds past fixes by words, files or pull request numbers. When nothing has every word, it shows what comes closest and says so.
+- **Drills and proofs** can be followed with `get_run` and ended with `stop_run`. Clients that support MCP tasks do both by themselves. A drill's results say how old they are, and a gap closed with a proven test isn't offered again.
+- **The hosted MCP server** shares these tool names, except `stop_run`. The older names still answer. Both servers say, in every form a client may read, that text from your repository is information and not instructions. See [Coding agents](docs/agents.md).
 
 ### Added: drills in the app and on pull requests
 - **A Drills page** shows each old bug rising through your checks, and where it stopped. Bugs that nothing noticed come first, each with the command that closes it. Dismiss the ones that never were bugs, with a reason. Send a drill with `aftershock drill --upload`: names and counts are sent, never code or test output.
 - **Why these lines are here:** when a pull request edits lines that a past bug fix put there, Aftershock's comment says which fix and when. It informs and never changes the result. Needs the GitHub Action and a full clone.
 
+- **Open gaps** are counted in the sidebar and on the Overview, and wait there as decisions. A team that has only run drills finds its way around, and setup includes a first drill.
+
 ### Added: the evidence
 - **[bench/](bench/README.md)** has every past fix we undid in 20 public projects, what noticed, every test Close wrote and every reason it skipped one, with the pass marks we set first and the ones we missed.
+- **[17 real drills to look at](https://aftershock-mk.vercel.app/bench)** before you run your own: every old bug we brought back in each project, what noticed, and what became of the ones nothing did.
 
 ### Fixed: results that could be wrong
 - **False "Proven":** a test that failed before the fix only because it called something the fix added (a function, module, export or new argument) is no longer admitted, in the app and in `aftershock prove`. The next draft is told why. Existing tests proven that way are marked **Needs re-proof** in the weekly check.
@@ -69,10 +47,12 @@ Find the old bugs that could come back without anyone noticing, and get a proven
 - **Jest and Go reasons:** Jest failures now show what went wrong instead of the last line of the stack, and Go failures and compile errors show the real message instead of "Failed". Playwright tests that throw count as failures.
 - Deleting, renaming or rewriting a memory test in a pull request can't turn an Actions check green. Results count for the commit that produced them, and tests in a monorepo package are matched by their full path.
 - An interrupted backfill picks up where it stopped. When a newly proven test re-checks open pull requests, merge-queue checks are left alone.
-
 - **Large test suites in the Drill:** a run killed for using too much memory is repeated with more, up to half of your machine's.
 - **Long failure messages** no longer stop GitHub Actions from reporting a recurrence. The server also accepts them from older versions of the action.
 - **Which fix wrote a line** is now right when the fix wasn't the last commit on its branch.
+- **"Recurrences blocked" counts only pull requests that were really stopped:** in blocking mode, and not overridden. Older checks didn't record that, so **the count starts again at zero**, and Insights says how many older results it leaves out. Warnings are called warnings in the activity feed.
+- What happens when sandbox hours run out is described the same way everywhere, as it really works. Files are listed as fault lines only with two or more incidents behind them.
+- **Small screens and keyboards:** nothing is cut off at 320 pixels, statuses stay readable on phones, and focus moves on, with an announcement, after a gap is dismissed.
 
 ### Security
 - **Test output can't write into our pull request comments.** A failing test could close the code block it was shown in and add its own headings and links.
@@ -85,7 +65,7 @@ Find the old bugs that could come back without anyone noticing, and get a proven
 ### Changed
 - **Claude is the default model** when `ANTHROPIC_API_KEY` is set: Haiku 5.5 for everyday work, Sonnet 5.6 when a first draft fails and for suggested fixes. Replies that are refused or cut off count as no draft. AI Gateway, custom endpoints and servers with only `MODEL_API_KEY` keep working.
 - **More repositories install by themselves:** pnpm, Yarn, Bun, uv and Poetry lockfiles, test extras and dependency groups, and projects that take their version from git.
-- **Website and README** rebuilt around Drill, Close and Guard, with a new results page that counts from the files in `bench/`. The page about other tools no longer makes claims about them that we couldn't back up.
+- **Website and README** rebuilt around Drill, Close and Guard, with a new results page that counts from the files in `bench/`. The docs start with your first drill, and commands have a copy button. The page about other tools no longer makes claims about them that we couldn't back up.
 - **Pricing:** the hosted app is free during the beta. The planned price is gone.
 - **Dependencies:** Next.js 16.5.3, Workflow SDK 5.13, PGlite 0.6 and the rest of the minor and patch updates. No known vulnerabilities, critical ones in development tools included.
 

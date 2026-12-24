@@ -8,7 +8,7 @@ import path5 from "node:path";
 // package.json
 var package_default = {
   name: "aftershock",
-  version: "0.4.0",
+  version: "0.3.0",
   description: "Every incident becomes a regression test that git history proves, then guards every pull request.",
   license: "Apache-2.0",
   homepage: "https://aftershock-mk.vercel.app",
