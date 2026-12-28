@@ -34,7 +34,7 @@
     "build:action": "esbuild cli/aftershock.ts --bundle --platform=node --format=esm --target=node20 --outfile=action/dist/aftershock.mjs --external:./drill --external:./close --external:./mcp --alias:@=. --banner:js='#!/usr/bin/env node' --log-level=warning"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.24.0",
+    "@anthropic-ai/sdk": "^1.25.0",
     "@electric-sql/pglite": "^0.6.3",
     "@neondatabase/serverless": "^1.2.2",
     "@octokit/app": "^16.1.5",
@@ -46,7 +46,7 @@
     "drizzle-orm": "^0.45.4",
     "geist": "^1.10.0",
     "jose": "^6.3.1",
-    "marked": "18.4.2",
+    "marked": "18.4.4",
     "motion": "14.14.0",
     "next": "^16.5.3",
     "openai": "^7.80.0",
